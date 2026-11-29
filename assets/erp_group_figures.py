@@ -4,8 +4,11 @@ No statistical significance is inferred from grand averages. Repeated recordings
 within the same participant/cell are averaged before between-participant SEM.
 Time grids must match; incompatible records are reported rather than resampled.
 """
+import concurrent.futures
 import csv
+import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import signal
@@ -18,7 +21,8 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
-from scipy.interpolate import griddata
+from matplotlib.patches import Arc, Circle
+from scipy.interpolate import RBFInterpolator
 from scipy import stats
 from group_stats import (
     ELECTRODE_COORDS_2D,
@@ -71,7 +75,7 @@ def participant(value):
     return re.sub(r'(?i)(?:_?SESSION|_?SES[-_]?)[0-9]+.*$', '', str(value))
 
 
-def read_records(options):
+def _discover_ccserp_paths(options):
     folder = Path(options['folder'])
     paths = sorted(folder.glob('*_erp_results.ccserp'))
     if not paths:
@@ -88,6 +92,172 @@ def read_records(options):
         ]
         if selected:
             paths = selected
+    return paths
+
+
+def _parse_ccserp_compact(path_str):
+    path = Path(path_str)
+    with path.open('rb') as stream:
+        payload = json.load(stream)
+    out = []
+    for record in payload.get('files', []):
+        ch_conds = {}
+        for cname, arr in (record.get('channel_conditions') or {}).items():
+            if arr is not None:
+                ch_conds[str(cname)] = np.asarray(arr, dtype=np.float32)
+        out.append(
+            {
+                'path': record.get('path'),
+                'task': record.get('task'),
+                'subject': record.get('subject'),
+                'labels': list(record.get('labels') or []),
+                'times': np.asarray(record.get('times') or [], dtype=np.float32),
+                'channel_conditions': ch_conds,
+            }
+        )
+    return out
+
+
+def _cache_dir():
+    return Path(tempfile.gettempdir()) / 'ccs_erp_group_cache'
+
+
+def _load_compact_records(options):
+    """Loads compact (labels, times, channel_conditions) records using a fast
+    system-temp .npz binary cache keyed on file names, sizes, and mtimes."""
+    paths = _discover_ccserp_paths(options)
+    if not paths:
+        return []
+    metadata = options.get('metadata', [])
+    sig_items = []
+    for p in paths:
+        try:
+            st = p.stat()
+            sig_items.append([p.name, st.st_size, st.st_mtime_ns])
+        except OSError:
+            sig_items.append([p.name, 0, 0])
+    sig_raw = json.dumps(
+        {'folder': str(Path(options['folder']).resolve()), 'files': sig_items},
+        separators=(',', ':'),
+    ).encode('utf-8')
+    digest = hashlib.sha256(sig_raw).hexdigest()[:24]
+    cdir = _cache_dir()
+    cdir.mkdir(parents=True, exist_ok=True)
+    npz_path = cdir / f'{digest}.npz'
+    idx_path = cdir / f'{digest}.json'
+
+    records_list = None
+    if npz_path.is_file() and idx_path.is_file():
+        try:
+            index = json.loads(idx_path.read_text(encoding='utf-8'))
+            with np.load(npz_path, allow_pickle=False) as zf:
+                records_list = []
+                for entry in index:
+                    ch_conds = {}
+                    for cname, arr_key in entry['cond_keys'].items():
+                        ch_conds[cname] = zf[arr_key]
+                    records_list.append(
+                        {
+                            'path': entry['path'],
+                            'task': entry['task'],
+                            'subject': entry['subject'],
+                            'labels': entry['labels'],
+                            'times': zf[entry['times_key']],
+                            'channel_conditions': ch_conds,
+                        }
+                    )
+        except Exception:
+            records_list = None
+
+    if records_list is None:
+        path_strs = [str(p) for p in paths]
+        parsed_groups = None
+        if len(path_strs) >= 8:
+            try:
+                workers = min(8, os.cpu_count() or 4)
+                with concurrent.futures.ProcessPoolExecutor(
+                    max_workers=workers
+                ) as pool:
+                    parsed_groups = list(
+                        pool.map(_parse_ccserp_compact, path_strs, chunksize=8)
+                    )
+            except Exception:
+                parsed_groups = None
+        if parsed_groups is None:
+            parsed_groups = [_parse_ccserp_compact(ps) for ps in path_strs]
+
+        seen = set()
+        records_list = []
+        arrays = {}
+        index = []
+        rec_i = 0
+        for grp in parsed_groups:
+            for rec in grp:
+                identity = (rec['path'], rec['task'], rec['subject'])
+                if identity in seen:
+                    continue
+                seen.add(identity)
+                records_list.append(rec)
+                tkey = f't_{rec_i}'
+                arrays[tkey] = rec['times']
+                ckeys = {}
+                for ci, (cname, arr) in enumerate(rec['channel_conditions'].items()):
+                    akey = f'c_{rec_i}_{ci}'
+                    arrays[akey] = arr
+                    ckeys[cname] = akey
+                index.append(
+                    {
+                        'path': rec['path'],
+                        'task': rec['task'],
+                        'subject': rec['subject'],
+                        'labels': rec['labels'],
+                        'times_key': tkey,
+                        'cond_keys': ckeys,
+                    }
+                )
+                rec_i += 1
+        try:
+            np.savez(npz_path, **arrays)
+            idx_path.write_text(json.dumps(index), encoding='utf-8')
+        except Exception:
+            pass
+
+    by_path = {}
+    by_subj = {}
+    for row in metadata:
+        fn = str(row.get('filename', ''))
+        sj = str(row.get('subjid', ''))
+        if fn:
+            by_path.setdefault(fn, []).append(row)
+        if sj:
+            by_subj.setdefault(sj, []).append(row)
+
+    matched = []
+    seen_out = set()
+    for rec in records_list:
+        identity = (rec.get('path'), rec.get('task'), rec.get('subject'))
+        if identity in seen_out:
+            continue
+        seen_out.add(identity)
+        rows_for_rec = []
+        p_rows = by_path.get(str(rec.get('path', '')), [])
+        s_rows = by_subj.get(str(rec.get('subject', '')), [])
+        if p_rows or s_rows:
+            seen_ids = set()
+            for r in p_rows + s_rows:
+                rid = id(r)
+                if rid not in seen_ids:
+                    seen_ids.add(rid)
+                    rows_for_rec.append(r)
+        if not rows_for_rec:
+            continue
+        matched.append((rec, rows_for_rec))
+    return matched
+
+
+def read_records(options):
+    paths = _discover_ccserp_paths(options)
+    metadata = options.get('metadata', [])
     seen = set()
     for path in paths:
         with path.open(encoding='utf-8') as stream:
@@ -113,6 +283,107 @@ def _resolve_color(palette, key, index):
     if isinstance(color, int):
         return f'#{color & 0xffffff:06x}'
     return str(color)
+
+
+def _draw_unfold_topo(
+    ax,
+    xy,
+    z,
+    interp_weights,
+    xx,
+    yy,
+    head_mask,
+    radius,
+    cmap,
+    limit,
+):
+    """Draws a crisp UnfoldMakie / MNE-style filled-contour scalp topography."""
+    zz_flat = interp_weights @ z
+    zz = zz_flat.reshape(xx.shape)
+    zz = np.ma.masked_where(head_mask, zz)
+    levels = np.linspace(-limit, limit, 13)
+    clip_circle = Circle((0, 0), radius, transform=ax.transData)
+    cf = ax.contourf(
+        xx,
+        yy,
+        zz,
+        levels=levels,
+        cmap=cmap,
+        extend='both',
+    )
+    for col in getattr(cf, 'collections', []):
+        col.set_clip_path(clip_circle)
+    cs = ax.contour(
+        xx,
+        yy,
+        zz,
+        levels=levels,
+        colors='white',
+        linestyles=':',
+        linewidths=0.7,
+        alpha=0.85,
+    )
+    for col in getattr(cs, 'collections', []):
+        col.set_clip_path(clip_circle)
+
+    # Head outline, nose, and ears
+    ax.add_patch(
+        Circle((0, 0), radius, fill=False, color='#0F172A', linewidth=1.35, zorder=10)
+    )
+    ax.plot(
+        [-0.085 * radius, 0, 0.085 * radius],
+        [radius * 0.995, 1.13 * radius, radius * 0.995],
+        color='#0F172A',
+        linewidth=1.35,
+        solid_capstyle='round',
+        zorder=10,
+    )
+    ear_w = 0.075 * radius
+    ear_h = 0.28 * radius
+    ax.add_patch(
+        Arc(
+            (-radius * 0.99, 0.0),
+            ear_w * 2,
+            ear_h,
+            angle=0,
+            theta1=90,
+            theta2=270,
+            color='#0F172A',
+            linewidth=1.25,
+            zorder=10,
+        )
+    )
+    ax.add_patch(
+        Arc(
+            (radius * 0.99, 0.0),
+            ear_w * 2,
+            ear_h,
+            angle=0,
+            theta1=270,
+            theta2=90,
+            color='#0F172A',
+            linewidth=1.25,
+            zorder=10,
+        )
+    )
+    # Hollow white-filled electrode dots
+    ax.scatter(
+        xy[:, 0],
+        xy[:, 1],
+        s=13,
+        facecolors='white',
+        edgecolors='#1E293B',
+        linewidths=0.75,
+        zorder=11,
+    )
+    ax.set_xlim(-radius * 1.16, radius * 1.16)
+    ax.set_ylim(-radius * 1.10, radius * 1.20)
+    ax.set_aspect('equal')
+    ax.set_xticks([])
+    ax.set_yticks([])
+    for sp in ax.spines.values():
+        sp.set_visible(False)
+    return cf
 
 
 def _render_stats_plot(options):
@@ -200,7 +471,6 @@ def _render_stats_plot(options):
         layout='constrained',
     )
 
-    # Compute global Y limits
     all_vals = []
     for r in row_levels:
         for c in col_levels:
@@ -329,7 +599,6 @@ def _render_stats_plot(options):
                         zorder=4,
                     )
 
-            # Draw significance brackets above data range
             span = max(1e-6, ymax - ymin)
             bracket_step = span * 0.085
             top_lim = ymax + (n_b + 0.5) * bracket_step if n_b > 0 else ymax
@@ -388,11 +657,17 @@ def _render_stats_plot(options):
 
             title_parts = []
             if facet_row_factor:
-                title_parts.append(f'{f_label(facet_row_factor)}: {l_label(facet_row_factor, r)}')
+                title_parts.append(
+                    f'{f_label(facet_row_factor)}: {l_label(facet_row_factor, r)}'
+                )
             if facet_col_factor:
-                title_parts.append(f'{f_label(facet_col_factor)}: {l_label(facet_col_factor, c)}')
+                title_parts.append(
+                    f'{f_label(facet_col_factor)}: {l_label(facet_col_factor, c)}'
+                )
             if title_parts:
-                ax.set_title(' · '.join(title_parts), fontsize=font_size, fontweight='bold')
+                ax.set_title(
+                    ' · '.join(title_parts), fontsize=font_size, fontweight='bold'
+                )
             if ci == 0:
                 ax.set_ylabel(metric_label)
 
@@ -457,7 +732,10 @@ def render(options):
 
     output = Path(options['output_dir'])
     output.mkdir(parents=True, exist_ok=True)
-    records = list(read_records(options))
+    use_fast_cache = mode in ['erp', 'topo']
+    records = (
+        _load_compact_records(options) if use_fast_cache else list(read_records(options))
+    )
     if not records:
         raise ValueError(
             'No saved ERP results match the reviewed measurement rows. Choose the folder containing the matching .ccserp files.'
@@ -473,6 +751,13 @@ def render(options):
     series_factor = options.get('series_factor')
     facet_factor = options.get('facet_factor')
     row_factor = options.get('row_factor')
+    # Condition is already an intrinsic axis of ERP/Topo figures — never duplicate it as a facet!
+    if mode in ['erp', 'topo']:
+        if facet_factor and facet_factor.lower() == 'condition':
+            facet_factor = None
+        if row_factor and row_factor.lower() == 'condition':
+            row_factor = None
+
     factor_value = lambda row, factor: str(row.get(factor, 'All')) if factor else 'All'
     grouping = lambda row: (
         factor_value(row, row_factor),
@@ -567,11 +852,10 @@ def render(options):
     if mode in ['rerp', 'ml']:
         conditions = [options.get('predictor', 'class') if mode == 'rerp' else 'AUC']
 
-    channels = [
-        v.strip().lower()
-        for v in options.get('channels', 'Cz').split(',')
-        if v.strip()
+    raw_channels = [
+        v.strip() for v in options.get('channels', 'Cz').split(',') if v.strip()
     ]
+    channels = [v.lower() for v in raw_channels]
     selected_facets = set(options.get('selected_facets') or [])
 
     accumulated = {}
@@ -581,8 +865,6 @@ def render(options):
     tf_groups = {}
     tf_tmins = {}
     tf_counts = {}
-
-    # Track canonical scalp channels for topography intersection across subjects
     topo_records = []
 
     for record, matches in records:
@@ -598,11 +880,7 @@ def render(options):
                 if (group, person) in used:
                     continue
                 used.add((group, person))
-                requested = {
-                    v.strip().lower()
-                    for v in options.get('channels', 'Cz').split(',')
-                    if v.strip()
-                }
+                requested = set(channels)
                 if not requested.issubset(
                     {str(v).lower() for v in record.get('labels', [])}
                 ):
@@ -677,7 +955,6 @@ def render(options):
                 continue
 
             if plot_diff:
-                # Compute all requested difference pairs once per (group, person, record)
                 times = np.asarray(record.get('times', []), dtype=float) * 1000
                 labels = record.get('labels', [])
                 ch_conds = record.get('channel_conditions', {})
@@ -685,8 +962,12 @@ def render(options):
                     cond_label = f'{cb} − {ca}'
                     if (group, person, cond_label) in used:
                         continue
-                    data_b = np.asarray(ch_conds.get(cb, []), dtype=float)
-                    data_a = np.asarray(ch_conds.get(ca, []), dtype=float)
+                    raw_b = ch_conds.get(cb)
+                    raw_a = ch_conds.get(ca)
+                    if raw_b is None or raw_a is None:
+                        continue
+                    data_b = np.asarray(raw_b, dtype=float)
+                    data_a = np.asarray(raw_a, dtype=float)
                     if data_b.shape != (len(labels), len(times)) or data_a.shape != (
                         len(labels),
                         len(times),
@@ -721,7 +1002,7 @@ def render(options):
                             continue
                         wave = diff_data[picks].mean(axis=0)
                         key = group + (cond_label,)
-                        grid = tuple(times)
+                        grid = tuple(times.tolist())
                         if key in grids and grids[key] != grid:
                             warnings.append(
                                 f'Incompatible time grid skipped: {record.get("subject")}'
@@ -742,10 +1023,13 @@ def render(options):
             times = np.asarray(record.get('times', []), dtype=float) * 1000
             labels = record.get('labels', [])
             if mode in ['erp', 'topo']:
-                data = np.asarray(
-                    record.get('channel_conditions', {}).get(condition, []),
-                    dtype=float,
-                )
+                raw_cond = record.get('channel_conditions', {}).get(condition)
+                if raw_cond is None:
+                    warnings.append(
+                        f'Missing channel waveforms: {record.get("subject")} / {condition}'
+                    )
+                    continue
+                data = np.asarray(raw_cond, dtype=float)
                 if data.shape != (len(labels), len(times)):
                     warnings.append(
                         f'Missing channel waveforms: {record.get("subject")} / {condition}'
@@ -807,7 +1091,7 @@ def render(options):
                         model['coefficients'][predictors.index(wanted)], dtype=float
                     )[picks].mean(axis=0)
             key = group + (condition,)
-            grid = tuple(times)
+            grid = tuple(times.tolist())
             if key in grids and grids[key] != grid:
                 warnings.append(
                     f'Incompatible channel/time grid skipped: {record.get("subject")}'
@@ -817,7 +1101,6 @@ def render(options):
             accumulated.setdefault((key, person), []).append(data)
 
     if mode == 'topo' and topo_records:
-        # Align across subjects by common intersection of recognized 10-20 electrodes
         common_chs = sorted(
             set.intersection(*(set(ch_map.keys()) for _, _, _, ch_map in topo_records))
         )
@@ -858,9 +1141,7 @@ def render(options):
                 epoch_tmin_ms=next(iter(starts)) if starts else None,
                 inputs=selected_inputs,
                 channel_name='ROI',
-                roi_channels=[
-                    v.strip() for v in options.get('channels', 'Cz').split(',')
-                ],
+                roi_channels=raw_channels or ['Cz'],
                 fmin_hz=options.get('fmin', 2),
                 fmax_hz=options.get('fmax', 40),
                 n_freqs=options.get('n_freqs', 24),
@@ -932,24 +1213,33 @@ def render(options):
                     abs(np.stack(values).mean(axis=0)).max()
                     for values in cells.values()
                 )
-                or 1
+                or 1.0
             )
-        # Real 2D grid: rows = cohorts (when >1 series) × cols = facets × conditions
         if len(rows) == 1 and len(series) > 1:
             grid_rows = [('series', s) for s in series]
             grid_cols = [(rows[0], f, c) for f in facets for c in conditions]
-        elif len(rows) == 1 and len(series) == 1 and len(facets) > 1 and len(conditions) > 1:
+        elif (
+            len(rows) == 1
+            and len(series) == 1
+            and len(facets) > 1
+            and len(conditions) > 1
+        ):
             grid_rows = [('facet', f) for f in facets]
             grid_cols = [(rows[0], f, c) for f in [None] for c in conditions]
         else:
             grid_rows = [('row', r) for r in rows]
-            grid_cols = [(r_item, f, c) for r_item in [None] for f in facets for c in conditions]
+            grid_cols = [
+                (r_item, f, c)
+                for r_item in [None]
+                for f in facets
+                for c in conditions
+            ]
 
         nrows = max(1, len(grid_rows))
         ncols = max(1, len(grid_cols))
         if auto_size:
-            width = max(5.5, 2.15 * ncols + 1.4)
-            height = max(3.2, 2.15 * nrows + 0.9)
+            width = max(5.8, 2.2 * ncols + 1.5)
+            height = max(3.4, 2.2 * nrows + 1.0)
         else:
             width = float(options.get('width') or max(8, 2.3 * ncols))
             height = float(options.get('height') or max(3.2, 2.3 * nrows))
@@ -961,7 +1251,32 @@ def render(options):
             figsize=(width, height),
             layout='constrained',
         )
-        last_image = None
+
+        # Precompute one RBF interpolation weight matrix across the common scalp grid
+        first_labels = list(next(iter(grids.values())))
+        ok, positions = check_topoplot_suitability(first_labels)
+        if not ok:
+            raise ValueError(
+                'Topography needs at least four recognized scalp electrodes with spatial coverage.'
+            )
+        ch_order = list(positions.keys())
+        xy = np.asarray([positions[ch] for ch in ch_order], dtype=float)
+        radius = max(float(np.sqrt((xy**2).sum(axis=1)).max()), 0.5) * 1.05
+        xx, yy = np.mgrid[-radius:radius:140j, -radius:radius:140j]
+        head_mask = (xx**2 + yy**2) > (radius**2)
+        grid_pts = np.column_stack([xx.ravel(), yy.ravel()])
+        # Evaluate thin-plate spline basis weights once for all heads: W @ z
+        rbf = RBFInterpolator(
+            xy,
+            np.eye(len(ch_order), dtype=float),
+            kernel='thin_plate_spline',
+            degree=1,
+            smoothing=1e-4,
+        )
+        interp_weights = rbf(grid_pts)
+
+        last_cf = None
+        cmap_name = options.get('colormap', 'RdBu_r')
         for ri, (rk, rv) in enumerate(grid_rows):
             for ci, (r_fixed, f_fixed, cond) in enumerate(grid_cols):
                 ax = axes[ri, ci]
@@ -972,11 +1287,15 @@ def render(options):
 
                 if ri == 0:
                     col_parts = [
-                        label(facet_factor, f_val) if f_val not in (None, 'All') else '',
+                        label(facet_factor, f_val)
+                        if f_val not in (None, 'All')
+                        else '',
                         label('Condition', cond),
                     ]
                     col_title = ' · '.join(p for p in col_parts if p)
-                    ax.set_title(col_title, fontsize=font_size, fontweight='bold', pad=8)
+                    ax.set_title(
+                        col_title, fontsize=font_size, fontweight='bold', pad=8
+                    )
 
                 if key not in cells:
                     ax.text(
@@ -997,44 +1316,19 @@ def render(options):
                     values = np.stack(cells[key])
                     mean = values.mean(axis=0)
                     labels = list(grids[key])
-                    ok, positions = check_topoplot_suitability(labels)
-                    if not ok:
-                        raise ValueError(
-                            'Topography needs at least four recognized scalp electrodes with spatial coverage.'
-                        )
-                    xy = np.asarray(list(positions.values()))
-                    z = np.asarray([mean[labels.index(ch)] for ch in positions])
-                    radius = max(np.sqrt((xy**2).sum(axis=1)).max(), 0.5) * 1.04
-                    xx, yy = np.mgrid[-radius:radius:100j, -radius:radius:100j]
-                    zz = griddata(xy, z, (xx, yy), method='cubic')
-                    zz = np.ma.masked_where(xx**2 + yy**2 > radius**2, zz)
-                    last_image = ax.pcolormesh(
-                        xx,
-                        yy,
-                        zz,
-                        cmap=options.get('colormap', 'RdBu_r'),
-                        vmin=-limit,
-                        vmax=limit,
-                        shading='auto',
-                        rasterized=True,
+                    z = np.asarray([mean[labels.index(ch)] for ch in ch_order], dtype=float)
+                    last_cf = _draw_unfold_topo(
+                        ax=ax,
+                        xy=xy,
+                        z=z,
+                        interp_weights=interp_weights,
+                        xx=xx,
+                        yy=yy,
+                        head_mask=head_mask,
+                        radius=radius,
+                        cmap=cmap_name,
+                        limit=limit,
                     )
-                    ax.add_patch(
-                        plt.Circle((0, 0), radius, fill=False, color='black', linewidth=1)
-                    )
-                    ax.plot(
-                        [-0.08 * radius, 0, 0.08 * radius],
-                        [radius, 1.12 * radius, radius],
-                        color='black',
-                        linewidth=1,
-                    )
-                    ax.scatter(xy[:, 0], xy[:, 1], s=4, color='black')
-                    ax.set_xlim(-radius * 1.15, radius * 1.15)
-                    ax.set_ylim(-radius * 1.1, radius * 1.2)
-                    ax.set_aspect('equal')
-                    ax.set_xticks([])
-                    ax.set_yticks([])
-                    for sp in ax.spines.values():
-                        sp.set_visible(False)
                     if rk == 'series':
                         ax.text(
                             0.5,
@@ -1047,11 +1341,17 @@ def render(options):
                             color='#475569',
                         )
 
-                if ci == 0 and (rk == 'series' or rk == 'facet' or (rk == 'row' and rv != 'All')):
+                if ci == 0 and (
+                    rk == 'series' or rk == 'facet' or (rk == 'row' and rv != 'All')
+                ):
                     row_lbl = (
                         label(series_factor, rv)
                         if rk == 'series'
-                        else (label(facet_factor, rv) if rk == 'facet' else label(row_factor, rv))
+                        else (
+                            label(facet_factor, rv)
+                            if rk == 'facet'
+                            else label(row_factor, rv)
+                        )
                     )
                     ax.set_ylabel(
                         row_lbl,
@@ -1063,19 +1363,23 @@ def render(options):
                         labelpad=12,
                     )
 
-        if last_image is not None:
-            fig.colorbar(
-                last_image,
+        if last_cf is not None:
+            cbar = fig.colorbar(
+                last_cf,
                 ax=axes.ravel().tolist(),
                 shrink=0.72,
                 pad=0.02,
-                label='µV',
+                ticks=[-limit, -limit / 2, 0.0, limit / 2, limit],
             )
+            cbar.ax.set_yticklabels([f'{t:.2g}' for t in [-limit, -limit / 2, 0.0, limit / 2, limit]])
+            cbar.set_label('Voltage [µV]')
+
         win_start = options.get('window_start', 300)
         win_end = options.get('window_end', 600)
+        diff_tag = ' Difference' if plot_diff else ''
         fig.get_layout_engine().set(rect=(0.0, 0.0, 1.0, 0.93))
         fig.suptitle(
-            f'Grand Average Scalp Topographies ({int(win_start)}–{int(win_end)} ms)',
+            f'Grand Average{diff_tag} Scalp Topographies ({int(win_start)}–{int(win_end)} ms)',
             fontsize=font_size + 1,
             fontweight='bold',
             y=0.98,
@@ -1169,8 +1473,6 @@ def render(options):
                             transform=ax.transAxes,
                         )
     else:
-        # Smart 2D grid for waveforms (erp, rerp, ml):
-        # When row_factor is unset and both facets & conditions > 1, arrange facets as rows × conditions as cols.
         use_2d_facet_grid = (
             row_factor is None
             and len(rows) == 1
@@ -1183,8 +1485,8 @@ def render(options):
             nrows, ncols = len(rows), len(facets) * len(conditions)
 
         if auto_size:
-            width = max(6.5, 3.6 * ncols)
-            height = max(3.6, 2.7 * nrows + 0.8)
+            width = max(6.8, 3.6 * ncols)
+            height = max(3.8, 2.7 * nrows + 1.0)
         else:
             width = float(options.get('width') or max(8, 3 * ncols))
             height = float(options.get('height') or max(3, 3 * nrows))
@@ -1244,7 +1546,6 @@ def render(options):
                         serie,
                         (color, disp_name, len(values)),
                     )
-                    # Keep max participant count for shared legend
                     prev_c, prev_n_lbl, prev_n = legend_entries[serie]
                     if len(values) > prev_n:
                         legend_entries[serie] = (prev_c, prev_n_lbl, len(values))
@@ -1323,6 +1624,19 @@ def render(options):
         if options.get('negative_up', True) and mode != 'ml':
             axes[0, 0].yaxis.set_inverted(True)
 
+        roi_text = ', '.join(raw_channels) if raw_channels else 'Cz'
+        title_prefix = (
+            'Grand Average ERP Differences'
+            if (mode == 'erp' and plot_diff)
+            else (
+                'Grand Average ERPs'
+                if mode == 'erp'
+                else ('rERP Coefficients' if mode == 'rerp' else 'ML Decoding AUC')
+            )
+        )
+        header_title = (
+            title_prefix if mode == 'ml' else f'{title_prefix}  ·  ROI: {roi_text}'
+        )
         if legend_entries:
             handles = [
                 Line2D(
@@ -1334,14 +1648,22 @@ def render(options):
                 )
                 for col, disp, n_p in legend_entries.values()
             ]
-            fig.get_layout_engine().set(rect=(0.0, 0.0, 1.0, 0.93))
+            fig.get_layout_engine().set(rect=(0.0, 0.0, 1.0, 0.89))
+            fig.suptitle(
+                header_title, fontsize=font_size + 1, fontweight='bold', y=0.99
+            )
             fig.legend(
                 handles=handles,
                 loc='upper center',
                 ncol=min(len(handles), 6),
                 frameon=False,
                 fontsize=font_size,
-                bbox_to_anchor=(0.5, 0.99),
+                bbox_to_anchor=(0.5, 0.945),
+            )
+        else:
+            fig.get_layout_engine().set(rect=(0.0, 0.0, 1.0, 0.93))
+            fig.suptitle(
+                header_title, fontsize=font_size + 1, fontweight='bold', y=0.98
             )
 
     stem = output / f'GrandAverage_{mode}'

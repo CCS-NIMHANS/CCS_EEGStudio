@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
@@ -64,6 +65,9 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
   bool plotDifferences = false;
   bool cancelled = false;
   String? image;
+  Uint8List? imageBytes;
+  int imageRevision = 0;
+  List<String> availableChannels = [];
   List<String> warnings = [];
   Process? process;
   late final Map<String, int> colors;
@@ -113,7 +117,36 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
     series = widget.config.seriesFactor;
     facet = widget.config.facetColFactor;
     row = widget.config.facetRowFactor;
+    // Condition is an intrinsic axis in ERP/Topo figures — never duplicate it as a facet!
+    if (facet?.toLowerCase() == 'condition') {
+      facet = levels.keys.firstWhere(
+        (f) =>
+            f != 'participant_id' &&
+            f != 'subjid' &&
+            f != series &&
+            f != row &&
+            f.toLowerCase() != 'condition' &&
+            f.toLowerCase() != 'filename' &&
+            f.toLowerCase() != 'chan',
+        orElse: () => '',
+      );
+      if (facet!.isEmpty) facet = null;
+    }
+    if (row?.toLowerCase() == 'condition') row = null;
     colors = Map.from(widget.config.seriesColors);
+
+    // Default ROI channels from inspection's Chan column (e.g. Pz+CP2+CP1 -> Pz, CP2, CP1)
+    final chanLevels = (levels['Chan'] as List? ?? const [])
+        .map((e) => '$e'.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (chanLevels.isNotEmpty) {
+      channels.text = chanLevels.first
+          .split(RegExp(r'[+,;\s]+'))
+          .where((s) => s.isNotEmpty)
+          .join(', ');
+    }
+    _discoverAvailableChannels();
 
     final conditions = _orderedLevels('Condition')
         .where((c) => c != 'B_minus_A' && c != 'B - A')
@@ -233,9 +266,124 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
     ),
   );
 
+  Future<void> _discoverAvailableChannels() async {
+    try {
+      final dir = Directory(folder.text.trim());
+      if (!await dir.exists()) return;
+      await for (final entity in dir.list(followLinks: false)) {
+        if (entity is File && entity.path.endsWith('.ccserp')) {
+          final parsed = jsonDecode(await entity.readAsString());
+          final files = (parsed['files'] as List? ?? const []);
+          if (files.isNotEmpty) {
+            final labels = (files.first['labels'] as List? ?? const [])
+                .map((e) => '$e'.trim())
+                .where((e) => e.isNotEmpty)
+                .toList();
+            if (labels.isNotEmpty && mounted) {
+              setState(() => availableChannels = labels);
+            }
+          }
+          break;
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _openChannelPickerDialog() async {
+    if (availableChannels.isEmpty) {
+      await _discoverAvailableChannels();
+    }
+    if (!mounted) return;
+    if (availableChannels.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No .ccserp montage channels found in the selected folder yet.',
+          ),
+        ),
+      );
+      return;
+    }
+    final currentSet = channels.text
+        .split(',')
+        .map((e) => e.trim().toUpperCase())
+        .where((e) => e.isNotEmpty)
+        .toSet();
+    final chosen = <String>{
+      for (final ch in availableChannels)
+        if (currentSet.contains(ch.toUpperCase())) ch,
+    };
+    final applied = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: const Text('Select ROI channel(s)'),
+          content: SizedBox(
+            width: 540,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Available montage channels (${availableChannels.length}):',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: CcsTheme.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final ch in availableChannels)
+                        FilterChip(
+                          visualDensity: VisualDensity.compact,
+                          label: Text(ch, style: const TextStyle(fontSize: 11.5)),
+                          selected: chosen.contains(ch),
+                          onSelected: (sel) => setDlgState(() {
+                            if (sel) {
+                              chosen.add(ch);
+                            } else if (chosen.length > 1) {
+                              chosen.remove(ch);
+                            }
+                          }),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: chosen.isEmpty ? null : () => Navigator.pop(ctx, true),
+              child: Text('Use ${chosen.length} channel(s)'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (applied == true && mounted) {
+      setState(() => channels.text = chosen.join(', '));
+    }
+  }
+
   Widget _factorDropdown(String label, String? value, String role) {
+    final excludeCond = mode == 'erp' || mode == 'topo';
     final candidates = levels.keys
-        .where((f) => f != 'participant_id' && f != 'subjid')
+        .where(
+          (f) =>
+              f != 'participant_id' &&
+              f != 'subjid' &&
+              f.toLowerCase() != 'filename' &&
+              (!excludeCond || f.toLowerCase() != 'condition'),
+        )
         .toList();
     final safeVal = (value != null && candidates.contains(value)) ? value : '';
     return SizedBox(
@@ -382,9 +530,11 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
       final path =
           (data['paths'] as List).firstWhere((p) => '$p'.endsWith('.png'))
               as String;
-      await FileImage(File(path)).evict();
+      final bytes = await File(path).readAsBytes();
       setState(() {
         image = path;
+        imageBytes = bytes;
+        imageRevision++;
         warnings = (data['warnings'] as List? ?? []).map((w) => '$w').toList();
         status =
             'Saved PNG, SVG, PDF, data and manifest to ${output.text} (${data['n_matched_files']} recordings).';
@@ -485,7 +635,10 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                                     ? null
                                     : () async {
                                         final p = await FilePicker.getDirectoryPath();
-                                        if (p != null) setState(() => folder.text = p);
+                                        if (p != null) {
+                                          setState(() => folder.text = p);
+                                          _discoverAvailableChannels();
+                                        }
                                       },
                                 child: const Text('Choose folder…'),
                               ),
@@ -607,12 +760,23 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                           runSpacing: 10,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            if (!isTopoMode && mode != 'ml')
+                            if (!isTopoMode && mode != 'ml') ...[
                               _field(
                                 channels,
                                 'ROI channels (comma separated)',
                                 w: 230,
                               ),
+                              OutlinedButton.icon(
+                                onPressed: busy ? null : _openChannelPickerDialog,
+                                icon: const Icon(Icons.checklist, size: 15),
+                                label: Text(
+                                  availableChannels.isNotEmpty
+                                      ? 'Pick channels (${availableChannels.length})…'
+                                      : 'Pick channels…',
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                              ),
+                            ],
                             if (isTopoMode || mode == 'erp') ...[
                               _field(start, 'Window / Topo start (ms)', w: 165),
                               _field(end, 'Window / Topo end (ms)', w: 165),
@@ -747,7 +911,9 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                             ],
                           ),
                         ],
-                        if (facetLevels.length > 1) ...[
+                        if (facet != null &&
+                            facet!.toLowerCase() != 'condition' &&
+                            facetLevels.length > 1) ...[
                           const SizedBox(height: 6),
                           Wrap(
                             spacing: 6,
@@ -1074,7 +1240,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                   ),
                 ),
               ],
-              if (image != null) ...[
+              if (imageBytes != null) ...[
                 const SizedBox(height: 12),
                 Card(
                   child: Padding(
@@ -1082,9 +1248,14 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                     child: SizedBox(
                       height: 620,
                       child: InteractiveViewer(
+                        key: ValueKey('pub-viewer-$imageRevision'),
                         minScale: 0.2,
                         maxScale: 5,
-                        child: Image.file(File(image!), fit: BoxFit.contain),
+                        child: Image.memory(
+                          imageBytes!,
+                          key: ValueKey('pub-img-$imageRevision'),
+                          fit: BoxFit.contain,
+                        ),
                       ),
                     ),
                   ),

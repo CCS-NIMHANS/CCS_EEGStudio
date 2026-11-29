@@ -4,6 +4,21 @@ All notable CCS EEG Studio changes are documented here. Version headings are
 also the source for GitHub Release notes, so a tagged release is rejected when
 its matching section is missing.
 
+## [1.2.68]
+
+### Fast Cached Grouped ERPs, Unfold-Style Contour Topomaps, ROI Channel Picker & UnfoldSim EEG/ERP Simulator
+
+- **Fast Binary `.npz` Caching & Parallel `.ccserp` Loading**
+  - Added a system-temp binary `.npz` + JSON index cache keyed by folder path and file sizes/mtimes alongside parallel `ProcessPoolExecutor` parsing in `assets/erp_group_figures.py`, reducing repeat grouped ERP and topography rendering across 350+ `.ccserp` files to ~1.4 s.
+- **Unfold-Style Publication Scalp Topographies & Clean Waveform Labels**
+  - Replaced `griddata` with a precomputed thin-plate spline `RBFInterpolator` weight matrix evaluated edge-to-edge across the head circle, rendering 12 symmetric filled contour bands, dotted white iso-contours, head outline, nose, left/right ears, hollow white electrode markers, and a discrete `Voltage [µV]` colorbar.
+  - Guarded `erp` and `topo` modes against `Condition × Condition` cross-products (`Freq · Rare − Freq` and empty topo panels) and added the plotted ROI channel list to waveform figure titles.
+- **Grouped ERP Studio Channel Picker & Live Preview Refresh**
+  - Pre-populated `ROI channels` in `ErpGroupFigureStudio` from the measurement table's `Chan` column, added a **`Pick channels…`** dialog populated from `.ccserp` montage labels, excluded `Condition` from facet dropdowns in ERP/Topo modes, and switched the preview to keyed `Image.memory` bytes so parameter changes always refresh immediately.
+- **Ported `UnfoldSim.jl` EEG / ERP Simulator (`UnfoldSimEngine` & `UnfoldSimStudio`)**
+  - Implemented modular `UnfoldDesign` (single/multi-subject, groups, conditions, continuous covariates), `UnfoldComponent` (`predef_eeg` P100/N170/P300 & Oddball/Clinical/Non-linear presets, Hanning/Gaussian/Gamma bases, linear & quadratic covariate effects, 10–20 topography), `UnfoldOnset` (`UniformOnset`, `LogNormalOnset`, `ExponentialOnset`, `Fixed` with overlap %), and `UnfoldNoise` (FFT $1/f^\alpha$ Pink/Red/White noise, alpha bursts, line noise, blinks).
+  - Wired into **Load Raw → `Simulate EEG / ERP (UnfoldSim)…`** and **ERP Workbench → `Simulate (UnfoldSim)…`** with 1-click **`Load into Studio`** and multi-subject `.ccseeg` / BIDS `_events.tsv` / covariates CSV / `ground_truth.json` export.
+
 ## [1.2.67]
 
 ### Light Theme Readability Fixes, Flexible Post-Hoc Comparison Picker & Redesigned Grouped ERP Publication Studio
