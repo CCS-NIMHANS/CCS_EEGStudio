@@ -30,6 +30,7 @@ import 'factor_grouping_designer.dart';
 import 'grouped_grand_average_plot.dart';
 import 'erp_component_spec.dart';
 import 'erp_cache_recompute.dart';
+import 'unfold_sim_studio.dart';
 import '../recording_loader.dart';
 
 class ErpConditionConfig {
@@ -1684,6 +1685,29 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
     }
   }
 
+  Future<void> _openUnfoldSim() async {
+    final simPath = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => const UnfoldSimStudio()),
+    );
+    if (simPath != null && mounted) {
+      if (widget.batchMode) {
+        setState(() {
+          if (!_paths.contains(simPath)) _paths.add(simPath);
+          _result = null;
+        });
+        await _inspect();
+      } else {
+        setState(() {
+          _paths
+            ..clear()
+            ..add(simPath);
+          _result = null;
+        });
+        await _inspect();
+      }
+    }
+  }
+
   Future<void> _addFiles() async {
     final picked = await pickFilteredFiles(
       context,
@@ -3255,6 +3279,11 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                         onPressed: _busy ? null : _addFolder,
                         icon: const Icon(Icons.folder_open, size: 16),
                         label: const Text('Open recordings folder…'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _busy ? null : _openUnfoldSim,
+                        icon: const Icon(Icons.science_outlined, size: 16),
+                        label: const Text('Simulate (UnfoldSim)…'),
                       ),
                     ],
                   ),
@@ -8235,6 +8264,11 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                             },
                       icon: const Icon(Icons.play_arrow, size: 16),
                       label: const Text('Run rERP & Compare'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : _openUnfoldSim,
+                      icon: const Icon(Icons.science_outlined, size: 16),
+                      label: const Text('Simulate (UnfoldSim)…'),
                     ),
                   ],
                 ),

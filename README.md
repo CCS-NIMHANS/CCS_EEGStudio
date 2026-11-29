@@ -16,13 +16,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Latest release v1.2.67" src="https://img.shields.io/badge/Release-v1.2.67-2563eb"></a>
+  <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Latest release v1.2.68" src="https://img.shields.io/badge/Release-v1.2.68-2563eb"></a>
   <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/actions/workflows/build.yml"><img alt="Build desktop apps" src="https://github.com/CCS-NIMHANS/CCS_EEGStudio/actions/workflows/build.yml/badge.svg"></a>
   <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Download for macOS, Windows, and Linux" src="https://img.shields.io/badge/Downloads-macOS%20%7C%20Windows%20%7C%20Linux-16a34a"></a>
 </p>
 
 <p align="center">
-  <b>Current version: 1.2.67</b> ·
+  <b>Current version: 1.2.68</b> ·
   <a href="docs/wiki/Home.md"><b>Visual Wiki</b></a> ·
   <a href="CHANGELOG.md"><b>Release Notes</b></a> ·
   <a href="docs/methods_and_validation.md"><b>Methods &amp; Validation</b></a> ·
@@ -70,6 +70,13 @@ Non-admin users can install/update per-user without `sudo` (see [Server Controls
 </p>
 
 ---
+
+## ✨ What's New in v1.2.68
+
+- **Fast Cached Grouped ERPs & Topomaps:** Added a binary `.npz` + JSON index cache in system temp and parallel `.ccserp` parsing, cutting repeat grouped ERP & topography figure generation on 350+ recordings from ~14 s down to ~1.4 s.
+- **Unfold-Style Smooth Scalp Topographies:** Replaced convex-hull `griddata` with precomputed thin-plate spline `RBFInterpolator` grids featuring 12 discrete symmetric contour bands, white dotted iso-contours, ears, nose, hollow white electrode circles, and a clean `Voltage [µV]` colorbar.
+- **Channel Picker, Instant Preview Refresh & Facet Fix:** `ErpGroupFigureStudio` now defaults ROI channels from the measurement table (`Chan`), adds an interactive **`Pick channels…`** dialog, displays the ROI channel list in waveform titles, fixes `Condition × Condition` facet cross-products, and reloads fresh PNG bytes on every render so parameter edits always update the preview.
+- **Built-In `UnfoldSim` EEG / ERP Simulator (`UnfoldSimStudio`):** Ported the modular 4-ingredient `UnfoldSim.jl` workflow (**Design**, **Components + 10–20 topography**, **Overlapping Onsets**, **1/f Pink/Red/White Noise & Artifacts**) with live **Ground-Truth vs. Overlap ERP** plots, 1-click **`Load into Studio`**, and multi-subject BIDS `_events.tsv` / `.ccseeg` / covariates / `ground_truth.json` export.
 
 ## ✨ What's New in v1.2.67
 

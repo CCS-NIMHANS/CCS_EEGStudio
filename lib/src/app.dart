@@ -1,6 +1,7 @@
 import 'erp/workbench_service.dart' show extractRecordingSubject;
 import 'recording_subject.dart';
 import 'erp/interactive_erp_workspace.dart';
+import 'erp/unfold_sim_studio.dart';
 import 'erp/batch_file_selector.dart';
 import 'source_review_workspace.dart';
 import 'package:crypto/crypto.dart';
@@ -1561,6 +1562,13 @@ class _FeatureHomeState extends State<FeatureHome>
     if (pick == null || pick.files.isEmpty) return;
     final path = pick.files.first.path;
     if (path == null) return;
+    await _openRecordingFromPath(path, destination: destination);
+  }
+
+  Future<void> _openRecordingFromPath(
+    String path, {
+    _Module? destination,
+  }) async {
     if (!await _confirmLeaveRecording() || !mounted) return;
     setState(() {
       _running = true;
@@ -4823,6 +4831,25 @@ class _FeatureHomeState extends State<FeatureHome>
                 : 'Open Another Recording…',
             color: _accentBlue,
             onPressed: _running ? null : _loadRaw,
+          ),
+          _loadButton(
+            label: 'Simulate EEG / ERP (UnfoldSim)…',
+            color: const Color(0xFF0D9488),
+            onPressed: _running
+                ? null
+                : () async {
+                    final simPath = await Navigator.of(context).push<String>(
+                      MaterialPageRoute(
+                        builder: (_) => const UnfoldSimStudio(),
+                      ),
+                    );
+                    if (simPath != null && mounted) {
+                      await _openRecordingFromPath(
+                        simPath,
+                        destination: _Module.loadRaw,
+                      );
+                    }
+                  },
           ),
           if (_presetKey == 'erp')
             _loadButton(

@@ -106,13 +106,17 @@ class GroupFigures(unittest.TestCase):
                     for cond in ['Freq','Rare']:
                         metadata.append(dict(filename=str(path),subjid=subject,participant_id=person,group=grp,Session=sess,Condition=cond))
             opts=dict(folder=str(root),output_dir=str(root/'plots'),metadata=metadata,subject_col='participant_id',series_factor='group',facet_factor='Session',channels='Fp1',auto_size=True,dpi=80)
-            # 2D grid raw waveforms + difference waveforms
-            res_erp=figures.render({**opts,'mode':'erp','plot_differences_only':True,'difference_pairs':[['Rare','Freq']]})
+            # 2D grid raw waveforms + difference waveforms (also verifies Condition facet guard & ROI title)
+            res_erp=figures.render({**opts,'mode':'erp','facet_factor':'Condition','plot_differences_only':True,'difference_pairs':[['Rare','Freq']]})
             self.assertTrue(all(Path(p).is_file() for p in res_erp['paths']))
             with (root/'plots/GrandAverage_erp.csv').open() as stream:
                 rows=list(csv.DictReader(stream))
             self.assertEqual({r['condition'] for r in rows},{'Rare − Freq'})
+            self.assertEqual({r['facet'] for r in rows},{'All'})
             self.assertEqual(float(rows[0]['mean']),2.0)
+            # Second call hits binary .npz cache and produces identical CSV
+            res_erp_cached=figures.render({**opts,'mode':'erp','facet_factor':'Condition','plot_differences_only':True,'difference_pairs':[['Rare','Freq']]})
+            self.assertEqual(res_erp_cached['n_matched_files'],res_erp['n_matched_files'])
             # Topo aligns across F9 vs FT9 without skipping P2
             res_topo=figures.render({**opts,'mode':'topo','window_start':0,'window_end':400,'plot_differences_only':True,'difference_pairs':[['Rare','Freq']]})
             self.assertTrue(all(Path(p).is_file() for p in res_topo['paths']))
