@@ -122,6 +122,22 @@ def _cache_dir():
     return Path(tempfile.gettempdir()) / 'ccs_erp_group_cache'
 
 
+def _path_basename(value):
+    s = str(value or '').replace('\\', '/').strip()
+    return s.rsplit('/', 1)[-1].lower() if s else ''
+
+
+def _match_record_rows(rec, by_path, by_base, by_subj):
+    rec_path = str(rec.get('path', '') or '')
+    p_rows = by_path.get(rec_path, [])
+    if p_rows:
+        return p_rows
+    b_rows = by_base.get(_path_basename(rec_path), [])
+    if b_rows:
+        return b_rows
+    return by_subj.get(str(rec.get('subject', '') or ''), [])
+
+
 def _load_compact_records(options):
     """Loads compact (labels, times, channel_conditions) records using a fast
     system-temp .npz binary cache keyed on file names, sizes, and mtimes."""
@@ -223,12 +239,16 @@ def _load_compact_records(options):
             pass
 
     by_path = {}
+    by_base = {}
     by_subj = {}
     for row in metadata:
         fn = str(row.get('filename', ''))
         sj = str(row.get('subjid', ''))
         if fn:
             by_path.setdefault(fn, []).append(row)
+            base = _path_basename(fn)
+            if base:
+                by_base.setdefault(base, []).append(row)
         if sj:
             by_subj.setdefault(sj, []).append(row)
 
@@ -239,16 +259,7 @@ def _load_compact_records(options):
         if identity in seen_out:
             continue
         seen_out.add(identity)
-        rows_for_rec = []
-        p_rows = by_path.get(str(rec.get('path', '')), [])
-        s_rows = by_subj.get(str(rec.get('subject', '')), [])
-        if p_rows or s_rows:
-            seen_ids = set()
-            for r in p_rows + s_rows:
-                rid = id(r)
-                if rid not in seen_ids:
-                    seen_ids.add(rid)
-                    rows_for_rec.append(r)
+        rows_for_rec = _match_record_rows(rec, by_path, by_base, by_subj)
         if not rows_for_rec:
             continue
         matched.append((rec, rows_for_rec))
@@ -258,6 +269,19 @@ def _load_compact_records(options):
 def read_records(options):
     paths = _discover_ccserp_paths(options)
     metadata = options.get('metadata', [])
+    by_path = {}
+    by_base = {}
+    by_subj = {}
+    for row in metadata:
+        fn = str(row.get('filename', ''))
+        sj = str(row.get('subjid', ''))
+        if fn:
+            by_path.setdefault(fn, []).append(row)
+            base = _path_basename(fn)
+            if base:
+                by_base.setdefault(base, []).append(row)
+        if sj:
+            by_subj.setdefault(sj, []).append(row)
     seen = set()
     for path in paths:
         with path.open(encoding='utf-8') as stream:
@@ -267,12 +291,7 @@ def read_records(options):
             if identity in seen:
                 continue
             seen.add(identity)
-            matches = [
-                row
-                for row in metadata
-                if str(row.get('filename', '')) == record.get('path')
-                or str(row.get('subjid', '')) == record.get('subject')
-            ]
+            matches = _match_record_rows(record, by_path, by_base, by_subj)
             if not matches:
                 continue  # Never guess cohort membership from directory order.
             yield record, matches
@@ -458,10 +477,19 @@ def _render_stats_plot(options):
 
     nrows = max(1, len(row_levels))
     ncols = max(1, len(col_levels))
+    max_n_b = max(
+        (
+            len(brackets_by_panel.get(f'{r}|{c}', []))
+            for r in row_levels
+            for c in col_levels
+        ),
+        default=0,
+    )
     width = float(
         options.get('width') or max(6.5, ncols * max(3.6, 0.9 * len(x_levels) + 1.8))
     )
-    height = float(options.get('height') or max(4.2, nrows * 3.8 + 1.1))
+    base_panel_h = 3.8 + 0.30 * max_n_b
+    height = float(options.get('height') or max(4.4, nrows * base_panel_h + 1.35))
     fig, axes = plt.subplots(
         nrows,
         ncols,
@@ -492,6 +520,10 @@ def _render_stats_plot(options):
         ymax += span * 0.12
     else:
         ymin, ymax = 0.0, 10.0
+
+    span = max(1e-6, ymax - ymin)
+    bracket_step = span * 0.095
+    top_lim = ymax + (max_n_b + 0.95) * bracket_step if max_n_b > 0 else ymax
 
     n_s = len(series_levels)
     rng = np.random.default_rng(42)
@@ -599,9 +631,6 @@ def _render_stats_plot(options):
                         zorder=4,
                     )
 
-            span = max(1e-6, ymax - ymin)
-            bracket_step = span * 0.085
-            top_lim = ymax + (n_b + 0.5) * bracket_step if n_b > 0 else ymax
             ax.set_ylim(ymin, top_lim)
 
             def bracket_x(xi, si):
@@ -620,7 +649,7 @@ def _render_stats_plot(options):
                 if b['series_a'] != b['series_b'] and (rx - lx) < 0.14:
                     mid = 0.5 * (lx + rx)
                     lx, rx = mid - 0.07, mid + 0.07
-                by = ymax + (n_b - 1 - bi) * bracket_step + span * 0.02
+                by = ymax + (n_b - 1 - bi) * bracket_step + span * 0.025
                 bcol = (
                     '#B45309'
                     if b['series_a'] != b['series_b']
@@ -632,20 +661,22 @@ def _render_stats_plot(options):
                 )
                 ax.plot(
                     [lx, lx, rx, rx],
-                    [by - span * 0.015, by, by, by - span * 0.015],
+                    [by - span * 0.016, by, by, by - span * 0.016],
                     color=bcol,
                     linewidth=1.2,
+                    clip_on=True,
                     zorder=5,
                 )
                 ax.text(
                     0.5 * (lx + rx),
-                    by + span * 0.008,
+                    by + span * 0.010,
                     b['label'],
                     ha='center',
                     va='bottom',
                     fontsize=max(7.5, font_size - 1.5),
                     fontweight='bold',
                     color=bcol,
+                    clip_on=True,
                 )
 
             ax.axhline(0, color='#94A3B8', linewidth=0.8, zorder=1)
@@ -691,9 +722,11 @@ def _render_stats_plot(options):
             ncol=min(len(handles), 6),
             frameon=False,
             fontsize=font_size,
-            bbox_to_anchor=(0.5, 0.95),
+            bbox_to_anchor=(0.5, 0.945),
         )
-        fig.get_layout_engine().set(rect=(0.0, 0.03, 1.0, 0.87))
+        fig.get_layout_engine().set(rect=(0.0, 0.04, 1.0, 0.87))
+    else:
+        fig.get_layout_engine().set(rect=(0.0, 0.04, 1.0, 0.92))
 
     suptitle = metric_label
     if model_summary:
@@ -725,6 +758,138 @@ def _render_stats_plot(options):
     return dict(paths=paths, warnings=[], n_matched_files=0)
 
 
+def _remeasure_table(records, options, output, metadata_allowed):
+    """Re-measures ROI waveforms over a new time window directly from cached .ccserp data."""
+    raw_channels = [
+        v.strip() for v in str(options.get('channels', 'Cz')).split(',') if v.strip()
+    ]
+    if not raw_channels:
+        raw_channels = ['Cz']
+    req_lower = [c.lower() for c in raw_channels]
+    w0 = float(options.get('window_start', 300.0))
+    w1 = float(options.get('window_end', 600.0))
+    lo, hi = (w0, w1) if w0 <= w1 else (w1, w0)
+    polarity = float(options.get('polarity', 1.0))
+    trapz_fn = getattr(np, 'trapezoid', None) or np.trapz
+
+    rows = []
+    warnings = []
+    seen_keys = set()
+    for record, matches in records:
+        times = np.asarray(record.get('times', []), dtype=float)
+        if times.size == 0:
+            continue
+        if np.max(np.abs(times)) <= 10.0:
+            times = times * 1000.0
+        labels = [str(v) for v in (record.get('labels') or [])]
+        labels_lower = [v.lower() for v in labels]
+        ch_idx = [i for i, lbl in enumerate(labels_lower) if lbl in req_lower]
+        if not ch_idx and labels:
+            ch_idx = [0]
+            warnings.append(
+                f'{record.get("subject", record.get("path"))}: ROI {raw_channels} missing, used {labels[0]}'
+            )
+        if not ch_idx:
+            continue
+        mask = (times >= lo - 1e-6) & (times <= hi + 1e-6)
+        if not np.any(mask):
+            warnings.append(
+                f'{record.get("subject", record.get("path"))}: no samples inside [{lo}, {hi}] ms'
+            )
+            continue
+        t_win_ms = times[mask]
+        t_win_s = t_win_ms / 1000.0
+        ch_conds = record.get('channel_conditions') or {}
+
+        for row in matches:
+            if not metadata_allowed(row):
+                continue
+            cond = str(row.get('Condition', ''))
+            if not cond or cond not in ch_conds:
+                continue
+            grid = np.asarray(ch_conds[cond], dtype=float)
+            if grid.ndim != 2 or grid.shape[1] != times.size:
+                continue
+            valid_idx = [i for i in ch_idx if i < grid.shape[0]]
+            if not valid_idx:
+                continue
+            row_key = (
+                str(row.get('filename', '')),
+                str(row.get('subjid', '')),
+                cond,
+            )
+            if row_key in seen_keys:
+                continue
+            seen_keys.add(row_key)
+
+            wave = np.mean(grid[valid_idx, :], axis=0)
+            w_win = wave[mask]
+            mean_val = float(np.mean(w_win))
+            signed_auc = (
+                float(trapz_fn(w_win, t_win_s)) if w_win.size >= 2 else 0.0
+            )
+            p_idx = int(np.argmax(w_win) if polarity >= 0 else np.argmin(w_win))
+            peak_amp = float(w_win[p_idx])
+            peak_lat_ms = float(t_win_ms[p_idx])
+
+            rect = np.maximum(w_win, 0.0) if polarity >= 0 else np.maximum(-w_win, 0.0)
+            if float(np.max(rect)) <= 0.0:
+                rect = np.abs(w_win)
+            frac_lat_ms = peak_lat_ms
+            if w_win.size >= 2:
+                seg_areas = 0.5 * (rect[:-1] + rect[1:]) * np.diff(t_win_ms)
+                cum = np.concatenate([[0.0], np.cumsum(seg_areas)])
+                total_area = float(cum[-1])
+                if total_area > 1e-12:
+                    target = 0.5 * total_area
+                    hit = int(np.searchsorted(cum, target, side='left'))
+                    if hit <= 0:
+                        frac_lat_ms = float(t_win_ms[0])
+                    elif hit >= cum.size:
+                        frac_lat_ms = float(t_win_ms[-1])
+                    else:
+                        c0, c1 = float(cum[hit - 1]), float(cum[hit])
+                        frac = (target - c0) / max(1e-12, c1 - c0)
+                        frac_lat_ms = float(
+                            t_win_ms[hit - 1] + frac * (t_win_ms[hit] - t_win_ms[hit - 1])
+                        )
+
+            out_row = dict(row)
+            if 'Chan' in out_row:
+                out_row['Chan'] = '+'.join(raw_channels)
+            if 'Epoch' in out_row:
+                out_row['Epoch'] = f'{int(round(lo))}-{int(round(hi))} ms'
+            if 'epoch_label' in out_row:
+                out_row['epoch_label'] = f'{int(round(lo))}_{int(round(hi))}ms'
+            out_row['mean_amplitude_ERP'] = f'{mean_val:.6f}'
+            out_row['signed_auc_ERP'] = f'{signed_auc:.6f}'
+            out_row['peak_amplitude_ERP'] = f'{peak_amp:.6f}'
+            out_row['peak_latency_ms_ERP'] = f'{peak_lat_ms:.3f}'
+            out_row['fractional_area_latency_ms_ERP'] = f'{frac_lat_ms:.3f}'
+            rows.append(out_row)
+
+    if not rows:
+        raise ValueError(
+            'No matching saved condition waveforms could be re-measured for the requested ROI and window.'
+        )
+
+    roi_slug = re.sub(r'[^A-Za-z0-9]+', '_', '_'.join(raw_channels)).strip('_') or 'ROI'
+    csv_name = f'ERP_remeasured_{int(round(lo))}_{int(round(hi))}ms_{roi_slug}_group_input.csv'
+    out_csv = output / csv_name
+    with out_csv.open('w', newline='', encoding='utf-8') as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(rows[0].keys()))
+        writer.writeheader()
+        writer.writerows(rows)
+    return dict(
+        csv=str(out_csv),
+        n_records=len(rows),
+        window_start=lo,
+        window_end=hi,
+        roi='+'.join(raw_channels),
+        warnings=warnings[:25],
+    )
+
+
 def render(options):
     mode = options.get('mode', 'erp')
     if mode == 'stats_plot':
@@ -732,7 +897,7 @@ def render(options):
 
     output = Path(options['output_dir'])
     output.mkdir(parents=True, exist_ok=True)
-    use_fast_cache = mode in ['erp', 'topo']
+    use_fast_cache = mode in ['erp', 'topo', 'remeasure_table']
     records = (
         _load_compact_records(options) if use_fast_cache else list(read_records(options))
     )
@@ -768,6 +933,9 @@ def render(options):
     subject = lambda row, record: str(
         row.get(subject_col) or participant(record.get('subject', record.get('path')))
     )
+
+    if mode == 'remeasure_table':
+        return _remeasure_table(records, options, output, metadata_allowed)
 
     if mode == 'difference_table':
         rows = []

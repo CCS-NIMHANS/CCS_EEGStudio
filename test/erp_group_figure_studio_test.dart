@@ -47,4 +47,67 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'publication studio provides interactive window slider and persists arrangements across reopens',
+    (tester) async {
+      ErpGroupFigureStudio.savedSettingsByFolder.clear();
+      await tester.binding.setSurfaceSize(const Size(1400, 1100));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final subDir = Directory.systemTemp.createTempSync('studio_persist_');
+      addTearDown(() => subDir.deleteSync(recursive: true));
+      final csvPath =
+          '${subDir.path}${Platform.pathSeparator}measurements.csv';
+
+      Widget buildStudio() => MaterialApp(
+        home: ErpGroupFigureStudio(
+          inspection: const {
+            'headers': ['participant_id', 'group', 'Session', 'Condition'],
+            'rows': [],
+            'factor_levels': {
+              'group': ['ADV', 'CON'],
+              'Session': ['03', '05'],
+              'Condition': ['Freq', 'Rare'],
+            },
+          },
+          csvPath: csvPath,
+          config: const StatsPlotLayoutConfig(
+            seriesFactor: 'group',
+            facetColFactor: 'Session',
+          ),
+          levelOrder: const {},
+          excludedLevels: const {},
+          findPython: () async => null,
+        ),
+      );
+
+      await tester.pumpWidget(buildStudio());
+      expect(find.byType(RangeSlider), findsOneWidget);
+      expect(find.textContaining('Interactive window: 300 – 600 ms'), findsOneWidget);
+      expect(find.text('Re-measure ERPs & update stats'), findsOneWidget);
+
+      // Edit ROI channels and window fields, and toggle Shade window on waveform
+      await tester.enterText(
+        find.widgetWithText(TextField, 'ROI channels (comma separated)'),
+        'Pz, CP1, CP2',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Window / Topo start (ms)'),
+        '250',
+      );
+      await tester.tap(find.text('Shade window on waveform'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Interactive window: 250 – 600 ms'), findsOneWidget);
+
+      // Replace widget tree (simulate navigating back & reopening studio)
+      await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(buildStudio());
+      await tester.pumpAndSettle();
+
+      expect(find.text('Pz, CP1, CP2'), findsOneWidget);
+      expect(find.textContaining('Interactive window: 250 – 600 ms'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

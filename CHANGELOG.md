@@ -4,6 +4,24 @@ All notable CCS EEG Studio changes are documented here. Version headings are
 also the source for GitHub Release notes, so a tagged release is rejected when
 its matching section is missing.
 
+## [1.2.69]
+
+### Unclipped Publication Stats Brackets, Interactive Grouped Window Re-Measurement, Persistent Studio Layouts & Offline `.ccserp` Re-Computation
+
+- **Unclipped Exported Statistical Comparison Brackets & Bracket-Mode Sync**
+  - Fixed `_render_stats_plot` in `assets/erp_group_figures.py` to compute global `max_n_b` and apply a unified `top_lim` across `sharey=True` facet panels before drawing, preventing columns with fewer contrasts from shrinking the shared y-axis and clipping upper bracket lines in adjacent columns.
+  - Added `StatsBracketMode` synchronization between `ConfigurableStatsPlotWidget` and `GroupStatisticsWorkbench._exportPublicationStatsFigure` so exported PNG/SVG/PDF plots match the selected `Off`, `Top 4`, or `All` bracket count (`0`, `4`, or `8`) without colliding with titles or legends.
+- **Interactive Window Adjustment & Direct ERP Re-Measurement in Grouped Studio**
+  - Added an interactive `RangeSlider` synced with the `Window / Topo start (ms)` and `Window / Topo end (ms)` fields (bounded to `.ccserp` epoch `times`) and a `Live update plot` toggle in `ErpGroupFigureStudio`.
+  - Added a fast `remeasure_table` mode in `assets/erp_group_figures.py` and a **`Re-measure ERPs & update stats`** action in `ErpGroupFigureStudio` that computes updated `mean_amplitude_ERP`, `signed_auc_ERP`, `peak_amplitude_ERP`, `peak_latency_ms_ERP`, and `fractional_area_latency_ms_ERP` directly from cached `.ccserp` waveforms and automatically refreshes Group Statistics.
+  - Updated `_match_record_rows` in `assets/erp_group_figures.py` to prioritize exact file path and normalized basename matching before falling back to `subjid`, keeping multi-session recordings of the same participant strictly separated.
+- **Persistent Studio & Group Workbench Arrangements**
+  - Added `ErpGroupFigureStudioSettings` (`savedSettingsByFolder`) and per-factor `selectedFacetsByFactor` so ROI channels, measurement window, X/Y limits, `Negative up`, cohort colours, figure mode, conditions/facets, and difference pairs survive mode switches and studio reopens.
+  - Added `_SavedWorkbenchArrangement` (`_savedArrangementsByDir`) and `preserveUserArrangement` in `GroupStatisticsWorkbench` so plot roles, colours, labels, bracket settings, and comparison choices persist when reloading re-measured CSVs, switching result tabs, or reopening a dataset.
+- **Offline Window & ROI Re-Measurement for Saved `.ccserp` Folders Without Source EDF Files**
+  - Populated `_waveformCache` and synced saved `roi` / `window` / `profile` settings when opening saved `.ccserp` files or folders (`_openResult` / `_openResultFolder`), and added `fractional_area_latency` to `ErpCacheRecompute.measureWave`.
+  - Updated `_run()` in `erp_workbench_view.dart` to recompute measurements, PDF reports, and `Group_Statistics` CSV tables directly from loaded `.ccserp` waveforms whenever source recording paths (such as external Windows `Y:\...` paths) are absent locally.
+
 ## [1.2.68]
 
 ### Fast Cached Grouped ERPs, Unfold-Style Contour Topomaps, ROI Channel Picker & UnfoldSim EEG/ERP Simulator
