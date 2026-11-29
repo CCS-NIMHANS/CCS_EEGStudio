@@ -137,5 +137,91 @@ class GroupFigures(unittest.TestCase):
             })
             self.assertTrue(all(Path(p).is_file() for p in res_stats['paths']))
 
+    def test_uneven_brackets_stats_plot_and_remeasure_table(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            # 1. Uneven brackets across columns (8, 8, 2): shared y-axis must keep all 8 visible
+            brackets_by_panel = {
+                'All|03': [{'x_a': i % 2, 'x_b': (i % 2) + 1, 'series_a': i % 2, 'series_b': i % 2, 'label': f'B{i} ***'} for i in range(8)],
+                'All|05': [{'x_a': 0, 'x_b': 2, 'series_a': 0, 'series_b': 0, 'label': f'M{i} **'} for i in range(8)],
+                'All|06': [{'x_a': 0, 'x_b': 1, 'series_a': 0, 'series_b': 0, 'label': 'L0 *'}, {'x_a': 1, 'x_b': 2, 'series_a': 1, 'series_b': 1, 'label': 'L1 *'}],
+            }
+            res_stats = figures.render({
+                'mode': 'stats_plot',
+                'output_dir': str(root / 'plots'),
+                'output_stem': str(root / 'plots/uneven_stats'),
+                'dpi': 80,
+                'stats_payload': {
+                    'metric_label': 'Mean amplitude (µV)',
+                    'plot_type': 'boxplot',
+                    'use_sem': True,
+                    'x_factor': 'Condition',
+                    'series_factor': 'group',
+                    'facet_col_factor': 'Session',
+                    'factor_levels': {'Condition': ['Freq', 'Rare', 'Distr'], 'group': ['CON', 'ADV'], 'Session': ['03', '05', '06']},
+                    'cell_descriptives': {
+                        'Condition=Freq|group=CON|Session=03': {'values': [0.1, 0.4, 0.7]},
+                        'Condition=Rare|group=CON|Session=03': {'values': [1.0, 2.0, 3.0]},
+                        'Condition=Distr|group=ADV|Session=06': {'values': [0.2, 0.6, 1.0]},
+                    },
+                    'brackets_by_panel': brackets_by_panel,
+                },
+            })
+            self.assertTrue(all(Path(p).is_file() for p in res_stats['paths']))
+
+            # 2. Offline remeasure_table directly from .ccserp waveforms (non-existent Y:\ EDF paths + shared cropped subjid across sessions)
+            metadata = []
+            for person, grp, val_scale in [('S01', 'CON', 1.0), ('S02', 'ADV', 2.0)]:
+                for sess, sess_val in [('03', 1.0), ('05', 3.0)]:
+                    win_path = f'Y:\\Missing\\{person}SESSION{sess}.edf'
+                    times = np.round(np.linspace(-0.2, 0.8, 101), 4).tolist()
+                    pz_freq = [1.0 * sess_val if 0.35 <= t <= 0.45 else 0.0 for t in times]
+                    pz_rare = [4.0 * sess_val * val_scale if 0.35 <= t <= 0.45 else 0.0 for t in times]
+                    cz_zero = [0.0 for _ in times]
+                    rec = dict(
+                        path=win_path,
+                        subject=f'{person}SESSION{sess}',
+                        task='Custom',
+                        labels=['Cz', 'Pz'],
+                        times=times,
+                        condition_names=['Freq', 'Rare'],
+                        channel_conditions={'Freq': [cz_zero, pz_freq], 'Rare': [cz_zero, pz_rare]},
+                    )
+                    (root / f'{person}SESSION{sess}_erp_results.ccserp').write_text(json.dumps({'schema': 'ccs-erp-workbench-v1', 'files': [rec]}))
+                    for cond in ['Freq', 'Rare']:
+                        metadata.append(dict(
+                            filename=win_path,
+                            subjid=person,
+                            group=grp,
+                            Session=sess,
+                            Condition=cond,
+                            Chan='Cz',
+                            Epoch='1',
+                            epoch_label=cond,
+                            mean_amplitude_ERP='0',
+                        ))
+            rem = figures.render({
+                'mode': 'remeasure_table',
+                'folder': str(root),
+                'output_dir': str(root / 'Group_Statistics'),
+                'metadata': metadata,
+                'subject_col': 'subjid',
+                'channels': 'Pz',
+                'window_start': 350.0,
+                'window_end': 450.0,
+                'polarity': 1.0,
+            })
+            csv_file = Path(rem['csv'])
+            self.assertTrue(csv_file.is_file())
+            self.assertEqual(rem['n_records'], 8)
+            with csv_file.open() as stream:
+                out_rows = list(csv.DictReader(stream))
+            s01_03 = next(r for r in out_rows if r['subjid'] == 'S01' and r['Session'] == '03' and r['Condition'] == 'Rare')
+            s01_05 = next(r for r in out_rows if r['subjid'] == 'S01' and r['Session'] == '05' and r['Condition'] == 'Rare')
+            self.assertAlmostEqual(float(s01_03['mean_amplitude_ERP']), 4.0, places=3)
+            self.assertAlmostEqual(float(s01_05['mean_amplitude_ERP']), 12.0, places=3)
+            self.assertAlmostEqual(float(s01_03['fractional_area_latency_ms_ERP']), 400.0, delta=5.0)
+            self.assertEqual(s01_03['Chan'], 'Pz')
+
 
 if __name__=='__main__':unittest.main()

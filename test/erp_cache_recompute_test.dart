@@ -98,5 +98,54 @@ void main() {
       (m) => m['component'] == 'P300' && m['condition'] == 'Rare',
     );
     expect((p3Rare['measures']['mean'] as double), closeTo(7.0, 1e-6));
+    expect((p3Rare['measures']['fractional_area_latency'] as double), closeTo(0.4, 0.02));
+  });
+
+  test('recomputeErpResultsFromCache handles missing Windows paths and window/ROI changes offline', () {
+    final timesS = [for (var ms = -200; ms <= 800; ms += 50) ms / 1000.0];
+    final cachedFiles = [
+      {
+        'path': r'Y:\SKYMeditation_2026\AOBD\SKYMED013SESSION03-epo_clean.edf',
+        'subject': 'SKYMED013SESSION03',
+        'group': 'CON',
+        'task': 'Custom',
+        'labels': ['Cz', 'Pz'],
+        'times': timesS,
+        'condition_names': ['Freq', 'Rare'],
+        'condition_counts': [30, 15],
+        'channel_conditions': {
+          'Freq': [
+            List<double>.filled(timesS.length, 0.5),
+            List<double>.filled(timesS.length, 1.0),
+          ],
+          'Rare': [
+            List<double>.filled(timesS.length, 1.5),
+            [for (final s in timesS) (s >= 0.3 && s <= 0.5) ? 6.0 : 0.0],
+          ],
+        },
+      },
+    ];
+
+    final res = ErpCacheRecompute.recomputeErpResultsFromCache(
+      cachedFiles: cachedFiles,
+      task: 'Custom',
+      components: const [
+        ErpComponentSpec(
+          name: 'P3b',
+          windowStartMs: 300,
+          windowEndMs: 500,
+          polarity: 1.0,
+          roiChannels: ['Pz'],
+        ),
+      ],
+      participantGroups: const {},
+      excludedFiles: const {},
+    );
+
+    final f = (res['files'] as List).first as Map<String, dynamic>;
+    final rareMeas = (f['measurements'] as Map)['Rare'] as Map<String, dynamic>;
+    expect(rareMeas['mean'] as double, closeTo(6.0, 1e-6));
+    expect(rareMeas['fractional_area_latency'] as double, closeTo(0.4, 1e-6));
+    expect((f['profile'] as Map)['roi'], ['Pz']);
   });
 }

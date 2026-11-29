@@ -87,6 +87,7 @@ class ErpCacheRecompute {
         'negative_auc': 0.0,
         'peak_amplitude': 0.0,
         'peak_latency': lo / 1000.0,
+        'fractional_area_latency': lo / 1000.0,
       };
     }
 
@@ -96,6 +97,18 @@ class ErpCacheRecompute {
     var negAuc = 0.0;
     var peakAmp = wave[idx.first];
     var peakLatMs = timesMs[idx.first];
+    final rectVals = <double>[];
+    for (final i in idx) {
+      final v = wave[i];
+      rectVals.add(polarity < 0 ? math.max(-v, 0.0) : math.max(v, 0.0));
+    }
+    final useAbsRect = !rectVals.any((v) => v > 0.0);
+    if (useAbsRect) {
+      for (var k = 0; k < idx.length; k++) {
+        rectVals[k] = wave[idx[k]].abs();
+      }
+    }
+    final cumArea = List<double>.filled(idx.length, 0.0);
 
     for (var k = 0; k < idx.length; k++) {
       final i = idx[k];
@@ -108,10 +121,12 @@ class ErpCacheRecompute {
       }
       if (k > 0) {
         final prevI = idx[k - 1];
-        final dtS = (timesMs[i] - timesMs[prevI]) / 1000.0;
+        final dtMs = timesMs[i] - timesMs[prevI];
+        final dtS = dtMs / 1000.0;
         final v0 = wave[prevI];
         final trap = 0.5 * (v0 + v) * dtS;
         signedAuc += trap;
+        cumArea[k] = cumArea[k - 1] + 0.5 * (rectVals[k - 1] + rectVals[k]) * dtMs;
         if (v0 >= 0 && v >= 0) {
           posAuc += trap;
         } else if (v0 <= 0 && v <= 0) {
@@ -126,6 +141,23 @@ class ErpCacheRecompute {
       }
     }
 
+    var fracLatMs = peakLatMs;
+    final totalArea = cumArea.last;
+    if (idx.length >= 2 && totalArea > 1e-12) {
+      final target = 0.5 * totalArea;
+      for (var k = 1; k < idx.length; k++) {
+        if (cumArea[k] >= target) {
+          final c0 = cumArea[k - 1];
+          final c1 = cumArea[k];
+          final f = (target - c0) / math.max(1e-12, c1 - c0);
+          final t0 = timesMs[idx[k - 1]];
+          final t1 = timesMs[idx[k]];
+          fracLatMs = t0 + f * (t1 - t0);
+          break;
+        }
+      }
+    }
+
     return {
       'mean': sum / idx.length,
       'signed_auc': signedAuc,
@@ -133,6 +165,7 @@ class ErpCacheRecompute {
       'negative_auc': negAuc,
       'peak_amplitude': peakAmp,
       'peak_latency': peakLatMs / 1000.0,
+      'fractional_area_latency': fracLatMs / 1000.0,
     };
   }
 

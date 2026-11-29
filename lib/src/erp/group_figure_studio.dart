@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -7,6 +8,114 @@ import 'package:flutter/services.dart' show rootBundle;
 import '../extraction_service.dart';
 import '../group_statistics_plots.dart';
 import '../theme.dart';
+
+class ErpGroupFigureStudioSettings {
+  const ErpGroupFigureStudioSettings({
+    required this.folder,
+    required this.output,
+    required this.mode,
+    required this.plotDifferences,
+    required this.series,
+    required this.facet,
+    required this.row,
+    required this.channels,
+    required this.start,
+    required this.end,
+    required this.showWindow,
+    required this.autoSize,
+    required this.width,
+    required this.height,
+    required this.dpi,
+    required this.font,
+    required this.line,
+    required this.xmin,
+    required this.xmax,
+    required this.ymin,
+    required this.ymax,
+    required this.error,
+    required this.negativeUp,
+    required this.colorLimit,
+    required this.colormap,
+    required this.selectedConditions,
+    required this.selectedFacetsByFactor,
+    required this.differencePairs,
+    required this.colors,
+    this.conditionA,
+    this.conditionB,
+    required this.fmin,
+    required this.fmax,
+    required this.nfreq,
+    required this.baseline0,
+    required this.baseline1,
+    required this.predictor,
+    this.autoUpdateOnWindowChange = true,
+    this.polarity = 1.0,
+    this.lastImagePath,
+    this.lastImageBytes,
+    this.lastStatus = '',
+  });
+
+  final String folder;
+  final String output;
+  final String mode;
+  final bool plotDifferences;
+  final String? series;
+  final String? facet;
+  final String? row;
+  final String channels;
+  final String start;
+  final String end;
+  final bool showWindow;
+  final bool autoSize;
+  final String width;
+  final String height;
+  final String dpi;
+  final String font;
+  final String line;
+  final String xmin;
+  final String xmax;
+  final String ymin;
+  final String ymax;
+  final String error;
+  final bool negativeUp;
+  final String colorLimit;
+  final String colormap;
+  final Set<String> selectedConditions;
+  final Map<String, Set<String>> selectedFacetsByFactor;
+  final List<List<String>> differencePairs;
+  final Map<String, int> colors;
+  final String? conditionA;
+  final String? conditionB;
+  final String fmin;
+  final String fmax;
+  final String nfreq;
+  final String baseline0;
+  final String baseline1;
+  final String predictor;
+  final bool autoUpdateOnWindowChange;
+  final double polarity;
+  final String? lastImagePath;
+  final Uint8List? lastImageBytes;
+  final String lastStatus;
+}
+
+class ErpGroupFigureStudioResult {
+  const ErpGroupFigureStudioResult({
+    this.csvPath,
+    this.isRemeasured = false,
+    this.windowStartMs,
+    this.windowEndMs,
+    this.roi,
+    this.settings,
+  });
+
+  final String? csvPath;
+  final bool isRemeasured;
+  final double? windowStartMs;
+  final double? windowEndMs;
+  final String? roi;
+  final ErpGroupFigureStudioSettings? settings;
+}
 
 class ErpGroupFigureStudio extends StatefulWidget {
   const ErpGroupFigureStudio({
@@ -20,7 +129,12 @@ class ErpGroupFigureStudio extends StatefulWidget {
     this.differenceOnly = false,
     this.initialPlotDifferences = false,
     this.initialDifferencePairs = const [],
+    this.initialSettings,
+    this.onSettingsChanged,
   });
+
+  static final Map<String, ErpGroupFigureStudioSettings> savedSettingsByFolder =
+      {};
 
   final Map<String, dynamic> inspection;
   final String csvPath;
@@ -31,6 +145,8 @@ class ErpGroupFigureStudio extends StatefulWidget {
   final bool differenceOnly;
   final bool initialPlotDifferences;
   final List<List<String>> initialDifferencePairs;
+  final ErpGroupFigureStudioSettings? initialSettings;
+  final ValueChanged<ErpGroupFigureStudioSettings>? onSettingsChanged;
 
   @override
   State<ErpGroupFigureStudio> createState() => _ErpGroupFigureStudioState();
@@ -63,6 +179,10 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
   String? series, facet, row, conditionA, conditionB;
   bool busy = false, negativeUp = true, autoSize = true, showWindow = true;
   bool plotDifferences = false;
+  bool autoUpdateOnWindowChange = true;
+  double polarity = 1.0;
+  double epochMinMs = -200.0;
+  double epochMaxMs = 800.0;
   bool cancelled = false;
   String? image;
   Uint8List? imageBytes;
@@ -72,8 +192,15 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
   Process? process;
   late final Map<String, int> colors;
   final Set<String> selectedConditions = {};
-  final Set<String> selectedFacets = {};
+  final Map<String, Set<String>> selectedFacetsByFactor = {};
   final List<List<String>> differencePairs = [];
+
+  Set<String> get selectedFacets => facet == null
+      ? const <String>{}
+      : selectedFacetsByFactor.putIfAbsent(
+          facet!,
+          () => Set<String>.from(_orderedLevels(facet)),
+        );
 
   static const _defaultPalette = [
     0xFF0072B2,
@@ -105,81 +232,264 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
     ];
   }
 
+  String get _folderKey {
+    final p = folder.text.trim();
+    return p.isNotEmpty ? p : widget.csvPath;
+  }
+
+  ErpGroupFigureStudioSettings _snapshotSettings() => ErpGroupFigureStudioSettings(
+    folder: folder.text,
+    output: output.text,
+    mode: mode,
+    plotDifferences: plotDifferences,
+    series: series,
+    facet: facet,
+    row: row,
+    channels: channels.text,
+    start: start.text,
+    end: end.text,
+    showWindow: showWindow,
+    autoSize: autoSize,
+    width: width.text,
+    height: height.text,
+    dpi: dpi.text,
+    font: font.text,
+    line: line.text,
+    xmin: xmin.text,
+    xmax: xmax.text,
+    ymin: ymin.text,
+    ymax: ymax.text,
+    error: error,
+    negativeUp: negativeUp,
+    colorLimit: colorLimit.text,
+    colormap: colormap,
+    selectedConditions: Set<String>.from(selectedConditions),
+    selectedFacetsByFactor: {
+      for (final e in selectedFacetsByFactor.entries)
+        e.key: Set<String>.from(e.value),
+    },
+    differencePairs: [
+      for (final p in differencePairs) [p[0], p[1]],
+    ],
+    colors: Map<String, int>.from(colors),
+    conditionA: conditionA,
+    conditionB: conditionB,
+    fmin: fmin.text,
+    fmax: fmax.text,
+    nfreq: nfreq.text,
+    baseline0: baseline0.text,
+    baseline1: baseline1.text,
+    predictor: predictor.text,
+    autoUpdateOnWindowChange: autoUpdateOnWindowChange,
+    polarity: polarity,
+    lastImagePath: image,
+    lastImageBytes: imageBytes,
+    lastStatus: status,
+  );
+
+  void _persistSettings() {
+    final snap = _snapshotSettings();
+    ErpGroupFigureStudio.savedSettingsByFolder[_folderKey] = snap;
+    widget.onSettingsChanged?.call(snap);
+  }
+
+  void _setStudioState(VoidCallback fn) {
+    setState(fn);
+    _persistSettings();
+  }
+
   @override
   void initState() {
     super.initState();
     final parent = File(widget.csvPath).parent;
-    folder.text = parent.path.endsWith('Group_Statistics')
+    final defaultFolder = parent.path.endsWith('Group_Statistics')
         ? parent.parent.path
         : parent.path;
-    output.text =
-        '${folder.text}${Platform.pathSeparator}Publication_Figures_Groups';
-    series = widget.config.seriesFactor;
-    facet = widget.config.facetColFactor;
-    row = widget.config.facetRowFactor;
-    // Condition is an intrinsic axis in ERP/Topo figures — never duplicate it as a facet!
-    if (facet?.toLowerCase() == 'condition') {
-      facet = levels.keys.firstWhere(
-        (f) =>
-            f != 'participant_id' &&
-            f != 'subjid' &&
-            f != series &&
-            f != row &&
-            f.toLowerCase() != 'condition' &&
-            f.toLowerCase() != 'filename' &&
-            f.toLowerCase() != 'chan',
-        orElse: () => '',
-      );
-      if (facet!.isEmpty) facet = null;
-    }
-    if (row?.toLowerCase() == 'condition') row = null;
-    colors = Map.from(widget.config.seriesColors);
-
-    // Default ROI channels from inspection's Chan column (e.g. Pz+CP2+CP1 -> Pz, CP2, CP1)
-    final chanLevels = (levels['Chan'] as List? ?? const [])
-        .map((e) => '$e'.trim())
-        .where((e) => e.isNotEmpty)
-        .toList();
-    if (chanLevels.isNotEmpty) {
-      channels.text = chanLevels.first
-          .split(RegExp(r'[+,;\s]+'))
-          .where((s) => s.isNotEmpty)
-          .join(', ');
-    }
-    _discoverAvailableChannels();
+    final saved =
+        widget.initialSettings ??
+        ErpGroupFigureStudio.savedSettingsByFolder[defaultFolder];
 
     final conditions = _orderedLevels('Condition')
         .where((c) => c != 'B_minus_A' && c != 'B - A')
         .toList();
-    selectedConditions.addAll(conditions);
-    if (facet != null) {
-      selectedFacets.addAll(_orderedLevels(facet));
-    }
 
-    conditionA = conditions.contains('Freq') ? 'Freq' : conditions.firstOrNull;
-    conditionB = conditions.contains('Rare')
-        ? 'Rare'
-        : conditions.length > 1
-        ? conditions[1]
-        : conditions.firstOrNull;
-
-    plotDifferences = widget.initialPlotDifferences;
-    if (widget.initialDifferencePairs.isNotEmpty) {
-      differencePairs.addAll(
-        widget.initialDifferencePairs.map((p) => [p[0], p[1]]),
-      );
-    } else if (conditions.length >= 2) {
-      final base = conditions.contains('Freq') ? 'Freq' : conditions.first;
-      for (final c in conditions) {
-        if (c != base) differencePairs.add([c, base]);
+    if (saved != null && !widget.differenceOnly) {
+      folder.text = saved.folder.isNotEmpty ? saved.folder : defaultFolder;
+      output.text = saved.output.isNotEmpty
+          ? saved.output
+          : '${folder.text}${Platform.pathSeparator}Publication_Figures_Groups';
+      mode = saved.mode;
+      plotDifferences = saved.plotDifferences;
+      series = saved.series;
+      facet = saved.facet;
+      row = saved.row;
+      channels.text = saved.channels;
+      start.text = saved.start;
+      end.text = saved.end;
+      showWindow = saved.showWindow;
+      autoSize = saved.autoSize;
+      width.text = saved.width;
+      height.text = saved.height;
+      dpi.text = saved.dpi;
+      font.text = saved.font;
+      line.text = saved.line;
+      xmin.text = saved.xmin;
+      xmax.text = saved.xmax;
+      ymin.text = saved.ymin;
+      ymax.text = saved.ymax;
+      error = saved.error;
+      negativeUp = saved.negativeUp;
+      colorLimit.text = saved.colorLimit;
+      colormap = saved.colormap;
+      colors = Map<String, int>.from(saved.colors);
+      for (final e in widget.config.seriesColors.entries) {
+        colors.putIfAbsent(e.key, () => e.value);
       }
+      final validConds = saved.selectedConditions
+          .where((c) => conditions.contains(c))
+          .toSet();
+      selectedConditions.addAll(validConds.isNotEmpty ? validConds : conditions);
+      for (final e in saved.selectedFacetsByFactor.entries) {
+        final allowed = _orderedLevels(e.key);
+        final kept = e.value.where((v) => allowed.contains(v)).toSet();
+        selectedFacetsByFactor[e.key] = kept.isNotEmpty
+            ? kept
+            : Set<String>.from(allowed);
+      }
+      if (saved.differencePairs.isNotEmpty) {
+        differencePairs.addAll(
+          saved.differencePairs.map((p) => [p[0], p[1]]),
+        );
+      } else if (widget.initialDifferencePairs.isNotEmpty) {
+        differencePairs.addAll(
+          widget.initialDifferencePairs.map((p) => [p[0], p[1]]),
+        );
+      }
+      conditionA = conditions.contains(saved.conditionA)
+          ? saved.conditionA
+          : (conditions.contains('Freq') ? 'Freq' : conditions.firstOrNull);
+      conditionB = conditions.contains(saved.conditionB)
+          ? saved.conditionB
+          : (conditions.contains('Rare')
+                ? 'Rare'
+                : (conditions.length > 1
+                      ? conditions[1]
+                      : conditions.firstOrNull));
+      fmin.text = saved.fmin;
+      fmax.text = saved.fmax;
+      nfreq.text = saved.nfreq;
+      baseline0.text = saved.baseline0;
+      baseline1.text = saved.baseline1;
+      predictor.text = saved.predictor;
+      autoUpdateOnWindowChange = saved.autoUpdateOnWindowChange;
+      polarity = saved.polarity;
+      image = saved.lastImagePath;
+      imageBytes = saved.lastImageBytes;
+      status = saved.lastStatus;
+    } else {
+      folder.text = defaultFolder;
+      output.text =
+          '${folder.text}${Platform.pathSeparator}Publication_Figures_Groups';
+      series = widget.config.seriesFactor;
+      facet = widget.config.facetColFactor;
+      row = widget.config.facetRowFactor;
+      // Condition is an intrinsic axis in ERP/Topo figures — never duplicate it as a facet!
+      if (facet?.toLowerCase() == 'condition') {
+        facet = levels.keys.firstWhere(
+          (f) =>
+              f != 'participant_id' &&
+              f != 'subjid' &&
+              f != series &&
+              f != row &&
+              f.toLowerCase() != 'condition' &&
+              f.toLowerCase() != 'filename' &&
+              f.toLowerCase() != 'chan',
+          orElse: () => '',
+        );
+        if (facet!.isEmpty) facet = null;
+      }
+      if (row?.toLowerCase() == 'condition') row = null;
+      colors = Map.from(widget.config.seriesColors);
+
+      // Default ROI channels from inspection's Chan column (e.g. Pz+CP2+CP1 -> Pz, CP2, CP1)
+      final chanLevels = (levels['Chan'] as List? ?? const [])
+          .map((e) => '$e'.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      if (chanLevels.isNotEmpty) {
+        channels.text = chanLevels.first
+            .split(RegExp(r'[+,;\s]+'))
+            .where((s) => s.isNotEmpty)
+            .join(', ');
+      }
+
+      selectedConditions.addAll(conditions);
+      if (facet != null) {
+        selectedFacetsByFactor[facet!] = Set<String>.from(_orderedLevels(facet));
+      }
+
+      conditionA = conditions.contains('Freq') ? 'Freq' : conditions.firstOrNull;
+      conditionB = conditions.contains('Rare')
+          ? 'Rare'
+          : conditions.length > 1
+          ? conditions[1]
+          : conditions.firstOrNull;
+
+      plotDifferences = widget.initialPlotDifferences;
+      if (widget.initialDifferencePairs.isNotEmpty) {
+        differencePairs.addAll(
+          widget.initialDifferencePairs.map((p) => [p[0], p[1]]),
+        );
+      } else if (conditions.length >= 2) {
+        final base = conditions.contains('Freq') ? 'Freq' : conditions.first;
+        for (final c in conditions) {
+          if (c != base) differencePairs.add([c, base]);
+        }
+      }
+
+      if (widget.differenceOnly) mode = 'difference_table';
     }
 
-    if (widget.differenceOnly) mode = 'difference_table';
+    for (final ctrl in [
+      folder,
+      output,
+      channels,
+      width,
+      height,
+      dpi,
+      font,
+      line,
+      start,
+      end,
+      predictor,
+      xmin,
+      xmax,
+      ymin,
+      ymax,
+      colorLimit,
+      fmin,
+      fmax,
+      nfreq,
+      baseline0,
+      baseline1,
+    ]) {
+      ctrl.addListener(_onTextControllerChanged);
+    }
+    _discoverAvailableChannels();
+  }
+
+  void _onTextControllerChanged() {
+    if (!mounted) return;
+    _persistSettings();
   }
 
   @override
   void dispose() {
+    if (!widget.differenceOnly) {
+      final snap = _snapshotSettings();
+      ErpGroupFigureStudio.savedSettingsByFolder[_folderKey] = snap;
+      widget.onSettingsChanged?.call(snap);
+    }
     cancelled = true;
     stopProcess();
     for (final c in [
@@ -205,6 +515,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
       baseline0,
       baseline1,
     ]) {
+      c.removeListener(_onTextControllerChanged);
       c.dispose();
     }
     super.dispose();
@@ -232,7 +543,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
       'row' => row,
       _ => null,
     };
-    setState(() {
+    _setStudioState(() {
       if (next != null) {
         if (role != 'series' && series == next) series = oldVal;
         if (role != 'facet' && facet == next) facet = oldVal;
@@ -243,9 +554,11 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
           series = next;
         case 'facet':
           facet = next;
-          selectedFacets
-            ..clear()
-            ..addAll(_orderedLevels(facet));
+          if (facet != null && !selectedFacetsByFactor.containsKey(facet)) {
+            selectedFacetsByFactor[facet!] = Set<String>.from(
+              _orderedLevels(facet),
+            );
+          }
         case 'row':
           row = next;
       }
@@ -257,11 +570,13 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
     String label, {
     double w = 135,
     bool enabled = true,
+    ValueChanged<String>? onChanged,
   }) => SizedBox(
     width: w,
     child: TextField(
       controller: c,
       enabled: enabled && !busy,
+      onChanged: onChanged,
       decoration: InputDecoration(labelText: label, isDense: true),
     ),
   );
@@ -275,12 +590,38 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
           final parsed = jsonDecode(await entity.readAsString());
           final files = (parsed['files'] as List? ?? const []);
           if (files.isNotEmpty) {
-            final labels = (files.first['labels'] as List? ?? const [])
+            final first = files.first as Map;
+            final labels = (first['labels'] as List? ?? const [])
                 .map((e) => '$e'.trim())
                 .where((e) => e.isNotEmpty)
                 .toList();
-            if (labels.isNotEmpty && mounted) {
-              setState(() => availableChannels = labels);
+            final rawTimes = (first['times'] as List? ?? const [])
+                .whereType<num>()
+                .map((e) => e.toDouble())
+                .toList();
+            double? tMin;
+            double? tMax;
+            if (rawTimes.length >= 2) {
+              var lo = rawTimes.reduce(math.min);
+              var hi = rawTimes.reduce(math.max);
+              final maxAbs = math.max(lo.abs(), hi.abs());
+              if (maxAbs <= 10.0) {
+                lo *= 1000.0;
+                hi *= 1000.0;
+              }
+              if (hi > lo) {
+                tMin = lo.floorToDouble();
+                tMax = hi.ceilToDouble();
+              }
+            }
+            if (mounted && (labels.isNotEmpty || (tMin != null && tMax != null))) {
+              setState(() {
+                if (labels.isNotEmpty) availableChannels = labels;
+                if (tMin != null && tMax != null) {
+                  epochMinMs = tMin;
+                  epochMaxMs = tMax;
+                }
+              });
             }
           }
           break;
@@ -370,7 +711,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
       ),
     );
     if (applied == true && mounted) {
-      setState(() => channels.text = chosen.join(', '));
+      _setStudioState(() => channels.text = chosen.join(', '));
     }
   }
 
@@ -408,14 +749,17 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
     );
   }
 
-  Future<void> run() async {
+  Future<void> run({String? overrideMode}) async {
     if (busy) return;
+    final activeMode = overrideMode ?? mode;
+    final isRemeasure = activeMode == 'remeasure_table';
     cancelled = false;
     setState(() {
       busy = true;
       warnings = [];
-      status =
-          'Preparing grouped ${widget.differenceOnly ? 'difference measurements' : 'publication figures'}…';
+      status = isRemeasure
+          ? 'Re-measuring ROI waveforms (${start.text}–${end.text} ms, ROI: ${channels.text})…'
+          : 'Preparing grouped ${widget.differenceOnly ? 'difference measurements' : 'publication figures'}…';
     });
     Directory? runtime;
     try {
@@ -439,11 +783,14 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
               key: i < (r as List).length ? '${r[i]}' : '',
           },
       ];
+      final effectiveOutDir = isRemeasure
+          ? '${folder.text.trim()}${Platform.pathSeparator}Group_Statistics'
+          : output.text;
       final options = <String, dynamic>{
         'folder': folder.text,
-        'output_dir': output.text,
+        'output_dir': effectiveOutDir,
         'metadata': metadata,
-        'mode': mode,
+        'mode': activeMode,
         'subject_col': widget.inspection['detected_subject_col'],
         'series_factor': series,
         'facet_factor': facet,
@@ -458,6 +805,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
         'channels': channels.text,
         'window_start': double.tryParse(start.text) ?? 300,
         'window_end': double.tryParse(end.text) ?? 600,
+        'polarity': polarity,
         'show_window': showWindow,
         'fmin': double.tryParse(fmin.text) ?? 2,
         'fmax': double.tryParse(fmax.text) ?? 40,
@@ -487,7 +835,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
           'selected_conditions': selectedConditions.toList(),
         if (selectedFacets.isNotEmpty)
           'selected_facets': selectedFacets.toList(),
-        if (mode == 'ersp' || mode == 'itc')
+        if (activeMode == 'ersp' || activeMode == 'itc')
           'engine': ExtractionService.findEngine(),
       };
       final input = File('${runtime.path}${Platform.pathSeparator}input.json'),
@@ -523,15 +871,28 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
         jsonDecode(await result.readAsString()) as Map,
       );
       if (!mounted) return;
-      if (widget.differenceOnly) {
-        Navigator.pop(context, data['csv']);
+      if (widget.differenceOnly || isRemeasure) {
+        final snap = _snapshotSettings();
+        ErpGroupFigureStudio.savedSettingsByFolder[_folderKey] = snap;
+        widget.onSettingsChanged?.call(snap);
+        Navigator.pop(
+          context,
+          ErpGroupFigureStudioResult(
+            csvPath: data['csv'] as String?,
+            isRemeasured: isRemeasure,
+            windowStartMs: (data['window_start'] as num?)?.toDouble(),
+            windowEndMs: (data['window_end'] as num?)?.toDouble(),
+            roi: data['roi'] as String?,
+            settings: snap,
+          ),
+        );
         return;
       }
       final path =
           (data['paths'] as List).firstWhere((p) => '$p'.endsWith('.png'))
               as String;
       final bytes = await File(path).readAsBytes();
-      setState(() {
+      _setStudioState(() {
         image = path;
         imageBytes = bytes;
         imageRevision++;
@@ -540,7 +901,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
             'Saved PNG, SVG, PDF, data and manifest to ${output.text} (${data['n_matched_files']} recordings).';
       });
     } catch (e) {
-      if (mounted) setState(() => status = '$e');
+      if (mounted) _setStudioState(() => status = '$e');
     } finally {
       process = null;
       if (runtime != null) await runtime.delete(recursive: true);
@@ -636,7 +997,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                                     : () async {
                                         final p = await FilePicker.getDirectoryPath();
                                         if (p != null) {
-                                          setState(() => folder.text = p);
+                                          _setStudioState(() => folder.text = p);
                                           _discoverAvailableChannels();
                                         }
                                       },
@@ -661,7 +1022,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                                     ? null
                                     : () async {
                                         final p = await FilePicker.getDirectoryPath();
-                                        if (p != null) setState(() => output.text = p);
+                                        if (p != null) _setStudioState(() => output.text = p);
                                       },
                                 child: const Text('Change output…'),
                               ),
@@ -721,7 +1082,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                                 ],
                                 onChanged: busy
                                     ? null
-                                    : (v) => setState(() => mode = v!),
+                                    : (v) => _setStudioState(() => mode = v!),
                               ),
                             ),
                             if ((mode == 'erp' || isTopoMode) &&
@@ -745,7 +1106,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                                 selected: {plotDifferences},
                                 onSelectionChanged: busy
                                     ? null
-                                    : (s) => setState(
+                                    : (s) => _setStudioState(
                                         () => plotDifferences = s.first,
                                       ),
                               ),
@@ -778,8 +1139,18 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                               ),
                             ],
                             if (isTopoMode || mode == 'erp') ...[
-                              _field(start, 'Window / Topo start (ms)', w: 165),
-                              _field(end, 'Window / Topo end (ms)', w: 165),
+                              _field(
+                                start,
+                                'Window / Topo start (ms)',
+                                w: 165,
+                                onChanged: (_) => setState(() {}),
+                              ),
+                              _field(
+                                end,
+                                'Window / Topo end (ms)',
+                                w: 165,
+                                onChanged: (_) => setState(() {}),
+                              ),
                             ],
                             if (mode == 'erp')
                               FilterChip(
@@ -790,7 +1161,8 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                                 selected: showWindow,
                                 onSelected: busy
                                     ? null
-                                    : (v) => setState(() => showWindow = v),
+                                    : (v) =>
+                                          _setStudioState(() => showWindow = v),
                               ),
                             if (mode == 'rerp')
                               _field(predictor, 'Saved predictor', w: 200),
@@ -826,7 +1198,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                                     ],
                                     onChanged: busy
                                         ? null
-                                        : (v) => setState(() {
+                                        : (v) => _setStudioState(() {
                                             if (isA) {
                                               conditionA = v;
                                             } else {
@@ -838,6 +1210,85 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                             ],
                           ],
                         ),
+                        if (isTopoMode || mode == 'erp') ...[
+                          const SizedBox(height: 8),
+                          Builder(
+                            builder: (_) {
+                              final minBound = math.min(epochMinMs, epochMaxMs - 20);
+                              final maxBound = math.max(epochMaxMs, minBound + 20);
+                              final parsed0 = double.tryParse(start.text) ?? 300.0;
+                              final parsed1 = double.tryParse(end.text) ?? 600.0;
+                              final s0 = math.min(parsed0, parsed1).clamp(minBound, maxBound - 5);
+                              final s1 = math.max(parsed0, parsed1).clamp(s0 + 5, maxBound);
+                              final divisions = math.max(10, ((maxBound - minBound) / 5).round());
+                              return Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF8FAFC),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: CcsTheme.border),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            'Interactive window: ${s0.round()} – ${s1.round()} ms (${(s1 - s0).round()} ms width)',
+                                            style: const TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: CcsTheme.text,
+                                            ),
+                                          ),
+                                        ),
+                                        FilterChip(
+                                          visualDensity: VisualDensity.compact,
+                                          label: const Text(
+                                            'Live update plot',
+                                            style: TextStyle(fontSize: 11),
+                                          ),
+                                          selected: autoUpdateOnWindowChange,
+                                          onSelected: busy
+                                              ? null
+                                              : (v) => _setStudioState(
+                                                    () => autoUpdateOnWindowChange = v,
+                                                  ),
+                                        ),
+                                      ],
+                                    ),
+                                    RangeSlider(
+                                      min: minBound,
+                                      max: maxBound,
+                                      divisions: divisions,
+                                      values: RangeValues(s0, s1),
+                                      labels: RangeLabels(
+                                        '${s0.round()} ms',
+                                        '${s1.round()} ms',
+                                      ),
+                                      onChanged: busy
+                                          ? null
+                                          : (vals) {
+                                              _setStudioState(() {
+                                                start.text = vals.start.round().toString();
+                                                end.text = vals.end.round().toString();
+                                              });
+                                            },
+                                      onChangeEnd: busy
+                                          ? null
+                                          : (_) {
+                                              if (autoUpdateOnWindowChange && imageBytes != null) {
+                                                run();
+                                              }
+                                            },
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        ],
                         if ((mode == 'erp' || isTopoMode) &&
                             !plotDifferences &&
                             conditions.length > 1) ...[
@@ -865,7 +1316,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                                   selected: selectedConditions.contains(c),
                                   onSelected: busy
                                       ? null
-                                      : (sel) => setState(() {
+                                      : (sel) => _setStudioState(() {
                                           if (sel) {
                                             selectedConditions.add(c);
                                           } else if (selectedConditions.length >
@@ -903,7 +1354,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                                   ),
                                   selected: true,
                                   onDeleted: differencePairs.length > 1
-                                      ? () => setState(
+                                      ? () => _setStudioState(
                                           () => differencePairs.remove(p),
                                         )
                                       : null,
@@ -938,7 +1389,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                                   selected: selectedFacets.contains(fv),
                                   onSelected: busy
                                       ? null
-                                      : (sel) => setState(() {
+                                      : (sel) => _setStudioState(() {
                                           if (sel) {
                                             selectedFacets.add(fv);
                                           } else if (selectedFacets.length > 1) {
@@ -993,7 +1444,8 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                                   selected: autoSize,
                                   onSelected: busy
                                       ? null
-                                      : (v) => setState(() => autoSize = v),
+                                      : (v) =>
+                                            _setStudioState(() => autoSize = v),
                                 ),
                                 _field(
                                   width,
@@ -1036,7 +1488,9 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                                       ],
                                       onChanged: busy
                                           ? null
-                                          : (v) => setState(() => error = v!),
+                                          : (v) => _setStudioState(
+                                              () => error = v!,
+                                            ),
                                     ),
                                   ),
                                   if (mode != 'ml')
@@ -1045,8 +1499,9 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                                       selected: negativeUp,
                                       onSelected: busy
                                           ? null
-                                          : (v) =>
-                                                setState(() => negativeUp = v),
+                                          : (v) => _setStudioState(
+                                              () => negativeUp = v,
+                                            ),
                                     ),
                                 ] else ...[
                                   _field(colorLimit, 'Colour ± limit', w: 135),
@@ -1072,8 +1527,9 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                                       ],
                                       onChanged: busy
                                           ? null
-                                          : (v) =>
-                                                setState(() => colormap = v!),
+                                          : (v) => _setStudioState(
+                                              () => colormap = v!,
+                                            ),
                                     ),
                                   ),
                                 ],
@@ -1134,7 +1590,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                                             radix: 16,
                                           );
                                           if (c != null && clean.length == 6) {
-                                            setState(
+                                            _setStudioState(
                                               () => colors[value] =
                                                   0xff000000 | c,
                                             );
@@ -1173,7 +1629,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   FilledButton.icon(
-                    onPressed: busy ? null : run,
+                    onPressed: busy ? null : () => run(),
                     icon: const Icon(Icons.auto_graph),
                     label: Text(
                       busy
@@ -1183,6 +1639,14 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                           : 'Generate publication figures',
                     ),
                   ),
+                  if (!widget.differenceOnly && (mode == 'erp' || isTopoMode))
+                    OutlinedButton.icon(
+                      onPressed: busy
+                          ? null
+                          : () => run(overrideMode: 'remeasure_table'),
+                      icon: const Icon(Icons.analytics_outlined, size: 17),
+                      label: const Text('Re-measure ERPs & update stats'),
+                    ),
                   if (busy)
                     OutlinedButton.icon(
                       onPressed: stopProcess,

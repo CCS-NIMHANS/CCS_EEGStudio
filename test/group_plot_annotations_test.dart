@@ -429,4 +429,45 @@ void main() {
       expect(marginalOnly.first['p_adj'], closeTo(0.40, 1e-9));
     },
   );
+  testWidgets(
+    'ConfigurableStatsPlotWidget honors initialBracketMode and emits onBracketModeChanged',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1100, 700));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      StatsBracketMode? observed;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ConfigurableStatsPlotWidget(
+              config: config,
+              factorLevels: levels,
+              activeFactors: levels.keys.toList(),
+              initialBracketMode: StatsBracketMode.all,
+              onBracketModeChanged: (m) => observed = m,
+              posthocs: const [
+                {
+                  'factor': 'Session',
+                  'group_a': 'S1',
+                  'group_b': 'S2',
+                  'p_adj': 0.002,
+                  'stratum': {'group': 'Control'},
+                },
+              ],
+              cellDescriptives: const {
+                'Session=S1|group=Control': {'values': [1.0, 2.0]},
+                'Session=S2|group=Control': {'values': [3.0, 4.0]},
+              },
+            ),
+          ),
+        ),
+      );
+      expect(
+        find.textContaining('Markers show up to 8 matching cell contrasts'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Off'));
+      await tester.pumpAndSettle();
+      expect(observed, StatsBracketMode.off);
+    },
+  );
 }

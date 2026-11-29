@@ -120,12 +120,57 @@ String groupMetricLabel(String name) {
   return name;
 }
 
+class _SavedWorkbenchArrangement {
+  const _SavedWorkbenchArrangement({
+    required this.dartFactors,
+    required this.excludedLevels,
+    required this.levelOrder,
+    required this.selectedMetrics,
+    required this.selectedContrastFactors,
+    required this.contrastScopeMode,
+    required this.selectedContrastPairs,
+    required this.erpDiffMode,
+    required this.erpDiffPairs,
+    this.erpDiffCondB,
+    this.erpDiffCondA,
+    required this.plotConfig,
+    this.plotBracketFactorFilter,
+    required this.plotBracketMode,
+    this.posthocTableFactorFilter,
+    required this.posthocTableSigOnly,
+    required this.posthocTableScope,
+    this.studioSettings,
+  });
+
+  final List<String> dartFactors;
+  final Map<String, Set<String>> excludedLevels;
+  final Map<String, List<String>> levelOrder;
+  final Set<String> selectedMetrics;
+  final Set<String> selectedContrastFactors;
+  final String contrastScopeMode;
+  final Map<String, Set<String>> selectedContrastPairs;
+  final bool erpDiffMode;
+  final List<({String condB, String condA})> erpDiffPairs;
+  final String? erpDiffCondB;
+  final String? erpDiffCondA;
+  final StatsPlotLayoutConfig plotConfig;
+  final String? plotBracketFactorFilter;
+  final StatsBracketMode plotBracketMode;
+  final String? posthocTableFactorFilter;
+  final bool posthocTableSigOnly;
+  final String posthocTableScope;
+  final ErpGroupFigureStudioSettings? studioSettings;
+}
+
 class GroupStatisticsWorkbench extends StatefulWidget {
   const GroupStatisticsWorkbench({
     super.key,
     this.initialCsvPath,
     this.initialMetadataPath,
   });
+
+  static final Map<String, _SavedWorkbenchArrangement> _savedArrangementsByDir =
+      {};
 
   final String? initialCsvPath;
   final String? initialMetadataPath;
@@ -262,10 +307,103 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
   String? _selectedDartMetric;
   int _dartResultTab = 0;
   String? _plotBracketFactorFilter;
+  StatsBracketMode _plotBracketMode = StatsBracketMode.top4;
   String? _posthocTableFactorFilter;
   bool _posthocTableSigOnly = false;
   String _posthocTableScope = 'all'; // 'all', 'simple', 'marginal'
   bool _isExportingStatsPlot = false;
+  ErpGroupFigureStudioSettings? _studioSettings;
+
+  String get _arrangementDirKey {
+    final csv = _csvPathController.text.trim();
+    if (csv.isEmpty) return '';
+    final parent = File(csv).parent;
+    return parent.path.endsWith('Group_Statistics') ? parent.parent.path : csv;
+  }
+
+  void _saveWorkbenchArrangement() {
+    final key = _arrangementDirKey;
+    if (key.isEmpty) return;
+    GroupStatisticsWorkbench._savedArrangementsByDir[key] =
+        _SavedWorkbenchArrangement(
+          dartFactors: List<String>.from(_dartFactors),
+          excludedLevels: {
+            for (final e in _dartExcludedLevels.entries)
+              e.key: Set<String>.from(e.value),
+          },
+          levelOrder: {
+            for (final e in _dartLevelOrder.entries)
+              e.key: List<String>.from(e.value),
+          },
+          selectedMetrics: Set<String>.from(_selectedMetrics),
+          selectedContrastFactors: Set<String>.from(_selectedContrastFactors),
+          contrastScopeMode: _contrastScopeMode,
+          selectedContrastPairs: {
+            for (final e in _selectedContrastPairs.entries)
+              e.key: Set<String>.from(e.value),
+          },
+          erpDiffMode: _erpDiffMode,
+          erpDiffPairs: List.of(_erpDiffPairs),
+          erpDiffCondB: _erpDiffCondB,
+          erpDiffCondA: _erpDiffCondA,
+          plotConfig: _plotConfig,
+          plotBracketFactorFilter: _plotBracketFactorFilter,
+          plotBracketMode: _plotBracketMode,
+          posthocTableFactorFilter: _posthocTableFactorFilter,
+          posthocTableSigOnly: _posthocTableSigOnly,
+          posthocTableScope: _posthocTableScope,
+          studioSettings: _studioSettings,
+        );
+  }
+
+  bool _restoreWorkbenchArrangementIfAvailable() {
+    final key = _arrangementDirKey;
+    if (key.isEmpty) return false;
+    final saved = GroupStatisticsWorkbench._savedArrangementsByDir[key];
+    if (saved == null) return false;
+    _dartFactors
+      ..clear()
+      ..addAll(saved.dartFactors);
+    _dartExcludedLevels
+      ..clear()
+      ..addAll({
+        for (final e in saved.excludedLevels.entries)
+          e.key: Set<String>.from(e.value),
+      });
+    _dartLevelOrder
+      ..clear()
+      ..addAll({
+        for (final e in saved.levelOrder.entries)
+          e.key: List<String>.from(e.value),
+      });
+    _selectedMetrics
+      ..clear()
+      ..addAll(saved.selectedMetrics);
+    _selectedContrastFactors
+      ..clear()
+      ..addAll(saved.selectedContrastFactors);
+    _contrastScopeMode = saved.contrastScopeMode;
+    _selectedContrastPairs
+      ..clear()
+      ..addAll({
+        for (final e in saved.selectedContrastPairs.entries)
+          e.key: Set<String>.from(e.value),
+      });
+    _erpDiffMode = saved.erpDiffMode;
+    _erpDiffPairs
+      ..clear()
+      ..addAll(saved.erpDiffPairs);
+    _erpDiffCondB = saved.erpDiffCondB;
+    _erpDiffCondA = saved.erpDiffCondA;
+    _plotConfig = saved.plotConfig;
+    _plotBracketFactorFilter = saved.plotBracketFactorFilter;
+    _plotBracketMode = saved.plotBracketMode;
+    _posthocTableFactorFilter = saved.posthocTableFactorFilter;
+    _posthocTableSigOnly = saved.posthocTableSigOnly;
+    _posthocTableScope = saved.posthocTableScope;
+    _studioSettings = saved.studioSettings;
+    return true;
+  }
 
   @override
   void initState() {
@@ -277,12 +415,16 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
     }
     if (widget.initialCsvPath != null && widget.initialCsvPath!.isNotEmpty) {
       _csvPathController.text = widget.initialCsvPath!;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _inspectCsv());
+      final restored = _restoreWorkbenchArrangementIfAvailable();
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _inspectCsv(preserveUserArrangement: restored),
+      );
     }
   }
 
   @override
   void dispose() {
+    _saveWorkbenchArrangement();
     _csvPathController.dispose();
     _metadataPathController.dispose();
     _metadataKeyController.dispose();
@@ -1122,7 +1264,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
     await _inspectCsv();
   }
 
-  Future<void> _inspectCsv() async {
+  Future<void> _inspectCsv({bool preserveUserArrangement = false}) async {
     final csvPath = _csvPathController.text.trim();
     if (csvPath.isEmpty || !File(csvPath).existsSync()) {
       _showSnack('Please select a valid CSV file first.');
@@ -1136,7 +1278,9 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
       _dartInspection = null;
       _analysisResults = null;
       _dartAnalysisResults = null;
-      _selectedMetrics.clear();
+      if (!preserveUserArrangement) {
+        _selectedMetrics.clear();
+      }
       _selectedSubjectIdCol = null;
     });
 
@@ -1149,7 +1293,10 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
         externalSheets: _externalSheets,
       );
       if (!mounted) return;
-      _applyDartInspection(dartInsp);
+      _applyDartInspection(
+        dartInsp,
+        preserveUserArrangement: preserveUserArrangement,
+      );
       setState(() {
         _statusMessage =
             'Ready: ${dartInsp['row_count']} rows · ${_inspectionData?['unique_subjects'] ?? 0} participants · ${_dartFactors.length} factor(s) active.';
@@ -1169,7 +1316,10 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
     }
   }
 
-  void _applyDartInspection(Map<String, dynamic> insp) {
+  void _applyDartInspection(
+    Map<String, dynamic> insp, {
+    bool preserveUserArrangement = false,
+  }) {
     final factorCols = (insp['factor_columns'] as List? ?? []).cast<String>();
     final metricCols = (insp['metric_columns'] as List? ?? []).cast<String>();
     final subjCol = insp['detected_subject_col'] as String?;
@@ -1217,39 +1367,51 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
 
     setState(() {
       _dartInspection = insp;
-      _dartFactors
-        ..clear()
-        ..addAll(
-          nonSubjFactors.where((f) {
-            final fl = f.toLowerCase();
-            return const {
-                  'group',
-                  'cohort',
-                  'arm',
-                  'condition',
-                  'session',
-                  'sessn',
-                }.contains(fl) ||
-                customRuleFactorNames.contains(fl);
-          }),
-        );
-      if (_dartFactors.isEmpty && nonSubjFactors.isNotEmpty) {
-        _dartFactors.addAll(nonSubjFactors.take(4));
+      if (preserveUserArrangement) {
+        _dartFactors.removeWhere((f) => !nonSubjFactors.contains(f));
       }
-      _dartExcludedLevels.clear();
-      _dartLevelOrder.clear();
-      _selectedContrastFactors.clear();
-      _contrastScopeMode = 'both';
-      _selectedContrastPairs.clear();
-      _plotBracketFactorFilter = null;
-      _posthocTableFactorFilter = null;
-      _posthocTableSigOnly = false;
-      _posthocTableScope = 'all';
-      _erpDiffMode = false;
-      _erpDiffPairs.clear();
-      _erpDiffCondB = null;
-      _erpDiffCondA = null;
+      if (!preserveUserArrangement || _dartFactors.isEmpty) {
+        _dartFactors
+          ..clear()
+          ..addAll(
+            nonSubjFactors.where((f) {
+              final fl = f.toLowerCase();
+              return const {
+                    'group',
+                    'cohort',
+                    'arm',
+                    'condition',
+                    'session',
+                    'sessn',
+                  }.contains(fl) ||
+                  customRuleFactorNames.contains(fl);
+            }),
+          );
+        if (_dartFactors.isEmpty && nonSubjFactors.isNotEmpty) {
+          _dartFactors.addAll(nonSubjFactors.take(4));
+        }
+      }
+      if (!preserveUserArrangement) {
+        _dartExcludedLevels.clear();
+        _dartLevelOrder.clear();
+        _selectedContrastFactors.clear();
+        _contrastScopeMode = 'both';
+        _selectedContrastPairs.clear();
+        _plotBracketFactorFilter = null;
+        _posthocTableFactorFilter = null;
+        _posthocTableSigOnly = false;
+        _posthocTableScope = 'all';
+        _erpDiffMode = false;
+        _erpDiffPairs.clear();
+        _erpDiffCondB = null;
+        _erpDiffCondA = null;
+      } else {
+        _selectedContrastFactors.removeWhere(
+          (f) => !nonSubjFactors.contains(f),
+        );
+      }
       _selectedSubjectIdCol = subjCol;
+      _selectedMetrics.removeWhere((m) => !metricCols.contains(m));
       if (_selectedMetrics.isEmpty && metricCols.isNotEmpty) {
         _selectedMetrics.add(metricCols.first);
       }
@@ -1268,24 +1430,48 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
             0,
       };
 
-      // Smart default plot role assignment:
-      // e.g. X: condition/electrode, Lines: group, Facet Col: condition/event
-      String? pick(List<String> candidates) => nonSubjFactors
-          .where((f) => candidates.any((c) => f.toLowerCase().contains(c)))
-          .firstOrNull;
-      final seriesF = pick(['group', 'arm']) ?? nonSubjFactors.firstOrNull;
-      final xF =
-          pick(['electrode', 'channel', 'roi', 'condition', 'session']) ??
-          (nonSubjFactors.length > 1 ? nonSubjFactors[1] : seriesF);
-      final colF = nonSubjFactors
-          .where((f) => f != seriesF && f != xF)
-          .firstOrNull;
-      _plotConfig = StatsPlotLayoutConfig(
-        xFactor: xF,
-        seriesFactor: seriesF,
-        facetColFactor: colF,
-        plotType: StatsPlotType.line,
-      );
+      final hasValidPlotRole =
+          preserveUserArrangement &&
+          ((_plotConfig.xFactor != null &&
+                  nonSubjFactors.contains(_plotConfig.xFactor)) ||
+              (_plotConfig.seriesFactor != null &&
+                  nonSubjFactors.contains(_plotConfig.seriesFactor)));
+      if (hasValidPlotRole) {
+        _plotConfig = _plotConfig.copyWith(
+          clearX:
+              _plotConfig.xFactor != null &&
+              !nonSubjFactors.contains(_plotConfig.xFactor),
+          clearSeries:
+              _plotConfig.seriesFactor != null &&
+              !nonSubjFactors.contains(_plotConfig.seriesFactor),
+          clearFacetCol:
+              _plotConfig.facetColFactor != null &&
+              !nonSubjFactors.contains(_plotConfig.facetColFactor),
+          clearFacetRow:
+              _plotConfig.facetRowFactor != null &&
+              !nonSubjFactors.contains(_plotConfig.facetRowFactor),
+        );
+      } else {
+        // Smart default plot role assignment:
+        // e.g. X: condition/electrode, Lines: group, Facet Col: condition/event
+        String? pick(List<String> candidates) => nonSubjFactors
+            .where((f) => candidates.any((c) => f.toLowerCase().contains(c)))
+            .firstOrNull;
+        final seriesF = pick(['group', 'arm']) ?? nonSubjFactors.firstOrNull;
+        final xF =
+            pick(['electrode', 'channel', 'roi', 'condition', 'session']) ??
+            (nonSubjFactors.length > 1 ? nonSubjFactors[1] : seriesF);
+        final colF = nonSubjFactors
+            .where((f) => f != seriesF && f != xF)
+            .firstOrNull;
+        _plotConfig = StatsPlotLayoutConfig(
+          xFactor: xF,
+          seriesFactor: seriesF,
+          facetColFactor: colF,
+          plotType: StatsPlotType.line,
+        );
+      }
+      _saveWorkbenchArrangement();
     });
   }
 
@@ -1296,7 +1482,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
     final activePairs = condCol == null
         ? const <({String condB, String condA})>[]
         : _effectiveErpDiffPairs(inspection, condCol);
-    final csv = await Navigator.of(context).push<String>(
+    final res = await Navigator.of(context).push<ErpGroupFigureStudioResult>(
       MaterialPageRoute(
         builder: (_) => ErpGroupFigureStudio(
           inspection: inspection,
@@ -1310,11 +1496,39 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
           initialDifferencePairs: [
             for (final p in activePairs) [p.condB, p.condA],
           ],
+          initialSettings: difference ? null : _studioSettings,
+          onSettingsChanged: difference
+              ? null
+              : (s) {
+                  _studioSettings = s;
+                  _saveWorkbenchArrangement();
+                },
         ),
       ),
     );
-    if (difference && csv != null && mounted) {
-      _csvPathController.text = csv;
+    if (!mounted) return;
+    if (res?.settings != null && !difference) {
+      _studioSettings = res!.settings;
+      _saveWorkbenchArrangement();
+    }
+    if (res != null && res.isRemeasured && res.csvPath != null) {
+      _csvPathController.text = res.csvPath!;
+      await _inspectCsv(preserveUserArrangement: true);
+      if (mounted) {
+        await _runDartPermutationAnalysis();
+        if (mounted) {
+          final w0 = res.windowStartMs?.round();
+          final w1 = res.windowEndMs?.round();
+          final roiStr = res.roi ?? '';
+          _showSnack(
+            'Re-measured ERPs (${w0 ?? '?'}–${w1 ?? '?'} ms${roiStr.isNotEmpty ? ', ROI: $roiStr' : ''}) and updated group statistics.',
+          );
+        }
+      }
+      return;
+    }
+    if (difference && res?.csvPath != null && mounted) {
+      _csvPathController.text = res!.csvPath!;
       await _inspectCsv();
       if (mounted)
         setState(() {
@@ -1849,6 +2063,11 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
           ? const ['All']
           : (levelsMap[_plotConfig.facetColFactor!] ?? const ['All']);
       final activeFactors = (active['factors'] as List? ?? []).cast<String>();
+      final maxBrackets = switch (_plotBracketMode) {
+        StatsBracketMode.off => 0,
+        StatsBracketMode.top4 => 4,
+        StatsBracketMode.all => 8,
+      };
       final bracketsByPanel = <String, List<Map<String, dynamic>>>{};
       for (final r in rowLevels) {
         for (final c in colLevels) {
@@ -1860,7 +2079,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
             row: _plotConfig.facetRowFactor == null ? null : r,
             column: _plotConfig.facetColFactor == null ? null : c,
             bracketFactorFilter: _plotBracketFactorFilter,
-          ).take(8).toList();
+          ).take(maxBrackets).toList();
           bracketsByPanel['$r|$c'] = [
             for (final b in bList)
               {
@@ -4282,9 +4501,12 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                 height: 380,
                 posthocs: posthocs,
                 initialBracketFactor: _plotBracketFactorFilter,
+                initialBracketMode: _plotBracketMode,
                 contrastSummary: contrastSummary,
                 onBracketFactorChanged: (v) =>
                     setState(() => _plotBracketFactorFilter = v),
+                onBracketModeChanged: (m) =>
+                    setState(() => _plotBracketMode = m),
               )
             else if (_dartResultTab == 1)
               SingleChildScrollView(

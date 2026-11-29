@@ -1,7 +1,7 @@
 name: ccs_eeg_app
 description: Lightweight EEG feature extraction and connectivity desktop app.
 publish_to: none
-version: 1.2.68+69
+version: 1.2.69+70
 
 environment:
   sdk: ^3.11.0

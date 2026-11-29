@@ -1067,14 +1067,16 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
       }
     }
     _componentLabel.text =
-        p['component_name'] as String? ?? p['task'] as String;
+        p['component_name'] as String? ?? (p['task'] as String? ?? 'Custom');
     if (_conditions.isNotEmpty) _a.text = _conditions[0].codes.join(', ');
     if (_conditions.length > 1) _b.text = _conditions[1].codes.join(', ');
-    _roi.text = (p['roi'] as List).join(', ');
+    _roi.text = ((p['roi'] as List?) ?? const []).join(', ');
     void pair(String key, TextEditingController a, TextEditingController b) {
       final v = erpNumbers(p[key]);
-      a.text = (v[0] * 1000).toStringAsFixed(0);
-      b.text = (v[1] * 1000).toStringAsFixed(0);
+      if (v.length >= 2) {
+        a.text = (v[0] * 1000).toStringAsFixed(0);
+        b.text = (v[1] * 1000).toStringAsFixed(0);
+      }
     }
 
     pair('epoch', _epoch0, _epoch1);
@@ -1397,6 +1399,66 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
     };
   }
 
+  void _syncStateFromLoadedErpResults(Map<String, dynamic> merged) {
+    final files = (merged['files'] as List? ?? const []).map(erpMap).toList();
+    for (final f in files) {
+      final path = '${f['path'] ?? ''}';
+      final subject = '${f['subject'] ?? ''}';
+      if (path.isNotEmpty && subject.isNotEmpty) _subjects[path] = subject;
+      final group = '${f['group'] ?? ''}'.trim();
+      if (subject.isNotEmpty && group.isNotEmpty) {
+        _participantGroups.putIfAbsent(subject, () => group);
+      }
+    }
+    if (files.isNotEmpty) {
+      final first = files.first;
+      final rawProf = first['profile'];
+      if (rawProf is Map) {
+        final prof = Map<String, dynamic>.from(rawProf);
+        if ((prof['roi'] as List? ?? const []).isEmpty && first['roi'] is List) {
+          prof['roi'] = first['roi'];
+        }
+        if ((prof['window'] as List? ?? const []).length < 2 &&
+            first['window'] is List &&
+            (first['window'] as List).length >= 2) {
+          prof['window'] = first['window'];
+        }
+        _fillProfile(prof);
+      }
+      final rawSpecs =
+          (first['component_specs'] as List?) ??
+          (rawProf is Map ? rawProf['components'] as List? : null);
+      if (rawSpecs != null && rawSpecs.length >= 2) {
+        _components
+          ..clear()
+          ..addAll([
+            for (var i = 0; i < rawSpecs.length; i++)
+              if (rawSpecs[i] is Map)
+                ErpComponentSpec.fromJson(
+                  Map<String, dynamic>.from(rawSpecs[i] as Map),
+                  index: i,
+                ),
+          ]);
+      } else {
+        _components.clear();
+      }
+      if ((_roi.text.trim().isEmpty || _window0.text.trim().isEmpty) &&
+          first['component_measurements'] is List &&
+          (first['component_measurements'] as List).isNotEmpty) {
+        final cm = erpMap((first['component_measurements'] as List).first);
+        if (_roi.text.trim().isEmpty && cm['roi'] is List) {
+          _roi.text = (cm['roi'] as List).join(', ');
+        }
+        final win = erpNumbers(cm['window']);
+        if (win.length >= 2) {
+          _window0.text = (win[0] * 1000.0).toStringAsFixed(0);
+          _window1.text = (win[1] * 1000.0).toStringAsFixed(0);
+        }
+      }
+    }
+    _storeWaveformCache(files);
+  }
+
   Future<void> _openResult() async {
     final picked = await FilePicker.pickFiles(
       type: FileType.custom,
@@ -1430,15 +1492,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
       if (!mounted) return;
       setState(() {
         _result = merged;
-        for (final raw in (merged['files'] as List? ?? [])) {
-          final f = erpMap(raw);
-          final path = '${f['path'] ?? ''}';
-          final subject = '${f['subject'] ?? ''}';
-          if (path.isNotEmpty && subject.isNotEmpty) _subjects[path] = subject;
-          final group = '${f['group'] ?? ''}'.trim();
-          if (subject.isNotEmpty && group.isNotEmpty)
-            _participantGroups.putIfAbsent(subject, () => group);
-        }
+        _syncStateFromLoadedErpResults(merged);
         _batchActiveStage = 3;
         _component = _groups.isEmpty ? '' : _groups.first['task'] as String;
         _file = null;
@@ -1575,15 +1629,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
       ];
       setState(() {
         _result = merged;
-        for (final raw in (merged['files'] as List? ?? [])) {
-          final f = erpMap(raw);
-          final path = '${f['path'] ?? ''}';
-          final subject = '${f['subject'] ?? ''}';
-          if (path.isNotEmpty && subject.isNotEmpty) _subjects[path] = subject;
-          final group = '${f['group'] ?? ''}'.trim();
-          if (subject.isNotEmpty && group.isNotEmpty)
-            _participantGroups.putIfAbsent(subject, () => group);
-        }
+        _syncStateFromLoadedErpResults(merged);
         _batchActiveStage = 3;
         _component = _groups.isEmpty ? '' : _groups.first['task'] as String;
         _file = null;
@@ -1755,7 +1801,6 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
   }
 
   List<ErpComponentSpec> _activeComponents() {
-    if (_components.isNotEmpty) return List<ErpComponentSpec>.from(_components);
     final roi = _roi.text
         .split(',')
         .map((e) => e.trim())
@@ -1764,6 +1809,19 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
     final w0 = double.tryParse(_window0.text) ?? 250.0;
     final w1 = double.tryParse(_window1.text) ?? 500.0;
     final pol = (_profile?['polarity'] as num?)?.toDouble() ?? 1.0;
+    if (_components.length >= 2) {
+      return List<ErpComponentSpec>.from(_components);
+    }
+    if (_components.length == 1) {
+      return [
+        _components.first.copyWith(
+          windowStartMs: math.min(w0, w1),
+          windowEndMs: math.max(w0, w1),
+          polarity: pol < 0 ? -1.0 : 1.0,
+          roiChannels: roi.isEmpty ? _components.first.roiChannels : roi,
+        ),
+      ];
+    }
     final rawName = _componentLabel.text.trim();
     final taskName = _profile?['task']?.toString() ?? 'Custom';
     return [
@@ -2279,6 +2337,32 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
     if (mounted) setState(() => _status = 'Exported $count ERP result files to $destination');
   }
 
+  bool _hasMissingInputFiles() {
+    if (_inputs.isEmpty) return false;
+    return _inputs.any((inp) {
+      final p = '${inp['path'] ?? ''}'.trim();
+      return p.isEmpty || !File(p).existsSync();
+    });
+  }
+
+  bool _canRecomputeFromLoadedWaveforms() {
+    final cache = _waveformCache;
+    if (cache == null || cache.files.isEmpty) return false;
+    final hasWaves = cache.files.any((f) {
+      final cc = f['channel_conditions'];
+      final cw = f['condition_waves'];
+      final ca = f['channel_a'];
+      return (cc is Map && cc.isNotEmpty) ||
+          (cw is Map && cw.isNotEmpty) ||
+          (ca is List && ca.isNotEmpty);
+    });
+    if (!hasWaves) return false;
+    // Whenever original recordings live on another machine (e.g. Y:\... on macOS),
+    // always re-measure directly from loaded .ccserp waveforms rather than failing in the engine.
+    if (_hasMissingInputFiles()) return true;
+    return _cacheCoversInputs(_inputs);
+  }
+
   Future<void> _run() async {
     final start = double.tryParse(_window0.text), end = double.tryParse(_window1.text);
     if (start != null && end != null && start < end) {
@@ -2348,6 +2432,70 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
       options = _options();
     } catch (e) {
       setState(() => _status = 'Check timing values: $e');
+      return;
+    }
+    if (_canRecomputeFromLoadedWaveforms()) {
+      setState(() {
+        _busy = true;
+        _progress = 0.2;
+        _status = 'Re-measuring saved ERP waveforms…';
+      });
+      try {
+        final sw = Stopwatch()..start();
+        final outPath = _output.text.trim();
+        final activeTask = _component.isNotEmpty
+            ? _component
+            : (_profile?['task']?.toString() ?? 'Custom');
+        final recomputed = ErpCacheRecompute.recomputeErpResultsFromCache(
+          cachedFiles: _waveformCache!.files,
+          task: activeTask,
+          components: _activeComponents(),
+          participantGroups: _participantGroups,
+          excludedFiles: _excludedFactorFiles,
+          viewEpochStartMs: double.tryParse(_epoch0.text),
+          viewEpochEndMs: double.tryParse(_epoch1.text),
+          baselineStartMs: double.tryParse(_base0.text),
+          baselineEndMs: double.tryParse(_base1.text),
+        );
+        sw.stop();
+        if (!mounted) return;
+        setState(() {
+          _result = recomputed;
+          _batchActiveStage = 3;
+          _file = null;
+          _resultsGroupFilter = null;
+          _focusedGridChannel = null;
+          _component = _groups.isEmpty
+              ? activeTask
+              : '${_groups.first['task'] ?? activeTask}';
+          _progress = 0.8;
+          _status = 'Writing updated ERP report and measurement tables…';
+        });
+        await writeErpWorkbenchReport(recomputed, outPath);
+        await _runStage4PostActions(recomputed, outPath);
+        if (_component.isNotEmpty) {
+          final condCsv =
+              '$outPath/Group_Statistics/ERP_${_component}_conditions_group_input.csv';
+          await _writeGroupModelsCsv(condCsv, difference: false);
+        }
+        if (mounted) {
+          setState(
+            () => _status =
+                'Re-measured ${_results.length} saved recording(s) (${start?.round() ?? _window0.text}–${end?.round() ?? _window1.text} ms, ROI: ${_roi.text.trim()}) in ${sw.elapsedMilliseconds} ms.',
+          );
+        }
+      } catch (e) {
+        if (mounted) setState(() => _status = 'Re-measurement failed: $e');
+      } finally {
+        if (mounted) setState(() => _busy = false);
+      }
+      return;
+    }
+    if (_hasMissingInputFiles()) {
+      setState(
+        () => _status =
+            'Source recording files were not found on this computer, and no saved ERP waveforms (.ccserp) are loaded for offline re-measurement.',
+      );
       return;
     }
     setState(() {
@@ -5161,10 +5309,11 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
     return _groups.firstWhere((g) => g['task'] == _component, orElse: () => {});
   }
 
-  Future<void> _groupModels({bool difference = false}) async {
+  Future<void> _writeGroupModelsCsv(
+    String path, {
+    bool difference = false,
+  }) async {
     if (_result == null || _component.isEmpty) return;
-    final path =
-        '${_output.text}/Group_Statistics/ERP_${_component}_${difference ? 'difference' : 'conditions'}_group_input.csv';
     final dir = Directory(File(path).parent.path);
     await dir.create(recursive: true);
     String quote(dynamic v) => '"${v.toString().replaceAll('"', '""')}"';
@@ -5288,7 +5437,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
             ...extraVals,
             quote(file['task']),
             quote(compName),
-            quote((profile['roi'] as List).join('+')),
+            quote(((profile['roi'] as List?) ?? const []).join('+')),
             '1',
             quote(label),
             quote(label),
@@ -5304,6 +5453,13 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
       }
     }
     await File(path).writeAsString('${lines.join('\n')}\n');
+  }
+
+  Future<void> _groupModels({bool difference = false}) async {
+    if (_result == null || _component.isEmpty) return;
+    final path =
+        '${_output.text}/Group_Statistics/ERP_${_component}_${difference ? 'difference' : 'conditions'}_group_input.csv';
+    await _writeGroupModelsCsv(path, difference: difference);
     if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute(

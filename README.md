@@ -16,13 +16,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Latest release v1.2.68" src="https://img.shields.io/badge/Release-v1.2.68-2563eb"></a>
+  <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Latest release v1.2.69" src="https://img.shields.io/badge/Release-v1.2.69-2563eb"></a>
   <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/actions/workflows/build.yml"><img alt="Build desktop apps" src="https://github.com/CCS-NIMHANS/CCS_EEGStudio/actions/workflows/build.yml/badge.svg"></a>
   <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Download for macOS, Windows, and Linux" src="https://img.shields.io/badge/Downloads-macOS%20%7C%20Windows%20%7C%20Linux-16a34a"></a>
 </p>
 
 <p align="center">
-  <b>Current version: 1.2.68</b> ·
+  <b>Current version: 1.2.69</b> ·
   <a href="docs/wiki/Home.md"><b>Visual Wiki</b></a> ·
   <a href="CHANGELOG.md"><b>Release Notes</b></a> ·
   <a href="docs/methods_and_validation.md"><b>Methods &amp; Validation</b></a> ·
@@ -71,12 +71,22 @@ Non-admin users can install/update per-user without `sudo` (see [Server Controls
 
 ---
 
-## ✨ What's New in v1.2.68
+## ✨ What's New in v1.2.69
+
+- **Unclipped Publication Stats Brackets & Bracket-Mode Sync:** Unified shared y-axis headroom across uneven facet columns in `Export Stats Figure (PNG/SVG/PDF)…` so every significance bracket line and label renders cleanly inside panels without colliding with titles or legends, synced with the active `Off` / `Top 4` / `All` setting.
+- **Interactive Measurement Window & Offline Re-Measurement in Grouped ERP Studio:** Added a live `RangeSlider` synced to `.ccserp` epoch bounds with optional live preview refresh and a 1-click **`Re-measure ERPs & update stats`** action that re-measures ROI waveforms directly from cached `.ccserp` files (matching recordings strictly by path/basename before `subjid`) and updates Group Statistics automatically.
+- **Persistent Studio & Group Workbench Arrangements:** ROI channels, measurement window, axis bounds, `Negative up`, cohort colours, facet/condition selections, plot roles, bracket mode, and comparison choices persist across mode switches, re-measured CSV reloads, and studio/workbench reopens.
+- **Offline Window/ROI Re-Measurement for Saved `.ccserp` Folders:** Opening an already-analyzed `.ccserp` folder syncs saved ROI, window, and profile settings into the waveform cache and recomputes measurements (including 50% fractional-area latency), reports, and Group Statistics CSV tables in memory even when original `.edf` paths from another computer are absent.
+
+<details>
+<summary><b>Previously in v1.2.68</b></summary>
 
 - **Fast Cached Grouped ERPs & Topomaps:** Added a binary `.npz` + JSON index cache in system temp and parallel `.ccserp` parsing, cutting repeat grouped ERP & topography figure generation on 350+ recordings from ~14 s down to ~1.4 s.
 - **Unfold-Style Smooth Scalp Topographies:** Replaced convex-hull `griddata` with precomputed thin-plate spline `RBFInterpolator` grids featuring 12 discrete symmetric contour bands, white dotted iso-contours, ears, nose, hollow white electrode circles, and a clean `Voltage [µV]` colorbar.
 - **Channel Picker, Instant Preview Refresh & Facet Fix:** `ErpGroupFigureStudio` now defaults ROI channels from the measurement table (`Chan`), adds an interactive **`Pick channels…`** dialog, displays the ROI channel list in waveform titles, fixes `Condition × Condition` facet cross-products, and reloads fresh PNG bytes on every render so parameter edits always update the preview.
 - **Built-In `UnfoldSim` EEG / ERP Simulator (`UnfoldSimStudio`):** Ported the modular 4-ingredient `UnfoldSim.jl` workflow (**Design**, **Components + 10–20 topography**, **Overlapping Onsets**, **1/f Pink/Red/White Noise & Artifacts**) with live **Ground-Truth vs. Overlap ERP** plots, 1-click **`Load into Studio`**, and multi-subject BIDS `_events.tsv` / `.ccseeg` / covariates / `ground_truth.json` export.
+
+</details>
 
 ## ✨ What's New in v1.2.67
 

@@ -142,7 +142,7 @@ List<StatsPlotBracket> statsPlotBrackets({
   return matched.map((e) => e.bracket).toList();
 }
 
-enum _BracketMode { off, top4, all }
+enum StatsBracketMode { off, top4, all }
 
 /// Configurable multi-factor statistical plot widget.
 /// Renders either a live interactive dummy preview (before analysis) or real
@@ -159,8 +159,10 @@ class ConfigurableStatsPlotWidget extends StatefulWidget {
     this.height = 360,
     this.posthocs = const [],
     this.initialBracketFactor,
+    this.initialBracketMode = StatsBracketMode.top4,
     this.contrastSummary,
     this.onBracketFactorChanged,
+    this.onBracketModeChanged,
   });
 
   final StatsPlotLayoutConfig config;
@@ -172,8 +174,10 @@ class ConfigurableStatsPlotWidget extends StatefulWidget {
   final double height;
   final List<Map<String, dynamic>> posthocs;
   final String? initialBracketFactor;
+  final StatsBracketMode initialBracketMode;
   final String? contrastSummary;
   final ValueChanged<String?>? onBracketFactorChanged;
+  final ValueChanged<StatsBracketMode>? onBracketModeChanged;
 
   @override
   State<ConfigurableStatsPlotWidget> createState() =>
@@ -182,7 +186,7 @@ class ConfigurableStatsPlotWidget extends StatefulWidget {
 
 class _ConfigurableStatsPlotWidgetState
     extends State<ConfigurableStatsPlotWidget> {
-  _BracketMode _bracketMode = _BracketMode.top4;
+  late StatsBracketMode _bracketMode;
   String? _bracketFactorFilter;
 
   static const _palette = [
@@ -199,12 +203,16 @@ class _ConfigurableStatsPlotWidgetState
   @override
   void initState() {
     super.initState();
+    _bracketMode = widget.initialBracketMode;
     _bracketFactorFilter = _validFilter(widget.initialBracketFactor);
   }
 
   @override
   void didUpdateWidget(covariant ConfigurableStatsPlotWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialBracketMode != widget.initialBracketMode) {
+      _bracketMode = widget.initialBracketMode;
+    }
     if (oldWidget.initialBracketFactor != widget.initialBracketFactor) {
       _bracketFactorFilter = _validFilter(widget.initialBracketFactor);
     } else {
@@ -222,9 +230,9 @@ class _ConfigurableStatsPlotWidgetState
   }
 
   int get _maxBracketsPerPanel => switch (_bracketMode) {
-    _BracketMode.off => 0,
-    _BracketMode.top4 => 4,
-    _BracketMode.all => 8,
+    StatsBracketMode.off => 0,
+    StatsBracketMode.top4 => 4,
+    StatsBracketMode.all => 8,
   };
 
   List<String> _levelsOf(String? factor) {
@@ -356,11 +364,11 @@ class _ConfigurableStatsPlotWidgetState
         ? 'All plotted factors'
         : '${widget.config.factorLabel(activeFilter)} contrasts';
     final subtitleText = switch (_bracketMode) {
-      _BracketMode.off =>
+      StatsBracketMode.off =>
         'Significance brackets hidden on plot. Expand for all adjusted comparisons.',
-      _BracketMode.top4 =>
+      StatsBracketMode.top4 =>
         'Markers show up to 4 most significant contrasts per panel ($filterDesc). Expand for all adjusted comparisons.',
-      _BracketMode.all =>
+      StatsBracketMode.all =>
         'Markers show up to 8 matching cell contrasts per panel ($filterDesc). Expand for all adjusted comparisons.',
     };
     return [
@@ -577,7 +585,7 @@ class _ConfigurableStatsPlotWidgetState
                   style: TextStyle(fontSize: 11, color: Color(0xFF475569)),
                 ),
                 const SizedBox(width: 6),
-                SegmentedButton<_BracketMode>(
+                SegmentedButton<StatsBracketMode>(
                   showSelectedIcon: false,
                   style: SegmentedButton.styleFrom(
                     visualDensity: const VisualDensity(
@@ -594,16 +602,19 @@ class _ConfigurableStatsPlotWidgetState
                     selectedBackgroundColor: const Color(0xFF3B6EA5),
                   ),
                   segments: const [
-                    ButtonSegment(value: _BracketMode.off, label: Text('Off')),
+                    ButtonSegment(value: StatsBracketMode.off, label: Text('Off')),
                     ButtonSegment(
-                      value: _BracketMode.top4,
+                      value: StatsBracketMode.top4,
                       label: Text('Top 4'),
                     ),
-                    ButtonSegment(value: _BracketMode.all, label: Text('All')),
+                    ButtonSegment(value: StatsBracketMode.all, label: Text('All')),
                   ],
                   selected: {_bracketMode},
-                  onSelectionChanged: (s) =>
-                      setState(() => _bracketMode = s.first),
+                  onSelectionChanged: (s) {
+                    final next = s.first;
+                    setState(() => _bracketMode = next);
+                    widget.onBracketModeChanged?.call(next);
+                  },
                 ),
               ],
             ],
