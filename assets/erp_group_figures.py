@@ -831,6 +831,15 @@ def _remeasure_table(records, options, output, metadata_allowed):
             p_idx = int(np.argmax(w_win) if polarity >= 0 else np.argmin(w_win))
             peak_amp = float(w_win[p_idx])
             peak_lat_ms = float(t_win_ms[p_idx])
+            if w_win.size >= 2:
+                dts = np.diff(t_win_s)
+                pos_auc = float(np.sum(0.5 * (np.maximum(w_win[:-1], 0) + np.maximum(w_win[1:], 0)) * dts))
+                neg_auc = float(np.sum(0.5 * (np.maximum(-w_win[:-1], 0) + np.maximum(-w_win[1:], 0)) * dts))
+            else:
+                pos_auc = neg_auc = 0.0
+            half_peak = 0.5 * peak_amp
+            reached = np.where(w_win >= half_peak if polarity >= 0 else w_win <= half_peak)[0]
+            frac_peak_ms = float(t_win_ms[reached[0]]) if reached.size else peak_lat_ms
 
             rect = np.maximum(w_win, 0.0) if polarity >= 0 else np.maximum(-w_win, 0.0)
             if float(np.max(rect)) <= 0.0:
@@ -863,6 +872,9 @@ def _remeasure_table(records, options, output, metadata_allowed):
                 out_row['epoch_label'] = f'{int(round(lo))}_{int(round(hi))}ms'
             out_row['mean_amplitude_ERP'] = f'{mean_val:.6f}'
             out_row['signed_auc_ERP'] = f'{signed_auc:.6f}'
+            out_row['positive_auc_ERP'] = f'{pos_auc:.6f}'
+            out_row['negative_auc_ERP'] = f'{neg_auc:.6f}'
+            out_row['fractional_peak_latency_ms_ERP'] = f'{frac_peak_ms:.3f}'
             out_row['peak_amplitude_ERP'] = f'{peak_amp:.6f}'
             out_row['peak_latency_ms_ERP'] = f'{peak_lat_ms:.3f}'
             out_row['fractional_area_latency_ms_ERP'] = f'{frac_lat_ms:.3f}'

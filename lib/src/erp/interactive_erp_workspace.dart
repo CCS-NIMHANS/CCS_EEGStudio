@@ -39,6 +39,7 @@ class InteractiveErpWorkspace extends StatefulWidget {
     required this.onUseReviewed,
     this.availableRecordings = const [],
     this.onSelectRecording,
+    this.onRunOnAllFiles,
   });
   final EegRecording? recording;
   final AnalysisConfig config;
@@ -46,6 +47,7 @@ class InteractiveErpWorkspace extends StatefulWidget {
   final ValueChanged<EegRecording> onUseReviewed;
   final List<EegRecording> availableRecordings;
   final ValueChanged<EegRecording>? onSelectRecording;
+  final VoidCallback? onRunOnAllFiles;
   @override
   State<InteractiveErpWorkspace> createState() =>
       _InteractiveErpWorkspaceState();
@@ -78,6 +80,10 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
       _winEndMs = hi;
       _win0Ctrl.text = '${lo.round()}';
       _win1Ctrl.text = '${hi.round()}';
+      widget.config.erpAnalysisProtocol = {
+        ...widget.config.erpAnalysisProtocol,
+        'window': [lo, hi],
+      };
     });
   }
   File? _reviewFile;
@@ -796,6 +802,14 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
           icon: const Icon(Icons.folder_open),
           label: const Text('Open saved epochs / another EEG…'),
         ),
+        if (widget.onRunOnAllFiles != null) ...[
+          const SizedBox(height: 6),
+          FilledButton.tonalIcon(
+            onPressed: _busy ? null : widget.onRunOnAllFiles,
+            icon: const Icon(Icons.dynamic_feed, size: 16),
+            label: const Text('Run this flow on all files…'),
+          ),
+        ],
         Text(input.isEpoched
           ? '${input.epochCount} saved trials detected. Trial boundaries and condition labels are restored automatically.'
           : 'Continuous EEG · ${input.markers.length} events. Create trials below, or open a saved epoch file. Cleaned EEG alone does not contain saved trials.',

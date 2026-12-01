@@ -1,4 +1,4 @@
-import 'erp/workbench_service.dart' show extractRecordingSubject;
+import 'erp/workbench_service.dart' show discoverErpRecordings, extractRecordingSubject;
 import 'recording_subject.dart';
 import 'erp/interactive_erp_workspace.dart';
 import 'erp/unfold_sim_studio.dart';
@@ -1106,9 +1106,12 @@ class _FeatureHomeState extends State<FeatureHome>
 
   // ── Sub-accordion state ──────────────────────────────────────────────────
   bool _step1OptsExpanded = false;
+  bool _step1EpochExpanded = false;
   bool _step3FeatExpanded = true;
   bool _step3OtherExpanded = false;
   bool _channelsExpanded = false;
+  int _erpBatchTransferRevision = 0;
+  List<String> _erpBatchTransferredFiles = const [];
 
   // ── Log panel ───────────────────────────────────────────────────────────
   bool _logVisible = false;
@@ -4033,17 +4036,44 @@ class _FeatureHomeState extends State<FeatureHome>
                           message: 'Step ${i + 1}: ${_moduleSubtitle(mod)}',
                           child: ChoiceChip(
                             showCheckmark: false,
-                            avatar: Icon(
-                              done
-                                  ? Icons.check_circle_rounded
-                                  : _moduleIcon(mod),
-                              size: 16,
-                              color: done ? _accentGreen : null,
-                            ),
-                            label: Text(_moduleLabel(mod)),
+                            avatar: done
+                                ? const Icon(
+                                    Icons.check_circle_rounded,
+                                    size: 16,
+                                    color: _accentGreen,
+                                  )
+                                : CircleAvatar(
+                                    radius: 8,
+                                    backgroundColor: _selectedModule == mod
+                                        ? _accentBlue
+                                        : _textMuted.withValues(alpha: 0.35),
+                                    child: Text(
+                                      '${i + 1}',
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                            label: Text('${i + 1}. ${_moduleLabel(mod)}'),
                             selected: _selectedModule == mod,
-                            onSelected: (_) =>
-                                setState(() => _selectedModule = mod),
+                            onSelected: (_) {
+                              setState(() => _selectedModule = mod);
+                              // One click: choosing "Open Recording" with nothing
+                              // loaded opens the file chooser immediately.
+                              if (mod == _Module.loadRaw &&
+                                  !_running &&
+                                  _activeRecording == null &&
+                                  _raw == null &&
+                                  _directInput == null) {
+                                WidgetsBinding.instance.addPostFrameCallback(
+                                  (_) {
+                                    if (mounted) _loadRaw();
+                                  },
+                                );
+                              }
+                            },
                           ),
                         );
                       }(),
@@ -4053,6 +4083,21 @@ class _FeatureHomeState extends State<FeatureHome>
               ),
             ),
           ),
+          if (_activeRecording != null &&
+              !_batchMaximized &&
+              (_presetKey == 'erp' || _presetKey == 'microstates'))
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Tooltip(
+                message:
+                    'Review and transfer your active preprocessing, epoching and ERP/Microstate settings to run on the rest of your recordings.',
+                child: FilledButton.tonalIcon(
+                  onPressed: _running ? null : _transferInteractiveFlowToBatch,
+                  icon: const Icon(Icons.dynamic_feed, size: 16),
+                  label: const Text('Run on all files…'),
+                ),
+              ),
+            ),
         ],
       ),
     ),
@@ -4128,6 +4173,7 @@ class _FeatureHomeState extends State<FeatureHome>
               _selectOpenedRecording(rec, keepModule: true),
           config: _cfg,
           onOpenRecording: () => _loadRaw(destination: _Module.erpAnalysis),
+          onRunOnAllFiles: _transferInteractiveFlowToBatch,
           onUseReviewed: (recording) => setState(() {
             _resetInteractivePreview();
             _raw = recording;
@@ -4992,6 +5038,67 @@ class _FeatureHomeState extends State<FeatureHome>
               _previewNeedsFinalizing ? _accentAmber : _accentGreen,
             ),
           if (_step1OptsExpanded) _buildPreprocessingOptions(),
+          const SizedBox(height: 6),
+          _subAccordionHeader(
+            'Epoching & Order (EEG / Microstates / ERP)',
+            _step1EpochExpanded,
+            () => setState(() => _step1EpochExpanded = !_step1EpochExpanded),
+          ),
+          if (_step1EpochExpanded)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    style: SegmentedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      textStyle: const TextStyle(fontSize: 11),
+                    ),
+                    segments: const [
+                      ButtonSegment(
+                        value: false,
+                        label: Text('Preprocess → Epoch'),
+                      ),
+                      ButtonSegment(
+                        value: true,
+                        label: Text('Epoch → Preprocess'),
+                      ),
+                    ],
+                    selected: {_cfg.erpEpochFirst},
+                    onSelectionChanged: _running
+                        ? null
+                        : (s) => setState(() => _cfg.erpEpochFirst = s.first),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _cfg.erpEpochFirst
+                        ? 'Epoch → Preprocess cuts trials first so artifact cleaners only see task epochs.'
+                        : 'Recommended: Preprocess → Epoch cleans continuous EEG first, avoiding filter edge artifacts around short trial windows.',
+                    style: const TextStyle(fontSize: 11, color: _textMuted),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: _running || _activeRecording == null
+                        ? null
+                        : _epochActiveRecording,
+                    icon: Icon(
+                      _activeRecording?.isEpoched == true
+                          ? Icons.edit_calendar_outlined
+                          : Icons.content_cut,
+                      size: 16,
+                    ),
+                    label: Text(
+                      _activeRecording?.isEpoched == true
+                          ? 'Review / re-cut epochs (${_activeRecording!.epochCount})…'
+                          : 'Define & cut epochs from active recording…',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           const SizedBox(height: 8),
           if (_presetKey != 'erp' &&
               _cfg.stimEpochs &&
@@ -7426,6 +7533,146 @@ class _FeatureHomeState extends State<FeatureHome>
     });
   }
 
+  Future<void> _transferInteractiveFlowToBatch() async {
+    final pilot = _activeRecording ?? _preprocessed ?? _raw;
+    if (pilot == null || _running) return;
+    var folderPath = File(pilot.path).parent.path;
+    final targetProfile = _presetKey == 'erp'
+        ? 'ERP'
+        : _presetKey == 'microstates'
+        ? 'Microstates'
+        : 'EEG';
+
+    List<String> scanFolder(String dir) {
+      if (!Directory(dir).existsSync()) return const [];
+      if (targetProfile == 'ERP') {
+        return discoverErpRecordings(dir, firstSubjects: 0);
+      }
+      final exts = _rawExtensions.map((e) => '.$e').toSet();
+      final out = Directory(dir)
+          .listSync(recursive: true, followLinks: false)
+          .whereType<File>()
+          .map((f) => f.path)
+          .where((p) => exts.any((e) => p.toLowerCase().endsWith(e)))
+          .where((p) => !p.toLowerCase().endsWith('.json') || isEegRecordingFile(p))
+          .toList()
+        ..sort();
+      return out;
+    }
+
+    var discovered = scanFolder(folderPath);
+    var excludePilot = false;
+    final proto = _cfg.erpAnalysisProtocol;
+    final taskLabel = '${proto['task'] ?? 'Auto'}';
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          final queued = excludePilot
+              ? discovered.where((p) => p != pilot.path).toList()
+              : discovered;
+          return AlertDialog(
+            title: const Text('Run Interactive Flow on Rest of Files'),
+            content: SizedBox(
+              width: 540,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'This transfers your tested preprocessing pipeline (${_cfg.erpEpochFirst ? 'Epoch → Preprocess' : 'Preprocess → Epoch'})'
+                    '${targetProfile == 'ERP' ? ' and ERP protocol ($taskLabel)' : ' and $targetProfile configuration'}'
+                    ' directly into the Batch Workspace.',
+                    style: const TextStyle(fontSize: 12.5),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Recording folder: $folderPath',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton(
+                        onPressed: () async {
+                          final picked = await FilePicker.getDirectoryPath(
+                            dialogTitle: 'Select recording folder for batch',
+                            initialDirectory: folderPath,
+                          );
+                          if (picked != null) {
+                            setDlg(() {
+                              folderPath = picked;
+                              discovered = scanFolder(folderPath);
+                            });
+                          }
+                        },
+                        child: const Text('Change folder…'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Found ${queued.length} recording(s) to queue in $targetProfile Batch.',
+                    style: const TextStyle(fontSize: 12, color: _accentGreen, fontWeight: FontWeight.w600),
+                  ),
+                  CheckboxListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    value: excludePilot,
+                    onChanged: (v) => setDlg(() => excludePilot = v ?? false),
+                    title: Text(
+                      'Exclude already-tested pilot file (${File(pilot.path).uri.pathSegments.last})',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton.icon(
+                onPressed: () => Navigator.pop(ctx, true),
+                icon: const Icon(Icons.dynamic_feed, size: 16),
+                label: Text('Transfer ${queued.length} file(s) to Batch'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final selected = excludePilot
+        ? discovered.where((p) => p != pilot.path).toList()
+        : discovered;
+    setState(() {
+      _batchProfile = targetProfile;
+      if (targetProfile == 'ERP') {
+        _erpBatchTransferredFiles = selected;
+        _erpBatchTransferRevision++;
+      }
+      _batchPrepFiles
+        ..clear()
+        ..addAll(selected);
+      _batchMaximized = true;
+      _workspaceMaximized = false;
+      _waveformMaximized = false;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Transferred ${selected.length} file(s) and interactive settings to $targetProfile Batch.',
+        ),
+      ),
+    );
+  }
+
   Widget _buildBatchBar({bool fillAvailable = false}) => SizedBox(
     height: fillAvailable ? null : 320,
     child: BatchProfilesView(
@@ -7433,8 +7680,10 @@ class _FeatureHomeState extends State<FeatureHome>
       onChanged: (v) => setState(() => _batchProfile = v),
       eeg: _buildEegBatchBar(fillAvailable: true),
       erp: ErpWorkbenchView(
-        key: const ValueKey('erp-batch-profile'),
+        key: ValueKey('erp-batch-profile-$_erpBatchTransferRevision'),
         config: _cfg,
+        extraFiles: _erpBatchTransferredFiles,
+        applyTransferredProtocol: _erpBatchTransferRevision > 0,
         stage1Builder: ({VoidCallback? onNext, Future<void> Function()? onRun}) => _buildBatchStage1Card(
           onNext: onNext,
           onRunOverride: onRun,

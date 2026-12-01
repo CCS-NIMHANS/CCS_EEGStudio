@@ -251,9 +251,29 @@ class _ErpImagePanelState extends State<ErpImagePanel> {
                 'Click or drag rows to exclude/include trials',
                 style: TextStyle(fontSize: 11, color: Color(0xFF475569)),
               ),
+              if (condNames.isNotEmpty) ...[
+                const Text(
+                  'Event groups (left bar):',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF334155),
+                  ),
+                ),
+                for (var ci = 0; ci < condNames.length; ci++)
+                  _legendChip(
+                    '${condNames[ci]} (n=${s.counts[condNames[ci]] ?? 0})',
+                    const [
+                      Color(0xFF38BDF8),
+                      Color(0xFFF87171),
+                      Color(0xFF34D399),
+                      Color(0xFFFBBF24),
+                    ][ci % 4],
+                  ),
+              ],
               _legendChip('Blue: −µV', const Color(0xFF3B82F6)),
               _legendChip('Red: +µV', const Color(0xFFEF4444)),
-              _legendChip('Dim/Red bar: Excluded', const Color(0xFFDC2626)),
+              _legendChip('Green/Red bar: Kept/Excluded', const Color(0xFFDC2626)),
             ],
           ),
         ),
@@ -990,6 +1010,25 @@ class _GroupErpImagePanelState extends State<GroupErpImagePanel> {
     return rows;
   }
 
+  Widget _groupLegendChip(String label, Color color) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(
+        width: 10,
+        height: 10,
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(2),
+        ),
+      ),
+      const SizedBox(width: 4),
+      Text(
+        label,
+        style: const TextStyle(fontSize: 10.5, color: Color(0xFF475569)),
+      ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     if (widget.files.isEmpty) {
@@ -1116,11 +1155,36 @@ class _GroupErpImagePanelState extends State<GroupErpImagePanel> {
             ],
           ),
         ),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 12),
-          child: Text(
-            'Hover any participant row to inspect voltage; click a row to open that recording in detail view.',
-            style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Text(
+                'Hover any participant row to inspect voltage; click a row to open that recording in detail view.',
+                style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+              ),
+              if (availableGroups.isNotEmpty) ...[
+                const Text(
+                  'Cohort bar:',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF334155),
+                  ),
+                ),
+                for (var gi = 0; gi < availableGroups.length; gi++)
+                  _groupLegendChip(
+                    '${availableGroups[gi]} (n=${rows.where((r) => r.group == availableGroups[gi]).length})',
+                    _GroupErpImagePainter._grpPalette[gi %
+                        _GroupErpImagePainter._grpPalette.length],
+                  ),
+              ],
+              _groupLegendChip('Blue: −µV', const Color(0xFF3B82F6)),
+              _groupLegendChip('Red: +µV', const Color(0xFFF97316)),
+            ],
           ),
         ),
         const SizedBox(height: 6),

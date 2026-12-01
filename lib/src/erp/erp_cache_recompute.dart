@@ -88,6 +88,7 @@ class ErpCacheRecompute {
         'peak_amplitude': 0.0,
         'peak_latency': lo / 1000.0,
         'fractional_area_latency': lo / 1000.0,
+        'fractional_peak_latency': lo / 1000.0,
       };
     }
 
@@ -158,6 +159,25 @@ class ErpCacheRecompute {
       }
     }
 
+    // 50% peak latency: first (leading-edge) crossing of half the peak amplitude.
+    var fracPeakMs = peakLatMs;
+    final halfPeak = 0.5 * peakAmp;
+    for (var k = 0; k < idx.length; k++) {
+      final v = wave[idx[k]];
+      final reached = polarity < 0 ? v <= halfPeak : v >= halfPeak;
+      if (!reached) continue;
+      if (k == 0) {
+        fracPeakMs = timesMs[idx[0]];
+      } else {
+        final v0 = wave[idx[k - 1]];
+        final t0 = timesMs[idx[k - 1]];
+        final t1 = timesMs[idx[k]];
+        final f = (halfPeak - v0) / ((v - v0).abs() < 1e-12 ? 1e-12 : (v - v0));
+        fracPeakMs = t0 + f.clamp(0.0, 1.0) * (t1 - t0);
+      }
+      break;
+    }
+
     return {
       'mean': sum / idx.length,
       'signed_auc': signedAuc,
@@ -166,6 +186,7 @@ class ErpCacheRecompute {
       'peak_amplitude': peakAmp,
       'peak_latency': peakLatMs / 1000.0,
       'fractional_area_latency': fracLatMs / 1000.0,
+      'fractional_peak_latency': fracPeakMs / 1000.0,
     };
   }
 

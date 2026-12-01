@@ -33,6 +33,21 @@ import 'erp_cache_recompute.dart';
 import 'unfold_sim_studio.dart';
 import '../recording_loader.dart';
 
+String _explicitErpTaskLabel(String v, {bool batchMode = false}) => switch (v) {
+  'Auto' => batchMode
+      ? 'Auto — Detect ERP CORE task per file'
+      : 'Auto — Suggest from active recording',
+  'P3' => 'P300 — Oddball (Target vs Standard)',
+  'MMN' => 'MMN — Mismatch Negativity (Deviant vs Standard)',
+  'N170' => 'N170 — Faces vs Objects',
+  'N2pc' => 'N2pc — Lateralized Visual Attention',
+  'N400' => 'N400 — Semantic Congruence',
+  'LRP' => 'LRP — Lateralized Readiness Potential',
+  'ERN' => 'ERN — Error-Related Negativity',
+  'Custom' => 'Custom — Define own conditions & windows',
+  _ => v,
+};
+
 class ErpConditionConfig {
   ErpConditionConfig({
     required this.name,
@@ -174,12 +189,14 @@ class ErpWorkbenchView extends StatefulWidget {
     this.onMeasurementWindowChanged,
     this.externalRoi,
     this.onRoiChanged,
+    this.applyTransferredProtocol = false,
   });
   final EegRecording? activeRecording;
   final AnalysisConfig? config;
   final List<String> extraFiles;
   final String? initialResultPath;
   final bool batchMode;
+  final bool applyTransferredProtocol;
   final bool linkedReview;
   final String? linkedOutputDirectory;
   final Map<String, dynamic>? initialInspection;
@@ -290,8 +307,9 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
 
   int _batchActiveStage = 0;
   bool _stage4ExportComponentCsv = true;
-  bool _stage4ExportSvg = false;
-  bool _stage4ExportGaWaves = false;
+  bool _stage4ExportSvg = true;
+  bool _stage4ExportGaWaves = true;
+  final Set<String> _measures = {for (final m in kErpMeasureSpecs) m.key};
   bool _stage4AutoOpenStats = false;
   final List<String> _prepFiles = [];
 
@@ -1122,8 +1140,11 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
         } else {
           _fillProfile(null);
         }
-        if (!widget.batchMode &&
-            (tasks.isEmpty || (tasks.length == 1 && tasks.first == 'Custom'))) {
+        if ((widget.applyTransferredProtocol ||
+                (!widget.batchMode &&
+                    (tasks.isEmpty ||
+                        (tasks.length == 1 && tasks.first == 'Custom')))) &&
+            (widget.config?.erpAnalysisProtocol.isNotEmpty ?? false)) {
           _restoreProtocol();
         }
         _status = _isPrepared
@@ -2420,12 +2441,19 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
       });
     }
     if (_output.text.trim().isEmpty) {
-      final path = await pickDirectorySafe(
-        dialogTitle: 'Choose ERP results folder',
-        fallbackFilePath: _paths.firstOrNull ?? _prepFiles.firstOrNull,
-      );
-      if (path == null || !mounted) return;
-      _output.text = path;
+      // Outputs are always saved: default to an ERP_Results folder beside the
+      // first input recording instead of asking every time.
+      final first = _paths.firstOrNull ?? _prepFiles.firstOrNull;
+      if (first != null) {
+        _output.text =
+            '${File(first).parent.path}${Platform.pathSeparator}ERP_Results';
+      } else {
+        final path = await pickDirectorySafe(
+          dialogTitle: 'Choose ERP results folder',
+        );
+        if (path == null || !mounted) return;
+        _output.text = path;
+      }
     }
     Map<String, dynamic> options;
     try {
@@ -2530,10 +2558,15 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
       final outPath = _output.text.trim();
       await writeErpWorkbenchReport(result, outPath);
       await _runStage4PostActions(result, outPath);
+      if (_component.isNotEmpty) {
+        final condCsv =
+            '$outPath/Group_Statistics/ERP_${_component}_conditions_group_input.csv';
+        await _writeGroupModelsCsv(condCsv, difference: false);
+      }
       if (mounted)
         setState(
           () => _status =
-              'Finished: ${_results.length} recordings; ${(result['failures'] as List).length} need attention. Report and tables saved.',
+              'Finished: ${_results.length} recordings; ${(result['failures'] as List).length} need attention. Report, waveforms and group tables saved to $outPath.',
         );
     } catch (e) {
       if (mounted) setState(() => _status = 'Analysis stopped: $e');
@@ -3526,32 +3559,29 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
               DropdownButtonFormField<String>(
                 initialValue: _task,
                 isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Component'),
-                items:
-                    [
-                          'Auto',
-                          'MMN',
-                          'N170',
-                          'N2pc',
-                          'N400',
-                          'P3',
-                          'LRP',
-                          'ERN',
-                          'Custom',
-                        ]
-                        .map(
-                          (v) => DropdownMenuItem(
-                            value: v,
-                            child: Text(
-                              v == 'Auto'
-                                  ? (widget.batchMode
-                                        ? 'Suggest per file (all ERP CORE tasks)'
-                                        : 'Suggest from active recording')
-                                  : v,
-                            ),
-                          ),
-                        )
-                        .toList(),
+                decoration: const InputDecoration(
+                  labelText: 'ERP task / preset template',
+                ),
+                items: [
+                  'Auto',
+                  'MMN',
+                  'N170',
+                  'N2pc',
+                  'N400',
+                  'P3',
+                  'LRP',
+                  'ERN',
+                  'Custom',
+                ]
+                    .map(
+                      (v) => DropdownMenuItem(
+                        value: v,
+                        child: Text(
+                          _explicitErpTaskLabel(v, batchMode: widget.batchMode),
+                        ),
+                      ),
+                    )
+                    .toList(),
                 onChanged: _busy
                     ? null
                     : (v) {
@@ -4081,22 +4111,190 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
     }
   }
 
+  Widget _buildErpStepStrip(int step, bool hasResults) {
+    const titles = [
+      'Prepare EEG',
+      'Epoch events',
+      'Windows, ROIs & measures',
+      'Stats & publish',
+    ];
+    const subtitles = [
+      'Preprocess raw files',
+      'Define events & trials',
+      'Pick on grouped waveforms',
+      'Group stats · figures',
+    ];
+    const guides = [
+      'Add your recordings and preprocess them. Already cleaned or epoched? Jump straight to step 2 or 3.',
+      'Choose the events and name each condition (epoching). The same definitions are applied to every file.',
+      'Inspect grouped grand-average waveforms, drag to set windows and ROIs for one or several components, then measure all files. Everything is saved automatically.',
+      'Run statistics on all measures, then explore and export publication-ready waveform, topography and measure plots.',
+    ];
+    final done = [
+      _paths.isNotEmpty || hasResults,
+      (_inspection != null && _paths.isNotEmpty) || hasResults,
+      hasResults,
+      false,
+    ];
+    final completed = done.where((d) => d).length;
+    return Container(
+      color: Colors.white,
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              for (var i = 0; i < titles.length; i++) ...[
+                Expanded(
+                  child: InkWell(
+                    key: ValueKey('erp-stage-$i'),
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: _busy
+                        ? null
+                        : () => setState(() => _batchActiveStage = i),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: step == i
+                            ? const Color(0xFFDBEAFE)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: step == i
+                              ? const Color(0xFF2563EB)
+                              : const Color(0xFFE2E8F0),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 12,
+                            backgroundColor: done[i]
+                                ? const Color(0xFF16A34A)
+                                : step == i
+                                ? const Color(0xFF2563EB)
+                                : const Color(0xFF94A3B8),
+                            child: done[i] && step != i
+                                ? const Icon(
+                                    Icons.check,
+                                    size: 14,
+                                    color: Colors.white,
+                                  )
+                                : Text(
+                                    '${i + 1}',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  titles[i],
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: step == i
+                                        ? FontWeight.bold
+                                        : FontWeight.w600,
+                                    color: const Color(0xFF0F172A),
+                                  ),
+                                ),
+                                Text(
+                                  subtitles[i],
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    color: Color(0xFF475569),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                if (i < titles.length - 1)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 2),
+                    child: Icon(
+                      Icons.chevron_right,
+                      size: 18,
+                      color: Color(0xFF94A3B8),
+                    ),
+                  ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: completed / titles.length,
+                    minHeight: 6,
+                    backgroundColor: const Color(0xFFE2E8F0),
+                    color: const Color(0xFF16A34A),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                'Step ${step + 1} of ${titles.length} · $completed done',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF334155),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(
+                Icons.lightbulb_outline,
+                size: 15,
+                color: Color(0xFFD97706),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  guides[step],
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFF334155),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const Divider(height: 14),
+        ],
+      ),
+    );
+  }
+
   Widget _buildUniformErpBatchWorkspace(
     BoxConstraints constraints,
     Widget resultsPane,
   ) {
-    const names = [
-      '1. Prepare EEG',
-      '2. Events & trials',
-      '3. Measure ERP',
-      '4. Results & groups',
-    ];
-    const icons = [
-      Icons.cleaning_services,
-      Icons.flag_outlined,
-      Icons.analytics_outlined,
-      Icons.assessment_outlined,
-    ];
     final step = _batchActiveStage.clamp(0, 3);
     final hasResults = _result != null;
     Widget stageBody;
@@ -4232,43 +4430,10 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
               ),
             ),
           Expanded(
-            child: Row(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SizedBox(
-                  width: 210,
-                  child: ListView(
-                    padding: const EdgeInsets.all(8),
-                    children: [
-                      for (var i = 0; i < names.length; i++)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: ListTile(
-                            key: ValueKey('erp-stage-$i'),
-                            selected: step == i,
-                            selectedTileColor: const Color(0xFFDBEAFE),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            leading: Icon(icons[i]),
-                            title: Text(names[i]),
-                            subtitle: Text(switch (i) {
-                              0 => 'Raw recordings',
-                              1 => 'Cleaned EEG',
-                              2 => 'Saved epochs or events',
-                              _ => 'Saved ERP / measurements',
-                            }),
-                            onTap: _busy
-                                ? null
-                                : () => setState(() {
-                                    _batchActiveStage = i;
-                                  }),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                const VerticalDivider(width: 1),
+                _buildErpStepStrip(step, hasResults),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -4793,7 +4958,9 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
           DropdownButtonFormField<String>(
             initialValue: _task,
             isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Component'),
+            decoration: const InputDecoration(
+              labelText: 'ERP task / preset template',
+            ),
             items: [
               'Auto',
               'MMN',
@@ -4808,11 +4975,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                 .map(
                   (v) => DropdownMenuItem(
                     value: v,
-                    child: Text(
-                      v == 'Auto'
-                          ? 'Suggest per file (all ERP CORE tasks)'
-                          : v,
-                    ),
+                    child: Text(_explicitErpTaskLabel(v, batchMode: true)),
                   ),
                 )
                 .toList(),
@@ -4901,14 +5064,38 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
       onRun: _canRun ? _run : null,
       children: [
         if (_paths.isEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('Load saved epochs above to start here, or return to Events & trials to define trials in continuous EEG.')),
-        ExpansionTile(title: const Text('Output files (optional)'), children: [
-          _check('Save component measurement CSV', _stage4ExportComponentCsv, (v) => _stage4ExportComponentCsv = v),
-          _check('Save publication waveform SVGs', _stage4ExportSvg, (v) => _stage4ExportSvg = v),
-          _check('Save grand-average waveform CSV', _stage4ExportGaWaves, (v) => _stage4ExportGaWaves = v),
-          _check('Open group comparison after measuring', _stage4AutoOpenStats, (v) => _stage4AutoOpenStats = v),
+        _card('Saved automatically', [
+          const Text(
+            'Measurement tables, grand-average waveforms, SVG figures and the PDF report are written to the output folder after every run.',
+            style: TextStyle(fontSize: 11, color: Color(0xFF475569)),
+          ),
+          _check('Component measurement CSV', _stage4ExportComponentCsv, (v) => _stage4ExportComponentCsv = v),
+          _check('Waveform SVG figures', _stage4ExportSvg, (v) => _stage4ExportSvg = v),
+          _check('Grand-average waveform CSV', _stage4ExportGaWaves, (v) => _stage4ExportGaWaves = v),
+          _check('Open statistics when measuring finishes', _stage4AutoOpenStats, (v) => _stage4AutoOpenStats = v),
         ]),
 
-        _card('Time windows & ROI', [
+        _card('Windows, ROIs & multi-component selection', [
+          const Text(
+            'Plot grouped grand-average waveforms interactively to drag measurement windows and select ROIs for one or multiple ERP components at once.',
+            style: TextStyle(fontSize: 11, color: Color(0xFF475569)),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _busy || (_paths.isEmpty && _results.isEmpty)
+                  ? null
+                  : _openGrandAverageLocalizer,
+              icon: const Icon(Icons.insights, size: 16),
+              label: Text(
+                _components.isNotEmpty
+                    ? 'Grouped Waveform Localizer & Multi-Components (${_components.length})…'
+                    : 'Plot Grouped Waveforms & Pick Windows / ROIs…',
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
           _field(
             _roi,
             _profile?['lateralized'] == true
@@ -4929,12 +5116,19 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
           if (_profile != null)
             DropdownButtonFormField<double>(
               initialValue: (_profile!['polarity'] as num).toDouble(),
+              isExpanded: true,
               decoration: const InputDecoration(
-                labelText: 'Component polarity',
+                labelText: 'Expected component polarity (peak sign)',
               ),
               items: const [
-                DropdownMenuItem(value: -1, child: Text('Negative')),
-                DropdownMenuItem(value: 1, child: Text('Positive')),
+                DropdownMenuItem(
+                  value: -1,
+                  child: Text('Negative-going peak (N1, N170, N2, MMN, N400)'),
+                ),
+                DropdownMenuItem(
+                  value: 1,
+                  child: Text('Positive-going peak (P1, P2, P300, LPP)'),
+                ),
               ],
               onChanged: _busy
                   ? null
@@ -4967,20 +5161,6 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
               ),
               const SizedBox(height: 8),
             ],
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: _busy || (_paths.isEmpty && _results.isEmpty)
-                    ? null
-                    : _openGrandAverageLocalizer,
-                icon: const Icon(Icons.insights, size: 16),
-                label: Text(
-                  _components.isNotEmpty
-                      ? 'Grand Average Localizer & Multi-Components (${_components.length})…'
-                      : 'Grand Average Localizer (ROI & Window)…',
-                ),
-              ),
-            ),
             if (_profile == null && _scanFiles.isEmpty) ...[
               const SizedBox(height: 8),
               _pair('Measurement window', _window0, _window1),
@@ -5006,8 +5186,30 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
           ]),
         _card('ERP measures and optional models', [
           const Text(
-            'Always: mean, peak amplitude/latency, signed and positive/negative AUC, fractional-area/peak latency, GFP, paired subject statistics, corrected topography and TANOVA.',
+            'All measures are extracted for every component, condition and participant and passed to the statistics step. Untick any you do not need.',
             style: TextStyle(fontSize: 11),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 2,
+            children: [
+              for (final m in kErpMeasureSpecs)
+                FilterChip(
+                  visualDensity: VisualDensity.compact,
+                  label: Text(m.label, style: const TextStyle(fontSize: 11)),
+                  selected: _measures.contains(m.key),
+                  onSelected: _busy
+                      ? null
+                      : (v) => setState(() {
+                          if (v) {
+                            _measures.add(m.key);
+                          } else if (_measures.length > 1) {
+                            _measures.remove(m.key);
+                          }
+                        }),
+                ),
+            ],
           ),
           const SizedBox(height: 8),
           _field(
@@ -5337,12 +5539,14 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
         'Epoch',
         'epoch_label',
         'Condition',
-        'mean_amplitude_ERP',
-        'signed_auc_ERP',
-        'peak_amplitude_ERP',
-        'peak_latency_ms_ERP',
-        'fractional_area_latency_ms_ERP',
+        for (final m in kErpMeasureSpecs)
+          if (_measures.contains(m.key)) m.column,
       ].join(','),
+    ];
+    List<dynamic> measureVals(Map<String, dynamic> m) => [
+      for (final spec in kErpMeasureSpecs)
+        if (_measures.contains(spec.key))
+          m[spec.key] is num ? (m[spec.key] as num) * spec.scale : '',
     ];
     final taskFiles = _results
         .where(
@@ -5395,15 +5599,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
               '1',
               quote(label),
               quote(label),
-              m['mean'] ?? '',
-              m['signed_auc'] ?? '',
-              m['peak_amplitude'] ?? '',
-              m['peak_latency'] is num
-                  ? (m['peak_latency'] as num) * 1000
-                  : '',
-              m['fractional_area_latency'] is num
-                  ? (m['fractional_area_latency'] as num) * 1000
-                  : '',
+              ...measureVals(m),
             ].join(','),
           );
         }
@@ -5441,13 +5637,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
             '1',
             quote(label),
             quote(label),
-            m['mean'] ?? '',
-            m['signed_auc'] ?? '',
-            m['peak_amplitude'] ?? '',
-            m['peak_latency'] is num ? (m['peak_latency'] as num) * 1000 : '',
-            m['fractional_area_latency'] is num
-                ? (m['fractional_area_latency'] as num) * 1000
-                : '',
+            ...measureVals(m),
           ].join(','),
         );
       }
@@ -6507,12 +6697,12 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               SizedBox(
-                width: 108,
+                width: 155,
                 child: DropdownButtonFormField<String>(
                   initialValue: _component,
                   isExpanded: true,
                   decoration: const InputDecoration(
-                    labelText: 'Task',
+                    labelText: 'ERP Task / Component',
                     isDense: true,
                     contentPadding: EdgeInsets.symmetric(
                       horizontal: 8,
@@ -6543,13 +6733,13 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
               ),
               if (availableGroups.length >= 2)
                 SizedBox(
-                  width: 148,
+                  width: 168,
                   child: DropdownButtonFormField<String?>(
                     key: ValueKey('res_grp_$activeGroupFilter'),
                     initialValue: activeGroupFilter,
                     isExpanded: true,
                     decoration: const InputDecoration(
-                      labelText: 'Group Filter',
+                      labelText: 'Cohort / Group Filter',
                       isDense: true,
                       contentPadding: EdgeInsets.symmetric(
                         horizontal: 8,
@@ -6593,50 +6783,67 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                     }),
                   ),
                 ),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 270),
-                child: OutlinedButton.icon(
-                  onPressed: current.isEmpty
-                      ? null
-                      : () => _showSubjectPickerDialog(context, current, d),
-                  icon: Icon(
-                    _file == null ? Icons.star : Icons.person_search,
-                    size: 15,
-                    color: _file == null ? const Color(0xFFD97706) : const Color(0xFF0284C7),
-                  ),
-                  label: Text(
-                    _file == null
-                        ? 'Grand Avg (${d['n_subjects'] ?? current.length} subj · ${current.length} files)'
-                        : () {
-                            final f = current.firstWhere(
-                              (e) => e['path'] == _file,
-                              orElse: () => d,
-                            );
-                            final info = _describeRecording(f);
-                            return '${info['subject']} · ${info['session']}';
-                          }(),
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                ),
-              ),
-              if (_file != null)
-                ActionChip(
+              SegmentedButton<bool>(
+                showSelectedIcon: false,
+                style: SegmentedButton.styleFrom(
                   visualDensity: VisualDensity.compact,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  avatar: const Icon(Icons.groups, size: 14, color: const Color(0xFF0284C7)),
-                  label: const Text('Back to Grand Avg', style: TextStyle(fontSize: 11)),
-                  onPressed: () => setState(() => _file = null),
+                  textStyle: const TextStyle(fontSize: 11.5),
+                ),
+                segments: [
+                  ButtonSegment(
+                    value: false,
+                    icon: const Icon(Icons.groups, size: 14),
+                    label: Text(
+                      'Across subjects (${d['n_subjects'] ?? current.length})',
+                    ),
+                  ),
+                  const ButtonSegment(
+                    value: true,
+                    icon: Icon(Icons.person_outline, size: 14),
+                    label: Text('Within subject'),
+                  ),
+                ],
+                selected: {_file != null},
+                onSelectionChanged: current.isEmpty
+                    ? null
+                    : (sel) {
+                        final wantWithin = sel.first;
+                        if (!wantWithin) {
+                          setState(() => _file = null);
+                        } else if (_file == null) {
+                          setState(() => _file = '${current.first['path']}');
+                        }
+                      },
+              ),
+              if (_file != null && current.isNotEmpty)
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 230),
+                  child: OutlinedButton.icon(
+                    onPressed: () => _showSubjectPickerDialog(context, current, d),
+                    icon: const Icon(Icons.person_search, size: 15, color: Color(0xFF0284C7)),
+                    label: Text(
+                      () {
+                        final f = current.firstWhere(
+                          (e) => e['path'] == _file,
+                          orElse: () => current.first,
+                        );
+                        final info = _describeRecording(f);
+                        return '${info['subject']} · ${info['session']} ▾';
+                      }(),
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11.5),
+                    ),
+                  ),
                 ),
               if (allLabels.isNotEmpty)
                 SizedBox(
-                  width: 150,
+                  width: 175,
                   child: DropdownButtonFormField<String?>(
                     key: ValueKey('hdr_ch_$effectivePlotChannel'),
                     initialValue: effectivePlotChannel,
                     isExpanded: true,
                     decoration: const InputDecoration(
-                      labelText: 'Global Channel / ROI',
+                      labelText: 'Plotted Electrode / ROI',
                       isDense: true,
                       contentPadding: EdgeInsets.symmetric(
                         horizontal: 8,
@@ -7134,48 +7341,106 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                 ? null
                                 : () => _runWithinSubjectStats(d, current),
                           ),
-                          if (_file == null) ...[
-                            Builder(
-                              builder: (context) {
-                                final splitFactors = _availableSplitFactors(
-                                  current,
-                                );
-                                if (splitFactors.isEmpty) {
-                                  return const SizedBox.shrink();
-                                }
-                                final activeSplit =
-                                    splitFactors.contains(_erpSplitByFactor)
-                                    ? _erpSplitByFactor
-                                    : null;
-                                return SizedBox(
-                                  height: 28,
-                                  child: DropdownButton<String?>(
-                                    value: activeSplit,
-                                    underline: const SizedBox.shrink(),
-                                    items: [
-                                      const DropdownMenuItem<String?>(
-                                        value: null,
-                                        child: Text(
-                                          'Grand Avg: Collapsed (All)',
-                                          style: TextStyle(fontSize: 11),
-                                        ),
+                          Builder(
+                            builder: (context) {
+                              final nSubj = current
+                                  .map((f) => '${f['subject'] ?? f['path']}')
+                                  .toSet()
+                                  .length;
+                              final within = _file != null;
+                              final splitFactors = within
+                                  ? const <String>[]
+                                  : _availableSplitFactors(current);
+                              final activeSplit =
+                                  splitFactors.contains(_erpSplitByFactor)
+                                  ? _erpSplitByFactor
+                                  : null;
+                              return Tooltip(
+                                message: within
+                                    ? 'Within-subject view: averaged trials of ONE recording. Choose "All participants" in the recording picker to see the grand average.'
+                                    : 'Grand average = each participant averaged first, then participants averaged (equal weight per participant). Split by a factor to overlay cohorts.',
+                                child: Container(
+                                  height: 30,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF1F5F9),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: const Color(0xFFCBD5E1),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        within
+                                            ? Icons.person_outline
+                                            : Icons.groups_2_outlined,
+                                        size: 15,
+                                        color: const Color(0xFF334155),
                                       ),
-                                      for (final sf in splitFactors)
-                                        DropdownMenuItem<String?>(
-                                          value: sf,
-                                          child: Text(
-                                            'Grand Avg by: $sf',
-                                            style: const TextStyle(fontSize: 11),
+                                      const SizedBox(width: 6),
+                                      if (within)
+                                        const Text(
+                                          'Within-subject: this recording only',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: Color(0xFF0F172A),
+                                          ),
+                                        )
+                                      else ...[
+                                        Text(
+                                          'Grand average of $nSubj participant${nSubj == 1 ? '' : 's'} · ',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            color: Color(0xFF0F172A),
                                           ),
                                         ),
+                                        if (splitFactors.isEmpty)
+                                          const Text(
+                                            'all pooled',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color: Color(0xFF0F172A),
+                                            ),
+                                          )
+                                        else
+                                          DropdownButton<String?>(
+                                            value: activeSplit,
+                                            isDense: true,
+                                            underline: const SizedBox.shrink(),
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              color: Color(0xFF0F172A),
+                                            ),
+                                            items: [
+                                              const DropdownMenuItem<String?>(
+                                                value: null,
+                                                child: Text(
+                                                  'all pooled (one curve per condition)',
+                                                ),
+                                              ),
+                                              for (final sf in splitFactors)
+                                                DropdownMenuItem<String?>(
+                                                  value: sf,
+                                                  child: Text(
+                                                    'split by $sf (overlay levels)',
+                                                  ),
+                                                ),
+                                            ],
+                                            onChanged: (v) => setState(
+                                              () => _erpSplitByFactor = v,
+                                            ),
+                                          ),
+                                      ],
                                     ],
-                                    onChanged: (v) =>
-                                        setState(() => _erpSplitByFactor = v),
                                   ),
-                                );
-                              },
-                            ),
-                          ],
+                                ),
+                              );
+                            },
+                          ),
                         ],
                       ),
                     ),
@@ -8244,54 +8509,38 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                         SizedBox(height: 420, child: _buildIndividualErpGallery(current, d)),
                       ],
                     ),
-                    ExpansionTile(
-                      initiallyExpanded: true,
-                      title: const Text('Publication Plots & Export', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                      children: [
-                        SizedBox(
-                          height: 620,
-                          child: ErpPublicationPlotsView(
-                            files: current,
-                            groupData: d,
-                            selectedChannel: effectivePlotChannel,
-
-                            profile: erpMap(d['profile']),
-                            participantGroups: _participantGroups,
-                            fileFactors: _fileFactors,
-                            excludedFiles: _excludedFactorFiles,
-                            initialComponents: _activeComponents(),
-                            onComponentsChanged: (comps) {
-                              setState(() {
-                                _components
-                                  ..clear()
-                                  ..addAll(comps);
-                                if (comps.length == 1) {
-                                  _window0.text = '${comps.first.windowStartMs.round()}';
-                                  _window1.text = '${comps.first.windowEndMs.round()}';
-                                }
-                              });
-                              if (comps.length == 1) widget.onMeasurementWindowChanged?.call((comps.first.windowStartMs, comps.first.windowEndMs));
-                              if (_waveformCache != null && _result != null) {
-                                _fastRecomputeFromCache(
-                                  reason: 'Updated components in Publication Plots',
-                                );
-                              }
-                            },
-                            onGroupsChanged: (newGroups) {
-                              setState(() {
-                                _participantGroups.clear();
-                                _participantGroups.addAll(newGroups);
-                              });
-                              if (_waveformCache != null && _result != null) {
-                                _fastRecomputeFromCache(
-                                  reason: 'Updated participant groups',
-                                );
-                              }
-                            },
-                            outputDir: _output.text,
-                          ),
+                    const SizedBox(height: 12),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Step 4 · Group Statistics & Publication Figures',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF0F172A),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'All measurement tables, grand-average waveforms, SVG figures and PDF reports have been saved to ${_output.text.isEmpty ? "the output folder" : _output.text}. Continue to Group Statistics for mixed-effects stats and interactive publication waveform, topography & measure plots.',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Color(0xFF475569),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            FilledButton.icon(
+                              onPressed: _busy ? null : _openBatchGroupStatistics,
+                              icon: const Icon(Icons.groups, size: 17),
+                              label: const Text('Open Group Statistics & Publication Figures →'),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   ],
                 ),
@@ -8637,3 +8886,35 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
 extension on double {
   double get times1000 => this * 1000;
 }
+
+
+/// One ERP measure that can be exported to the group-statistics table.
+class ErpMeasureSpec {
+  const ErpMeasureSpec(this.key, this.column, this.label, this.scale);
+  final String key;
+  final String column;
+  final String label;
+  final double scale;
+}
+
+/// All ERP measures; every one is enabled by default.
+const List<ErpMeasureSpec> kErpMeasureSpecs = [
+  ErpMeasureSpec('mean', 'mean_amplitude_ERP', 'Mean amplitude', 1),
+  ErpMeasureSpec('peak_amplitude', 'peak_amplitude_ERP', 'Peak amplitude', 1),
+  ErpMeasureSpec('peak_latency', 'peak_latency_ms_ERP', 'Peak latency', 1000),
+  ErpMeasureSpec('signed_auc', 'signed_auc_ERP', 'Signed AUC', 1),
+  ErpMeasureSpec('positive_auc', 'positive_auc_ERP', 'Positive AUC', 1),
+  ErpMeasureSpec('negative_auc', 'negative_auc_ERP', 'Negative AUC', 1),
+  ErpMeasureSpec(
+    'fractional_area_latency',
+    'fractional_area_latency_ms_ERP',
+    '50% area latency',
+    1000,
+  ),
+  ErpMeasureSpec(
+    'fractional_peak_latency',
+    'fractional_peak_latency_ms_ERP',
+    '50% peak latency',
+    1000,
+  ),
+];

@@ -145,7 +145,10 @@ void main() {
     final f = (res['files'] as List).first as Map<String, dynamic>;
     final rareMeas = (f['measurements'] as Map)['Rare'] as Map<String, dynamic>;
     expect(rareMeas['mean'] as double, closeTo(6.0, 1e-6));
+    expect(rareMeas['positive_auc'] as double, greaterThan(1.0));
+    expect(rareMeas['negative_auc'] as double, closeTo(0.0, 1e-6));
     expect(rareMeas['fractional_area_latency'] as double, closeTo(0.4, 1e-6));
+    expect(rareMeas['fractional_peak_latency'] as double, inInclusiveRange(0.25, 0.45));
     expect((f['profile'] as Map)['roi'], ['Pz']);
   });
 }
