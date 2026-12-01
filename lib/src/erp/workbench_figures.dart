@@ -371,19 +371,7 @@ class ErpWorkbenchWavePainter extends CustomPainter {
       }
     }
     canvas.restore();
-    final itemWidth = math.max(80.0, (size.width - 80) / math.max(1, names.length));
-    for (var k = 0; k < names.length; k++) {
-      if (k < arrays.length && arrays[k].length == times.length) {
-        erpText(
-          canvas,
-          names[k],
-          Offset(65 + k * itemWidth, 10),
-          size: 11,
-          color: colors[k % colors.length],
-          maxWidth: itemWidth - 6,
-        );
-      }
-    }
+    _paintLegend(canvas, size, names, arrays, colors, times.length, profile);
     erpText(
       canvas,
       'Time (ms)',
@@ -391,6 +379,82 @@ class ErpWorkbenchWavePainter extends CustomPainter {
       size: 11,
     );
     erpText(canvas, decode ? 'Score' : 'µV', const Offset(6, 27), size: 11);
+  }
+
+  /// Legend with line swatches, condition names, accepted-trial counts and the
+  /// event codes grouped into each condition.
+  void _paintLegend(
+    Canvas canvas,
+    Size size,
+    List<String> names,
+    List<List<double>> arrays,
+    List<Color> colors,
+    int nTimes,
+    Map<String, dynamic> profile,
+  ) {
+    final counts = data['condition_counts'] is List
+        ? (data['condition_counts'] as List)
+        : const [];
+    final condNames = (data['condition_names'] as List?)
+        ?.map((e) => e.toString())
+        .toList();
+    final codesByName = <String, String>{};
+    final profConds = profile['conditions'];
+    if (profConds is List) {
+      for (final c in profConds) {
+        if (c is Map && c['name'] != null) {
+          final codes = (c['codes'] as List? ?? const []).join(' + ');
+          if (codes.isNotEmpty) codesByName['${c['name']}'] = codes;
+        }
+      }
+    }
+    final labels = <String>[];
+    final idx = <int>[];
+    for (var k = 0; k < names.length; k++) {
+      if (k >= arrays.length || arrays[k].length != nTimes) continue;
+      final ci = condNames?.indexOf(names[k]) ?? -1;
+      final n = ci >= 0 && ci < counts.length && counts[ci] is num
+          ? ' (n=${(counts[ci] as num).round()})'
+          : '';
+      final codes = codesByName[names[k]];
+      labels.add('${names[k]}$n${codes != null ? '  [$codes]' : ''}');
+      idx.add(k);
+    }
+    if (labels.isEmpty) return;
+    var x = 65.0;
+    var y = 8.0;
+    final maxX = size.width - 20;
+    for (var j = 0; j < labels.length; j++) {
+      final tp = TextPainter(
+        text: TextSpan(
+          text: labels[j],
+          style: TextStyle(
+            color: const Color(0xFF1E293B),
+            fontSize: 11,
+            fontFamily: 'DejaVuSans',
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+        ellipsis: '…',
+      )..layout(maxWidth: math.max(60.0, maxX - 65 - 30));
+      final w = 26 + tp.width + 14;
+      if (x + w > maxX && x > 65) {
+        x = 65;
+        y += 16;
+      }
+      final color = colors[idx[j] % colors.length];
+      canvas.drawLine(
+        Offset(x, y + 7),
+        Offset(x + 18, y + 7),
+        Paint()
+          ..color = color
+          ..strokeWidth = 2.4
+          ..strokeCap = StrokeCap.round,
+      );
+      tp.paint(canvas, Offset(x + 24, y));
+      x += w;
+    }
   }
 
   @override

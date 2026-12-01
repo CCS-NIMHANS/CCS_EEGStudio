@@ -4,6 +4,22 @@ All notable CCS EEG Studio changes are documented here. Version headings are
 also the source for GitHub Release notes, so a tagged release is rejected when
 its matching section is missing.
 
+## [1.2.70]
+
+### Streamlined Numbered ERP Workflow, Generic Epoching in Preprocessing, Interactive-to-Batch Transfer & All-Measure Auto-Save
+
+- **One-Click Interactive Entry, Generic Epoching & Smart Batch Transfer**
+  - Numbered interactive workflow chips (`1. Open Recording`, `2. Preprocess`, …) now trigger the file chooser in one click when clicking `1. Open Recording` with no active recording loaded.
+  - Placed generic **Epoching & Order (EEG / Microstates / ERP)** inside Preprocessing with explicit **`Preprocess → Epoch`** vs **`Epoch → Preprocess`** order selection and quick epoching access across continuous EEG, Microstates, and ERP pipelines.
+  - Upgraded **`Run on all files…`** (`_transferInteractiveFlowToBatch` in `app.dart`, also exposed inside `InteractiveErpWorkspace`) to pre-scan the active recording folder, preview transferred preprocessing/epoching/ERP settings, and populate `ErpWorkbenchView` / batch queues directly.
+- **Numbered Step Guides, Explicit Dropdowns & ERPimage Legends**
+  - Replaced the vertical sidebar and unguided step tabs in `ErpWorkbenchView` and `GroupStatisticsWorkbench` with numbered step strips, progress bars, and concise per-step guidance.
+  - Expanded ERP task preset, polarity, and results-header dropdowns with explicit human-readable descriptions, added condition swatch legends (`(n=...) [event codes]`) to `ErpWorkbenchWavePainter`, and added color-coded **Event groups** and **Cohort bar** legends to `ErpImagePanel` / `GroupErpImagePanel`.
+  - Added an explicit **`Across subjects` vs `Within subject`** `SegmentedButton` in ERP Results alongside the per-recording picker.
+- **All ERP Measures & Auto-Saved Outputs by Default (Consolidated Plotting Flow)**
+  - Enabled all 8 `kErpMeasureSpecs` (mean amplitude, peak amplitude, peak latency, signed/positive/negative AUC, 50% fractional-area and fractional-peak latency) and auto-saving of CSVs, SVGs, grand-average waveforms, and `Group_Statistics` tables by default (`ErpCacheRecompute`, `assets/erp_group_figures.py`, `erp_workbench_view.dart`, `group_statistics.dart`).
+  - Removed the redundant `Publication Plots & Export` section from `Measurements & Export` (linking directly to `Group Statistics & Publication Figures`), promoted the interactive Grouped Waveform Localizer in Step 3, and added 1-click **`Auto-Save Plot (PNG/SVG/PDF)`** on statistical results.
+
 ## [1.2.69]
 
 ### Unclipped Publication Stats Brackets, Interactive Grouped Window Re-Measurement, Persistent Studio Layouts & Offline `.ccserp` Re-Computation

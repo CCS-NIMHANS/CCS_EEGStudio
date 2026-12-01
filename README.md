@@ -16,13 +16,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Latest release v1.2.69" src="https://img.shields.io/badge/Release-v1.2.69-2563eb"></a>
+  <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Latest release v1.2.70" src="https://img.shields.io/badge/Release-v1.2.70-2563eb"></a>
   <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/actions/workflows/build.yml"><img alt="Build desktop apps" src="https://github.com/CCS-NIMHANS/CCS_EEGStudio/actions/workflows/build.yml/badge.svg"></a>
   <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Download for macOS, Windows, and Linux" src="https://img.shields.io/badge/Downloads-macOS%20%7C%20Windows%20%7C%20Linux-16a34a"></a>
 </p>
 
 <p align="center">
-  <b>Current version: 1.2.69</b> ·
+  <b>Current version: 1.2.70</b> ·
   <a href="docs/wiki/Home.md"><b>Visual Wiki</b></a> ·
   <a href="CHANGELOG.md"><b>Release Notes</b></a> ·
   <a href="docs/methods_and_validation.md"><b>Methods &amp; Validation</b></a> ·
@@ -71,12 +71,22 @@ Non-admin users can install/update per-user without `sudo` (see [Server Controls
 
 ---
 
-## ✨ What's New in v1.2.69
+## ✨ What's New in v1.2.70
+
+- **Linear Numbered ERP & Group Statistics Workflows + One-Click Open:** Top numbered workflow chips (`1. Open Recording`, `2. Preprocess`, `3. Epochs`, `4. ERP Analysis`) now open the file chooser immediately in one click when no recording is loaded, paired with numbered 4-stage batch progress headers and a numbered 3-step guide in Group Statistics.
+- **Generic Epoching Alongside Preprocessing + Smart Interactive-to-Batch Transfer:** Placed generic epoching & explicit `Preprocess → Epoch` vs `Epoch → Preprocess` ordering inside Preprocessing for continuous EEG, Microstates, and ERP, and upgraded **`Run on all files…`** to inspect the folder and transfer the full interactive preprocessing, epoching, and ERP protocol directly into Batch Workspace.
+- **Explicit Batch Controls, ERPimage Legends & Across/Within-Subject Switching:** Expanded ERP preset, polarity, and header dropdowns with self-explanatory labels, added color-coded condition/cohort stripe legends with counts and `[event codes]` to ERP waveforms and `ERPimage` panels, and added a clear **`Across subjects` vs `Within subject`** toggle.
+- **All ERP Measures & Outputs Enabled by Default (No Duplicate Plots):** All 8 ERP measures (mean, peak amplitude/latency, signed/positive/negative AUC, fractional-area and fractional-peak latency) are enabled and auto-saved by default, redundant `Publication Plots & Export` under `Measurements & Export` was replaced by a streamlined link to `Group Statistics`, and statistical plots include 1-click **`Auto-Save Plot (PNG/SVG/PDF)`**.
+
+<details>
+<summary><b>Previously in v1.2.69</b></summary>
 
 - **Unclipped Publication Stats Brackets & Bracket-Mode Sync:** Unified shared y-axis headroom across uneven facet columns in `Export Stats Figure (PNG/SVG/PDF)…` so every significance bracket line and label renders cleanly inside panels without colliding with titles or legends, synced with the active `Off` / `Top 4` / `All` setting.
 - **Interactive Measurement Window & Offline Re-Measurement in Grouped ERP Studio:** Added a live `RangeSlider` synced to `.ccserp` epoch bounds with optional live preview refresh and a 1-click **`Re-measure ERPs & update stats`** action that re-measures ROI waveforms directly from cached `.ccserp` files (matching recordings strictly by path/basename before `subjid`) and updates Group Statistics automatically.
 - **Persistent Studio & Group Workbench Arrangements:** ROI channels, measurement window, axis bounds, `Negative up`, cohort colours, facet/condition selections, plot roles, bracket mode, and comparison choices persist across mode switches, re-measured CSV reloads, and studio/workbench reopens.
 - **Offline Window/ROI Re-Measurement for Saved `.ccserp` Folders:** Opening an already-analyzed `.ccserp` folder syncs saved ROI, window, and profile settings into the waveform cache and recomputes measurements (including 50% fractional-area latency), reports, and Group Statistics CSV tables in memory even when original `.edf` paths from another computer are absent.
+
+</details>
 
 <details>
 <summary><b>Previously in v1.2.68</b></summary>

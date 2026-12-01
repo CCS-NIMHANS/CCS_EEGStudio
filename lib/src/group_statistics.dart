@@ -109,6 +109,9 @@ String groupMetricLabel(String name) {
     'peak_amplitude_ERP': 'Peak amplitude (µV)',
     'peak_latency_ms_ERP': 'Peak latency (ms)',
     'fractional_area_latency_ms_ERP': 'Fractional-area latency (ms)',
+    'positive_auc_ERP': 'Positive area under the curve (µV·s)',
+    'negative_auc_ERP': 'Negative area under the curve (µV·s)',
+    'fractional_peak_latency_ms_ERP': '50% peak latency (ms)',
   };
   final direct = labels[name];
   if (direct != null) return direct;
@@ -1413,7 +1416,12 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
       _selectedSubjectIdCol = subjCol;
       _selectedMetrics.removeWhere((m) => !metricCols.contains(m));
       if (_selectedMetrics.isEmpty && metricCols.isNotEmpty) {
-        _selectedMetrics.add(metricCols.first);
+        final erpMetrics = metricCols.where((m) => m.endsWith('_ERP')).toList();
+        if (erpMetrics.isNotEmpty) {
+          _selectedMetrics.addAll(erpMetrics);
+        } else {
+          _selectedMetrics.add(metricCols.first);
+        }
       }
       _inspectionData = {
         'total_rows': insp['row_count'],
@@ -2026,18 +2034,30 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
   Future<void> _exportPublicationStatsFigure(
     Map<String, dynamic> active,
     Map<String, List<String>> levelsMap,
-    List<Map<String, dynamic>> posthocs,
-  ) async {
+    List<Map<String, dynamic>> posthocs, {
+    bool autoSaveToProjectFolder = false,
+  }) async {
     if (_isExportingStatsPlot) return;
     final metric = '${active['metric'] ?? 'erp_metric'}';
     final safeMetric = metric.replaceAll(RegExp(r'[^A-Za-z0-9_\-]+'), '_');
     final bundle = DefaultAssetBundle.of(context);
-    final savePath = await FilePicker.saveFile(
-      dialogTitle: 'Save publication-ready statistical figure (PNG, SVG, PDF)',
-      fileName: '${safeMetric}_group_stats.png',
-      type: FileType.custom,
-      allowedExtensions: ['png'],
-    );
+    String? savePath;
+    if (autoSaveToProjectFolder && _arrangementDirKey.isNotEmpty) {
+      final outDir = Directory(
+        '$_arrangementDirKey${Platform.pathSeparator}Publication_Figures_Groups',
+      );
+      await outDir.create(recursive: true);
+      savePath =
+          '${outDir.path}${Platform.pathSeparator}${safeMetric}_group_stats.png';
+    } else {
+      savePath = await FilePicker.saveFile(
+        dialogTitle:
+            'Save publication-ready statistical figure (PNG, SVG, PDF)',
+        fileName: '${safeMetric}_group_stats.png',
+        type: FileType.custom,
+        allowedExtensions: ['png'],
+      );
+    }
     if (savePath == null || !mounted) return;
     setState(() => _isExportingStatsPlot = true);
     Directory? runtime;
@@ -2599,6 +2619,156 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
+  Widget _buildGroupStatsStepStrip() {
+    const titles = [
+      'Data & groups',
+      'Model & comparisons',
+      'Stats & publish',
+    ];
+    const guides = [
+      'Review loaded measurements, attach factor sheets or define cohort groupings before running statistics.',
+      'All ERP measures are selected by default. Verify plot roles and run mixed-effects / permutation statistics.',
+      'Inspect interactive statistical plots, auto-save PNG/SVG/PDF figures, or open Grouped ERP Waveforms & Topomaps.',
+    ];
+    final enabled = [
+      !_isInspecting && !_isAnalyzing,
+      !_isInspecting && !_isAnalyzing && _inspectionData != null,
+      !_isInspecting && !_isAnalyzing && _inspectionData != null,
+    ];
+    final done = [
+      _inspectionData != null,
+      _dartAnalysisResults != null || _analysisResults != null,
+      false,
+    ];
+    final completed = done.where((d) => d).length;
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: CcsTheme.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              for (var i = 0; i < titles.length; i++) ...[
+                Expanded(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: enabled[i]
+                        ? () => setState(() => _workflowStep = i)
+                        : null,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _workflowStep == i
+                            ? const Color(0xFFDBEAFE)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: _workflowStep == i
+                              ? const Color(0xFF2563EB)
+                              : const Color(0xFFE2E8F0),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 11,
+                            backgroundColor: done[i]
+                                ? const Color(0xFF16A34A)
+                                : _workflowStep == i
+                                ? const Color(0xFF2563EB)
+                                : const Color(0xFF94A3B8),
+                            child: done[i] && _workflowStep != i
+                                ? const Icon(
+                                    Icons.check,
+                                    size: 13,
+                                    color: Colors.white,
+                                  )
+                                : Text(
+                                    '${i + 1}',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '${i + 1}. ${titles[i]}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: _workflowStep == i
+                                    ? FontWeight.bold
+                                    : FontWeight.w600,
+                                color: enabled[i]
+                                    ? CcsTheme.text
+                                    : CcsTheme.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                if (i < titles.length - 1)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 2),
+                    child: Icon(
+                      Icons.chevron_right,
+                      size: 16,
+                      color: Color(0xFF94A3B8),
+                    ),
+                  ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: completed / titles.length,
+                    minHeight: 5,
+                    backgroundColor: const Color(0xFFE2E8F0),
+                    color: const Color(0xFF16A34A),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                'Step ${_workflowStep + 1} of ${titles.length}',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: CcsTheme.textSecondary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            guides[_workflowStep.clamp(0, titles.length - 1)],
+            style: const TextStyle(fontSize: 11.5, color: CcsTheme.textSecondary),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Theme(
@@ -2612,28 +2782,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
             children: [
               _buildHeaderCard(),
               const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                children: [
-                  for (var step = 0; step < 3; step++)
-                    ChoiceChip(
-                      label: Text(
-                        const [
-                          '1. Data & groups',
-                          '2. Design & run',
-                          '3. Results',
-                        ][step],
-                      ),
-                      selected: _workflowStep == step,
-                      onSelected:
-                          _isInspecting ||
-                              _isAnalyzing ||
-                              (step > 0 && _inspectionData == null)
-                          ? null
-                          : (_) => setState(() => _workflowStep = step),
-                    ),
-                ],
-              ),
+              _buildGroupStatsStepStrip(),
               const SizedBox(height: 12),
               if (_workflowStep == 0) ...[
                 _buildDataSourceCard(),
@@ -4337,13 +4486,14 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                             style: const TextStyle(fontSize: 11.5),
                           ),
                         ),
-                      OutlinedButton.icon(
+                      FilledButton.tonalIcon(
                         onPressed: _isAnalyzing || _isExportingStatsPlot
                             ? null
                             : () => _exportPublicationStatsFigure(
                                 active,
                                 levelsMap,
                                 posthocs,
+                                autoSaveToProjectFolder: true,
                               ),
                         icon: _isExportingStatsPlot
                             ? const SizedBox(
@@ -4353,9 +4503,23 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                                   strokeWidth: 2,
                                 ),
                               )
-                            : const Icon(Icons.publish, size: 16),
+                            : const Icon(Icons.save_outlined, size: 16),
                         label: const Text(
-                          'Export Stats Figure (PNG/SVG/PDF)…',
+                          'Auto-Save Plot (PNG/SVG/PDF)',
+                          style: TextStyle(fontSize: 11.5),
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _isAnalyzing || _isExportingStatsPlot
+                            ? null
+                            : () => _exportPublicationStatsFigure(
+                                active,
+                                levelsMap,
+                                posthocs,
+                              ),
+                        icon: const Icon(Icons.publish, size: 16),
+                        label: const Text(
+                          'Save As…',
                           style: TextStyle(fontSize: 11.5),
                         ),
                       ),
