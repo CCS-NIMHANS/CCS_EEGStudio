@@ -98,9 +98,9 @@ Future<void> showPhysioEventsDialog({
         );
 
         return AlertDialog(
-          title: const Row(
+          title:  Row(
             children: [
-              Icon(Icons.bolt, color: CcsTheme.accentBlue),
+              Icon(Icons.bolt, color: CcsTheme.resolve(CcsTheme.accentBlue, background: false, border: false)),
               SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -119,9 +119,9 @@ Future<void> showPhysioEventsDialog({
                 children: [
                   Text(
                     'Detect blinks, eye movements/saccades, EMG muscle surges (cognitive strain), ECG R-peaks (Heartbeat-Evoked Potential / HEP), and artifact bursts directly from ${recording.labels.length} channel(s) (${recording.sampleRate.toStringAsFixed(0)} Hz).',
-                    style: const TextStyle(
+                    style:  TextStyle(
                       fontSize: 12,
-                      color: CcsTheme.textSecondary,
+                      color: CcsTheme.resolve(CcsTheme.textSecondary, background: false, border: false),
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -277,7 +277,7 @@ Future<void> showPhysioEventsDialog({
                       width: double.infinity,
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: CcsTheme.accentRed.withValues(alpha: 0.08),
+                        color: CcsTheme.resolve(CcsTheme.accentRed.withValues(alpha: 0.08), background: true, border: false),
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(
                           color: CcsTheme.accentRed.withValues(alpha: 0.35),
@@ -285,8 +285,8 @@ Future<void> showPhysioEventsDialog({
                       ),
                       child: SelectableText(
                         error!,
-                        style: const TextStyle(
-                          color: CcsTheme.accentRed,
+                        style:  TextStyle(
+                          color: CcsTheme.resolve(CcsTheme.accentRed, background: false, border: false),
                           fontSize: 12,
                         ),
                       ),
@@ -305,7 +305,7 @@ Future<void> showPhysioEventsDialog({
                         width: double.infinity,
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: CcsTheme.accentAmber.withValues(alpha: 0.09),
+                          color: CcsTheme.resolve(CcsTheme.accentAmber.withValues(alpha: 0.09), background: true, border: false),
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(
                             color: CcsTheme.accentAmber.withValues(alpha: 0.35),
@@ -313,9 +313,9 @@ Future<void> showPhysioEventsDialog({
                         ),
                         child: Text(
                           result!.summary.notes.join('\n'),
-                          style: const TextStyle(
+                          style:  TextStyle(
                             fontSize: 11.5,
-                            color: CcsTheme.text,
+                            color: CcsTheme.resolve(CcsTheme.text, background: false, border: false),
                           ),
                         ),
                       ),
@@ -323,32 +323,32 @@ Future<void> showPhysioEventsDialog({
                     const SizedBox(height: 10),
                     Text(
                       'Detected Events Preview (${result!.markers.length} total)',
-                      style: const TextStyle(
+                      style:  TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: CcsTheme.text,
+                        color: CcsTheme.resolve(CcsTheme.text, background: false, border: false),
                       ),
                     ),
                     const SizedBox(height: 6),
                     Container(
                       height: 190,
                       decoration: BoxDecoration(
-                        color: CcsTheme.panel,
+                        color: CcsTheme.resolve(CcsTheme.panel, background: true, border: false),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: CcsTheme.border),
                       ),
                       child: result!.rawEvents.isEmpty
-                          ? const Center(
+                          ?  Center(
                               child: Text(
                                 'No physiological events detected with current thresholds.',
-                                style: TextStyle(color: CcsTheme.textMuted),
+                                style: TextStyle(color: CcsTheme.resolve(CcsTheme.textMuted, background: false, border: false)),
                               ),
                             )
                           : ListView.separated(
                               itemCount: result!.rawEvents.length.clamp(0, 300),
-                              separatorBuilder: (_, _) => const Divider(
+                              separatorBuilder: (_, _) =>  Divider(
                                 height: 1,
-                                color: CcsTheme.borderSubtle,
+                                color: CcsTheme.resolve(CcsTheme.borderSubtle, background: false, border: true),
                               ),
                               itemBuilder: (_, idx) {
                                 final ev = result!.rawEvents[idx];
@@ -376,10 +376,10 @@ Future<void> showPhysioEventsDialog({
                                         width: 130,
                                         child: Text(
                                           '${ev['description'] ?? ev['type']}',
-                                          style: const TextStyle(
+                                          style:  TextStyle(
                                             fontWeight: FontWeight.w600,
                                             fontSize: 12,
-                                            color: CcsTheme.text,
+                                            color: CcsTheme.resolve(CcsTheme.text, background: false, border: false),
                                           ),
                                         ),
                                       ),
@@ -387,9 +387,9 @@ Future<void> showPhysioEventsDialog({
                                         width: 90,
                                         child: Text(
                                           '${start}s',
-                                          style: const TextStyle(
+                                          style:  TextStyle(
                                             fontSize: 12,
-                                            color: CcsTheme.textSecondary,
+                                            color: CcsTheme.resolve(CcsTheme.textSecondary, background: false, border: false),
                                           ),
                                         ),
                                       ),
@@ -397,26 +397,26 @@ Future<void> showPhysioEventsDialog({
                                         width: 85,
                                         child: Text(
                                           'dur ${dur}s',
-                                          style: const TextStyle(
+                                          style:  TextStyle(
                                             fontSize: 11.5,
-                                            color: CcsTheme.textMuted,
+                                            color: CcsTheme.resolve(CcsTheme.textMuted, background: false, border: false),
                                           ),
                                         ),
                                       ),
                                       Expanded(
                                         child: Text(
                                           '${ev['channel'] ?? ''}',
-                                          style: const TextStyle(
+                                          style:  TextStyle(
                                             fontSize: 11.5,
-                                            color: CcsTheme.textSecondary,
+                                            color: CcsTheme.resolve(CcsTheme.textSecondary, background: false, border: false),
                                           ),
                                         ),
                                       ),
                                       Text(
                                         'z=$score',
-                                        style: const TextStyle(
+                                        style:  TextStyle(
                                           fontSize: 11.5,
-                                          color: CcsTheme.accentBlue,
+                                          color: CcsTheme.resolve(CcsTheme.accentBlue, background: false, border: false),
                                         ),
                                       ),
                                     ],
@@ -470,8 +470,8 @@ Future<void> showPhysioEventsDialog({
               ),
               FilledButton.icon(
                 style: FilledButton.styleFrom(
-                  backgroundColor: CcsTheme.accentGreen,
-                  foregroundColor: Colors.white,
+                  backgroundColor: CcsTheme.resolve(CcsTheme.accentGreen, background: true, border: false),
+                  foregroundColor: CcsTheme.resolve(Colors.white, background: false, border: false),
                 ),
                 onPressed: () {
                   onApplyToRecording(result!, opts);
@@ -514,7 +514,7 @@ class _SummaryCards extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: CcsTheme.panel,
+              color: CcsTheme.resolve(CcsTheme.panel, background: true),
               borderRadius: BorderRadius.circular(8),
               border: Border.all(color: accent.withValues(alpha: 0.35)),
             ),
@@ -526,25 +526,25 @@ class _SummaryCards extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 10.5,
                     fontWeight: FontWeight.bold,
-                    color: accent,
+                    color: CcsTheme.resolve(accent),
                   ),
                 ),
                 const SizedBox(height: 3),
                 Text(
                   primary,
-                  style: const TextStyle(
+                  style:  TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.bold,
-                    color: CcsTheme.text,
+                    color: CcsTheme.resolve(CcsTheme.text),
                   ),
                 ),
                 Text(
                   sub,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style:  TextStyle(
                     fontSize: 10.5,
-                    color: CcsTheme.textMuted,
+                    color: CcsTheme.resolve(CcsTheme.textMuted),
                   ),
                 ),
               ],

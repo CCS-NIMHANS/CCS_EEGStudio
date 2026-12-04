@@ -46,8 +46,8 @@ void main() {
   testWidgets('guides users from data to design and hides unavailable steps', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: GroupStatisticsWorkbench())));
     expect(find.text('1. Data & groups'), findsOneWidget);
-    expect(find.text('2. Design & run'), findsOneWidget);
-    expect(find.text('3. Results'), findsOneWidget);
+    expect(find.text('2. Model & comparisons'), findsOneWidget);
+    expect(find.text('3. Stats & publish'), findsOneWidget);
     expect(find.text('What do you want to compare?'), findsNothing);
     final next = tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Continue to analysis design'));
     expect(next.onPressed, isNull);
@@ -229,7 +229,7 @@ void main() {
         ),
       ),
     );
-    expect(find.textContaining('Grouped Grand Average by Group'), findsOneWidget);
+    expect(find.textContaining('Grand average by Group'), findsOneWidget);
     expect(find.text('Freq'), findsOneWidget);
     expect(find.text('Rare'), findsOneWidget);
     expect(find.text('CON (n=1)'), findsOneWidget);

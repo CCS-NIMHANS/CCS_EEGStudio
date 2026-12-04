@@ -88,6 +88,15 @@ bool matchesFilename(String path, String patterns) {
   });
 }
 
+/// Plain filename keywords; wildcard syntax remains available separately.
+bool matchesFilenameKeywords(String path, String query, {bool matchAll = true}) {
+  final name = path.split(RegExp(r'[\\/]')).last.toLowerCase();
+  final words = query.split(RegExp(r'[,;\n]+'))
+      .map((s) => s.trim().toLowerCase()).where((s) => s.isNotEmpty).toList();
+  if (words.isEmpty) return true;
+  return matchAll ? words.every(name.contains) : words.any(name.contains);
+}
+
 /// Check a small header, never decode a multi-hundred-MB signal just to list it.
 bool isEegRecordingFile(String path) {
   final lower = path.toLowerCase();
@@ -172,12 +181,24 @@ Future<FilePickerResult?> pickFilteredFiles(
   List<String>? allowedExtensions,
   String? dialogTitle,
   bool recordingsOnly = false,
+  List<String> initialPaths = const [],
 }) async {
-  final pattern = TextEditingController(text: '*');
-  var paths = <String>[];
+  final pattern = TextEditingController();
+  var paths = initialPaths.toSet().toList();
   final selected = <String>{};
+  var matchAll = true;
+  var wildcards = false;
   String? error;
-  final result = await showDialog<List<String>>(
+  bool matches(String p) => wildcards
+      ? matchesFilename(p, pattern.text.trim().isEmpty ? '*' : pattern.text)
+      : matchesFilenameKeywords(p, pattern.text, matchAll: matchAll);
+  void addPaths(Iterable<String> added) {
+    final accepted = added.where((p) => !recordingsOnly || isEegRecordingFile(p)).toList();
+    paths = {...paths, ...accepted}.toList();
+    if (allowMultiple) selected.addAll(accepted.where(matches));
+    error = accepted.isEmpty ? 'No matching recording files found in this selection.' : null;
+  }
+  final route = DialogRoute<List<String>>(
     context: context,
     builder: (context) => StatefulBuilder(
       builder: (context, setState) => AlertDialog(
@@ -192,17 +213,32 @@ Future<FilePickerResult?> pickFilteredFiles(
             children: [
               TextField(
                 controller: pattern,
-                decoration: const InputDecoration(
-                  labelText: 'Filename wildcard',
-                  hintText: '*Rest*.edf; *Task*.edf',
+                decoration: InputDecoration(
+                  labelText: wildcards ? 'Filename pattern' : 'Search filenames',
+                  hintText: wildcards ? '*Rest*.edf; *Task*.edf' : 'Reading, clean',
+                  helperText: wildcards ? 'Use * for any text; separate patterns with semicolons.' : 'Separate keywords with commas. Search applies to filenames.',
                 ),
                 onChanged: (_) => setState(() {}),
+              ),
+              Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (!wildcards) ...[
+                    ChoiceChip(label: const Text('All keywords'), selected: matchAll,
+                      onSelected: (_) => setState(() => matchAll = true)),
+                    ChoiceChip(label: const Text('Any keyword'), selected: !matchAll,
+                      onSelected: (_) => setState(() => matchAll = false)),
+                  ],
+                  FilterChip(label: const Text('Advanced patterns'), selected: wildcards,
+                    onSelected: (v) => setState(() { wildcards = v; pattern.clear(); })),
+                ],
               ),
               Row(
                 children: [
                   TextButton.icon(
                     icon: const Icon(Icons.folder_open),
-                    label: const Text('Browse files'),
+                    label: const Text('Add files…'),
                     onPressed: () async {
                       final pick = await FilePicker.pickFiles(
                         allowMultiple: allowMultiple,
@@ -211,25 +247,23 @@ Future<FilePickerResult?> pickFilteredFiles(
                       );
                       if (pick != null && context.mounted)
                         setState(() {
-                          paths = pick.files
+                          final added = pick.files
                               .map((f) => f.path)
                               .whereType<String>()
                               .where(
                                 (p) => !recordingsOnly || isEegRecordingFile(p),
                               )
                               .toList();
-                          error = paths.isEmpty
-                              ? 'No EEG recordings selected. Settings and metadata JSON files are hidden.'
-                              : null;
-                          selected
-                            ..clear()
-                            ..addAll(paths);
+                          addPaths(added);
+                          if (!allowMultiple && added.length == 1) {
+                            selected..clear()..add(added.single);
+                          }
                         });
                     },
                   ),
                   TextButton.icon(
                     icon: const Icon(Icons.folder),
-                    label: const Text('Browse folder'),
+                    label: const Text('Add folder…'),
                     onPressed: () async {
                       final directory = await pickDirectorySafe(
                         dialogTitle: 'Select folder',
@@ -261,9 +295,7 @@ Future<FilePickerResult?> pickFilteredFiles(
                               ..sort();
                         if (context.mounted)
                           setState(() {
-                            paths = found;
-                            selected.clear();
-                            error = null;
+                            addPaths(found);
                           });
                       } catch (e) {
                         if (context.mounted) setState(() => error = '$e');
@@ -278,18 +310,18 @@ Future<FilePickerResult?> pickFilteredFiles(
                   style: TextStyle(fontSize: 11),
                 ),
               if (error != null) Text(error!),
+              Text('${paths.length} files added · ${selected.length} selected · ${paths.where(matches).length} shown',
+                style: const TextStyle(fontSize: 11)),
               Expanded(
                 child: ListView(
                   children: [
                     for (final p in paths.where(
-                      (p) => matchesFilename(p, pattern.text),
+                      matches,
                     ))
                       CheckboxListTile(
                         dense: true,
                         title: Text(p.split(RegExp(r'[\\/]')).last),
-                        subtitle: recordingsOnly
-                            ? Text(recordingFileDescription(p))
-                            : null,
+                        subtitle: Text('${File(p).parent.path}${recordingsOnly ? '\n${recordingFileDescription(p)}' : ''}'),
                         value: selected.contains(p),
                         onChanged: (v) => setState(() {
                           if (!allowMultiple) selected.clear();
@@ -304,13 +336,16 @@ Future<FilePickerResult?> pickFilteredFiles(
                 ),
               ),
               if (allowMultiple)
-                TextButton(
-                  onPressed: () => setState(
-                    () => selected.addAll(
-                      paths.where((p) => matchesFilename(p, pattern.text)),
-                    ),
-                  ),
-                  child: const Text('Select matching files'),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    TextButton(onPressed: () => setState(() => selected.addAll(paths)),
+                      child: const Text('Select all')),
+                    TextButton(onPressed: () => setState(() => selected.addAll(paths.where(matches))),
+                      child: const Text('Select shown')),
+                    TextButton(onPressed: () => setState(selected.clear),
+                      child: const Text('Select none')),
+                  ],
                 ),
             ],
           ),
@@ -322,24 +357,25 @@ Future<FilePickerResult?> pickFilteredFiles(
           ),
           FilledButton(
             onPressed:
-                selected.where((p) => matchesFilename(p, pattern.text)).isEmpty
+                selected.isEmpty
                 ? null
                 : () => Navigator.pop(
                     context,
                     paths
                         .where(
                           (p) =>
-                              selected.contains(p) &&
-                              matchesFilename(p, pattern.text),
+                              selected.contains(p),
                         )
                         .toList(),
                   ),
-            child: const Text('Open'),
+            child: Text(allowMultiple ? 'Open ${selected.length} selected' : 'Open'),
           ),
         ],
       ),
     ),
   );
+  final result = await Navigator.of(context, rootNavigator: true).push(route);
+  await route.completed;
   pattern.dispose();
   if (result == null) return null;
   return FilePickerResult([

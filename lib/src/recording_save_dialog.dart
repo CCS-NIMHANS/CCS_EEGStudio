@@ -1,3 +1,4 @@
+import 'theme.dart';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -179,7 +180,7 @@ class _RecordingSavePathDialogState extends State<RecordingSavePathDialog> {
           if (error != null)
             Text(
               error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+              style: TextStyle(color: CcsTheme.resolve(Theme.of(context).colorScheme.error)),
             ),
         ],
       ),

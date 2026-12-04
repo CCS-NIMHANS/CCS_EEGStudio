@@ -1,3 +1,4 @@
+import '../theme.dart';
 // lib/src/erp/stim_epoch_panel.dart
 //
 // Preprocess option block for stimulus-locked (ERP) epochs: pick the
@@ -153,7 +154,7 @@ class _StimEpochPanelState extends State<StimEpochPanel> {
           signed: true,
           decimal: true,
         ),
-        style: const TextStyle(color: Color(0xFF1E293B), fontSize: 12),
+        style:  TextStyle(color: CcsTheme.resolve(Color(0xFF1E293B)), fontSize: 12),
         decoration: InputDecoration(
           labelText: label,
           suffixText: suffix,
@@ -191,13 +192,13 @@ class _StimEpochPanelState extends State<StimEpochPanel> {
                     setState(() {});
                   }
                 : null,
-            title: const Text(
+            title:  Text(
               'Event-based trials (ERP)',
-              style: TextStyle(fontSize: 12, color: Color(0xFF1E293B)),
+              style: TextStyle(fontSize: 12, color: CcsTheme.resolve(Color(0xFF1E293B))),
             ),
-            subtitle: const Text(
+            subtitle:  Text(
               'Choose events and labels first. Each event becomes one trial after filtering; GEDAI uses these same trials.',
-              style: TextStyle(fontSize: 10, color: _textMuted),
+              style: TextStyle(fontSize: 10, color: CcsTheme.resolve(_textMuted)),
             ),
           ),
         if (c.stimEpochs)
@@ -218,9 +219,9 @@ class _StimEpochPanelState extends State<StimEpochPanel> {
                     ),
                     children: [
                       if (inv.isNotEmpty) ...[
-                        const Text(
+                         Text(
                           'Markers in this recording (tap to add / remove)',
-                          style: TextStyle(fontSize: 10, color: _textMuted),
+                          style: TextStyle(fontSize: 10, color: CcsTheme.resolve(_textMuted)),
                         ),
                         const SizedBox(height: 4),
                         Wrap(
@@ -242,7 +243,7 @@ class _StimEpochPanelState extends State<StimEpochPanel> {
                                   c.stimMarkers,
                                   e.key,
                                 ),
-                                selectedColor: _accent.withValues(alpha: 0.35),
+                                selectedColor: CcsTheme.resolve(_accent.withValues(alpha: 0.35), background: true),
                                 onSelected: widget.enabled
                                     ? (_) => _toggleMarker(e.key)
                                     : null,
@@ -255,16 +256,16 @@ class _StimEpochPanelState extends State<StimEpochPanel> {
                         controller: _markers,
                         enabled: widget.enabled,
                         onChanged: (_) => _sync(),
-                        style: const TextStyle(
-                          color: Color(0xFF1E293B),
+                        style:  TextStyle(
+                          color: CcsTheme.resolve(Color(0xFF1E293B)),
                           fontSize: 12,
                         ),
-                        decoration: const InputDecoration(
+                        decoration:  InputDecoration(
                           labelText: 'Epoch on markers (comma separated)',
                           helperText:
                               'e.g. S 51, S 52 — matches "Stimulus/S 51", "S51"',
                           helperStyle: TextStyle(
-                            color: _textMuted,
+                            color: CcsTheme.resolve(_textMuted),
                             fontSize: 10,
                           ),
                           isDense: true,
@@ -274,9 +275,9 @@ class _StimEpochPanelState extends State<StimEpochPanel> {
                   )
                 else ...[
                   if (inv.isNotEmpty) ...[
-                    const Text(
+                     Text(
                       'Markers in this recording (tap to add / remove)',
-                      style: TextStyle(fontSize: 10, color: _textMuted),
+                      style: TextStyle(fontSize: 10, color: CcsTheme.resolve(_textMuted)),
                     ),
                     const SizedBox(height: 4),
                     Wrap(
@@ -295,7 +296,7 @@ class _StimEpochPanelState extends State<StimEpochPanel> {
                               style: const TextStyle(fontSize: 10),
                             ),
                             selected: markerListContains(c.stimMarkers, e.key),
-                            selectedColor: _accent.withValues(alpha: 0.35),
+                            selectedColor: CcsTheme.resolve(_accent.withValues(alpha: 0.35), background: true),
                             onSelected: widget.enabled
                                 ? (_) => _toggleMarker(e.key)
                                 : null,
@@ -308,12 +309,12 @@ class _StimEpochPanelState extends State<StimEpochPanel> {
                     controller: _markers,
                     enabled: widget.enabled,
                     onChanged: (_) => _sync(),
-                    style: const TextStyle(color: Color(0xFF1E293B), fontSize: 12),
-                    decoration: const InputDecoration(
+                    style:  TextStyle(color: CcsTheme.resolve(Color(0xFF1E293B)), fontSize: 12),
+                    decoration:  InputDecoration(
                       labelText: 'Epoch on markers (comma separated)',
                       helperText:
                           'e.g. S 51, S 52 — matches "Stimulus/S 51", "S51"',
-                      helperStyle: TextStyle(color: _textMuted, fontSize: 10),
+                      helperStyle: TextStyle(color: CcsTheme.resolve(_textMuted), fontSize: 10),
                       isDense: true,
                     ),
                   ),
@@ -367,11 +368,11 @@ class _StimEpochPanelState extends State<StimEpochPanel> {
                       controller: _pattern,
                       enabled: widget.enabled,
                       onChanged: (_) => _sync(),
-                      style: const TextStyle(color: Color(0xFF1E293B), fontSize: 12),
-                      decoration: const InputDecoration(
+                      style:  TextStyle(color: CcsTheme.resolve(Color(0xFF1E293B)), fontSize: 12),
+                      decoration:  InputDecoration(
                         labelText: 'or regular expression (optional)',
                         helperText: r'e.g. \bS\s*5[12]\b',
-                        helperStyle: TextStyle(color: _textMuted, fontSize: 10),
+                        helperStyle: TextStyle(color: CcsTheme.resolve(_textMuted), fontSize: 10),
                         isDense: true,
                       ),
                     ),
@@ -408,9 +409,9 @@ class _StimEpochPanelState extends State<StimEpochPanel> {
                           _sync();
                         }
                       : null,
-                  title: const Text(
+                  title:  Text(
                     'Baseline correction',
-                    style: TextStyle(fontSize: 12, color: Color(0xFF1E293B)),
+                    style: TextStyle(fontSize: 12, color: CcsTheme.resolve(Color(0xFF1E293B))),
                   ),
                 ),
                 if (c.stimBaseline)
@@ -437,8 +438,8 @@ class _StimEpochPanelState extends State<StimEpochPanel> {
                             controller: _crop,
                             enabled: widget.enabled,
                             onChanged: (_) => _sync(),
-                            style: const TextStyle(
-                              color: Color(0xFF1E293B),
+                            style:  TextStyle(
+                              color: CcsTheme.resolve(Color(0xFF1E293B)),
                               fontSize: 12,
                             ),
                             decoration: const InputDecoration(
@@ -466,9 +467,9 @@ class _StimEpochPanelState extends State<StimEpochPanel> {
                   ].join(' '),
                   style: TextStyle(
                     fontSize: 10,
-                    color: matched != null && matched < 2
+                    color: CcsTheme.resolve(matched != null && matched < 2
                         ? const Color(0xFFD97706)
-                        : _textMuted,
+                        : _textMuted),
                   ),
                 ),
               ],

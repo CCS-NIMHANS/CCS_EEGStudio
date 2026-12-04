@@ -81,14 +81,17 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.byKey(const ValueKey('erp-open-saved-analysis')), findsOneWidget);
+    expect(find.text('Results & groups'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('erp-stage-3')));
     await tester.pumpAndSettle();
     expect(find.text('Load Saved ERP Folder…'), findsOneWidget);
     expect(find.text('Group Statistics'), findsOneWidget);
   });
 
-  test('loads a bounded real TestBin_20261119 sample via loadErpFolderInWorker', () async {
-    const dirPath = '/data/example/TestBin_20261119';
+  test('loads a bounded sample of real recordings via loadErpFolderInWorker', () async {
+    final dirPath = Platform.environment['CCS_ERP_TEST_FOLDER'] ??
+        '/data/example/TestBin_20261119';
     final dir = Directory(dirPath);
     if (!dir.existsSync()) return;
     final entries = await dir

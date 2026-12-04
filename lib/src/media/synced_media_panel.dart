@@ -1,3 +1,4 @@
+import '../theme.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -1194,7 +1195,7 @@ class _SyncedMediaPanelState extends State<SyncedMediaPanel> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF8F9FB),
+                      color: CcsTheme.resolve(const Color(0xFFF8F9FB), background: true),
                       borderRadius: BorderRadius.circular(6),
                       border: Border.all(color: const Color(0xFFCBD5E1)),
                     ),
@@ -1221,11 +1222,11 @@ class _SyncedMediaPanelState extends State<SyncedMediaPanel> {
                   ),
                   if (Platform.isWindows) ...[
                     const SizedBox(height: 6),
-                    const SelectableText(
+                     SelectableText(
                       'Or download from https://www.gyan.dev/ffmpeg/builds/ (release-essentials ZIP) '
                       'and copy bin\\ffmpeg.exe + bin\\ffprobe.exe either onto PATH or into the '
                       'CCS EEG Studio folder next to ccs_eeg_app.exe.',
-                      style: TextStyle(fontSize: 11, color: const Color(0xFF475569)),
+                      style: TextStyle(fontSize: 11, color: CcsTheme.resolve(const Color(0xFF475569))),
                     ),
                   ],
                   if (feedback != null) ...[
@@ -1234,7 +1235,7 @@ class _SyncedMediaPanelState extends State<SyncedMediaPanel> {
                       feedback!,
                       style: TextStyle(
                         fontSize: 11.5,
-                        color: ok ? const Color(0xFF16A34A) : const Color(0xFFD97706),
+                        color: CcsTheme.resolve(ok ? const Color(0xFF16A34A) : const Color(0xFFD97706)),
                       ),
                     ),
                   ],
@@ -1274,10 +1275,10 @@ class _SyncedMediaPanelState extends State<SyncedMediaPanel> {
         final tracking = ctrl.trackingFor(ctrl.eegPath);
         return Material(
           elevation: 12,
-          color: const Color(0xFFF8F9FB),
+          color: CcsTheme.resolve(const Color(0xFFF8F9FB), background: true),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
-            side: const BorderSide(color: Color(0xFFCBD5E1)),
+            side:  BorderSide(color: CcsTheme.resolve(Color(0xFFCBD5E1), border: true)),
           ),
           child: Column(
             children: [
@@ -1286,13 +1287,13 @@ class _SyncedMediaPanelState extends State<SyncedMediaPanel> {
                 onPanUpdate: (d) => widget.onMove(d.delta),
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFFFFFFF),
+                  decoration:  BoxDecoration(
+                    color: CcsTheme.resolve(Color(0xFFFFFFFF), background: true),
                     borderRadius: BorderRadius.vertical(top: Radius.circular(10)),
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.ondemand_video, size: 15, color: const Color(0xFF0284C7)),
+                       Icon(Icons.ondemand_video, size: 15, color: CcsTheme.resolve(const Color(0xFF0284C7))),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Tooltip(
@@ -1362,9 +1363,9 @@ class _SyncedMediaPanelState extends State<SyncedMediaPanel> {
                         : 'Compatibility video · up to 4 frames/s · audio stays continuous',
                     style: TextStyle(
                       fontSize: 10,
-                      color: MediaSyncService.findTool('ffmpeg') == null
+                      color: CcsTheme.resolve(MediaSyncService.findTool('ffmpeg') == null
                           ? const Color(0xFF64748B)
-                          : null,
+                          : null),
                     ),
                   ),
                 ),
@@ -1375,18 +1376,18 @@ class _SyncedMediaPanelState extends State<SyncedMediaPanel> {
                   margin: const EdgeInsets.fromLTRB(8, 0, 8, 4),
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
-                    color: Colors.amber.withValues(alpha: 0.12),
+                    color: CcsTheme.resolve(Colors.amber.withValues(alpha: 0.12), background: true),
                     borderRadius: BorderRadius.circular(6),
                     border: Border.all(color: const Color(0xFFD97706).withValues(alpha: 0.35)),
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.info_outline, size: 13, color: const Color(0xFFD97706)),
+                       Icon(Icons.info_outline, size: 13, color: CcsTheme.resolve(const Color(0xFFD97706))),
                       const SizedBox(width: 6),
-                      const Expanded(
+                       Expanded(
                         child: Text(
                           'FFmpeg not found: playback & .wav work, but waveform/envelope & Speech Tracking for .mp4/.m4a/.mp3 need FFmpeg.',
-                          style: TextStyle(fontSize: 9.5, color: const Color(0xFFD97706)),
+                          style: TextStyle(fontSize: 9.5, color: CcsTheme.resolve(const Color(0xFFD97706))),
                         ),
                       ),
                       TextButton(
@@ -1408,7 +1409,7 @@ class _SyncedMediaPanelState extends State<SyncedMediaPanel> {
                   padding: const EdgeInsets.all(6),
                   child: Text(
                     ctrl.status!,
-                    style: const TextStyle(color: Colors.orange, fontSize: 11),
+                    style:  TextStyle(color: CcsTheme.resolve(Colors.orange), fontSize: 11),
                   ),
                 ),
               if (seg != null && seg.isVideo)
@@ -1418,23 +1419,23 @@ class _SyncedMediaPanelState extends State<SyncedMediaPanel> {
                     fit: StackFit.expand,
                     children: [
                       Container(
-                        color: Colors.black,
+                        color: CcsTheme.resolve(Colors.black, background: true),
                         child: Video(controller: ctrl.videoController),
                       ),
                       if ((!ctrl.playing || ctrl.compatibilityVideo) && ctrl.previewFrame != null)
-                        Container(color: Colors.black, child: Image.memory(ctrl.previewFrame!, fit: BoxFit.contain, gaplessPlayback: false)),
+                        Container(color: CcsTheme.resolve(Colors.black, background: true), child: Image.memory(ctrl.previewFrame!, fit: BoxFit.contain, gaplessPlayback: false)),
                       if (!ctrl.playing && ctrl.previewLoading)
-                        const ColoredBox(color: Colors.black, child: Center(child: Text('Loading video frame…'))),
+                         ColoredBox(color: CcsTheme.resolve(Colors.black, background: true), child: Center(child: Text('Loading video frame…'))),
                       if (ctrl.outOfRange)
                         Container(
-                          color: Colors.black87,
+                          color: CcsTheme.resolve(Colors.black87, background: true),
                           alignment: Alignment.center,
                           padding: const EdgeInsets.all(12),
                           child: Text(
                             'No loaded media covers this moment '
                             '(EEG ${_hms(ctrl.eegSec)}). Click inside a media range on the plot.',
                             textAlign: TextAlign.center,
-                            style: const TextStyle(fontSize: 11, color: const Color(0xFFD97706)),
+                            style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(const Color(0xFFD97706))),
                           ),
                         ),
                     ],
@@ -1450,7 +1451,7 @@ class _SyncedMediaPanelState extends State<SyncedMediaPanel> {
                           : ctrl.outOfRange
                               ? 'No loaded media covers this moment (EEG ${_hms(ctrl.eegSec)}).'
                               : '${seg.audioSourceKind} · ${seg.durationSeconds.toStringAsFixed(1)} s',
-                      style: const TextStyle(fontSize: 11, color: const Color(0xFF475569)),
+                      style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(const Color(0xFF475569))),
                       textAlign: TextAlign.center,
                     ),
                   ),
@@ -1466,14 +1467,14 @@ class _SyncedMediaPanelState extends State<SyncedMediaPanel> {
                   child: Row(
                     children: [
                       Icon(seg.isVideo ? Icons.movie : Icons.headphones,
-                          size: 12, color: const Color(0xFFD97706)),
+                          size: 12, color: CcsTheme.resolve(const Color(0xFFD97706))),
                       const SizedBox(width: 4),
                       Expanded(
                         child: Tooltip(
                           message: '${seg.path}\n${seg.syncNote}',
                           child: Text(
                             'Blue: waveform · Yellow: speech envelope · ${seg.audioSourceDescription}',
-                            style: const TextStyle(fontSize: 9.5, color: const Color(0xFF475569)),
+                            style:  TextStyle(fontSize: 9.5, color: CcsTheme.resolve(const Color(0xFF475569))),
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
@@ -1493,9 +1494,9 @@ class _SyncedMediaPanelState extends State<SyncedMediaPanel> {
                             child: Container(
                               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                               decoration: BoxDecoration(
-                                color: _windowHalfSec == opt.$2
+                                color: CcsTheme.resolve(_windowHalfSec == opt.$2
                                     ? const Color(0xFF0284C7).withValues(alpha: 0.22)
-                                    : const Color(0xFFE2E8F0),
+                                    : const Color(0xFFE2E8F0), background: true),
                                 borderRadius: BorderRadius.circular(4),
                                 border: Border.all(
                                   color: _windowHalfSec == opt.$2
@@ -1508,9 +1509,9 @@ class _SyncedMediaPanelState extends State<SyncedMediaPanel> {
                                 opt.$1,
                                 style: TextStyle(
                                   fontSize: 9,
-                                  color: _windowHalfSec == opt.$2
+                                  color: CcsTheme.resolve(_windowHalfSec == opt.$2
                                       ? const Color(0xFF0284C7)
-                                      : const Color(0xFF475569),
+                                      : const Color(0xFF475569)),
                                 ),
                               ),
                             ),
@@ -1523,7 +1524,7 @@ class _SyncedMediaPanelState extends State<SyncedMediaPanel> {
                   height: 62,
                   margin: const EdgeInsets.fromLTRB(8, 2, 8, 2),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF8F9FB),
+                    color: CcsTheme.resolve(const Color(0xFFF8F9FB), background: true),
                     borderRadius: BorderRadius.circular(6),
                     border: Border.all(color: const Color(0xFFCBD5E1)),
                   ),
@@ -1570,7 +1571,7 @@ class _SyncedMediaPanelState extends State<SyncedMediaPanel> {
                             ctrl.seekToEpoch(epochAt(d.localPosition.dx), notifyExternal: true);
                           }
                         },
-                        child: CustomPaint(
+                        child: ScientificPlotSurface(child: CustomPaint(
                           painter: AudioWaveformEnvelopePainter(
                             minBins: seg.waveformMin,
                             maxBins: seg.waveformMax,
@@ -1582,7 +1583,7 @@ class _SyncedMediaPanelState extends State<SyncedMediaPanel> {
                             viewEndFrac: viewEndFrac,
                           ),
                           child: const SizedBox.expand(),
-                        ),
+                        )),
                       );
                     },
                   ),
@@ -1608,7 +1609,7 @@ class _SyncedMediaPanelState extends State<SyncedMediaPanel> {
                     ),
                     Text(
                       'EEG ${ctrl.eegSec.toStringAsFixed(1)}s',
-                      style: const TextStyle(fontSize: 10, color: const Color(0xFF0284C7)),
+                      style:  TextStyle(fontSize: 10, color: CcsTheme.resolve(const Color(0xFF0284C7))),
                     ),
                     if (seg != null) ...[
                       TextButton(
@@ -1656,7 +1657,7 @@ class _SyncedMediaPanelState extends State<SyncedMediaPanel> {
                             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                             minimumSize: Size.zero,
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            side: const BorderSide(color: const Color(0xFFCBD5E1)),
+                            side:  BorderSide(color: CcsTheme.resolve(const Color(0xFFCBD5E1), border: true)),
                           ),
                         ),
                       ),
@@ -1733,7 +1734,7 @@ class _SyncedMediaPanelState extends State<SyncedMediaPanel> {
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   child: Text(
                     seg.syncNote,
-                    style: const TextStyle(fontSize: 9.5, color: const Color(0xFF64748B)),
+                    style:  TextStyle(fontSize: 9.5, color: CcsTheme.resolve(const Color(0xFF64748B))),
                   ),
                 ),
               if (_trackingError != null)
@@ -1741,7 +1742,7 @@ class _SyncedMediaPanelState extends State<SyncedMediaPanel> {
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   child: Text(
                     _trackingError!,
-                    style: const TextStyle(fontSize: 10, color: const Color(0xFFDC2626)),
+                    style:  TextStyle(fontSize: 10, color: CcsTheme.resolve(const Color(0xFFDC2626))),
                   ),
                 ),
               if (tracking != null)
@@ -1750,7 +1751,7 @@ class _SyncedMediaPanelState extends State<SyncedMediaPanel> {
                   margin: const EdgeInsets.fromLTRB(8, 2, 8, 6),
                   padding: const EdgeInsets.all(6),
                   decoration: BoxDecoration(
-                    color: Colors.teal.withValues(alpha: 0.14),
+                    color: CcsTheme.resolve(Colors.teal.withValues(alpha: 0.14), background: true),
                     borderRadius: BorderRadius.circular(6),
                     border: Border.all(color: const Color(0xFF0F766E).withValues(alpha: 0.35)),
                   ),
@@ -1762,7 +1763,7 @@ class _SyncedMediaPanelState extends State<SyncedMediaPanel> {
                         'Decoder Reconstruction r=${tracking.decoderReconstructionR.toStringAsFixed(3)} '
                         '(p≈${tracking.decoderPApprox.toStringAsExponential(1)}, ${tracking.overlapSeconds.toStringAsFixed(1)} s overlap) — '
                         'time series shown in Plots & Report',
-                        style: const TextStyle(fontSize: 10, color: const Color(0xFF0F766E)),
+                        style:  TextStyle(fontSize: 10, color: CcsTheme.resolve(const Color(0xFF0F766E))),
                       ),
                     ],
                   ),
@@ -1773,9 +1774,9 @@ class _SyncedMediaPanelState extends State<SyncedMediaPanel> {
                 alignment: Alignment.bottomRight,
                 child: GestureDetector(
                   onPanUpdate: (d) => widget.onResize(d.delta),
-                  child: const Padding(
+                  child:  Padding(
                     padding: EdgeInsets.all(4),
-                    child: Icon(Icons.drag_handle, size: 14, color: const Color(0xFF94A3B8)),
+                    child: Icon(Icons.drag_handle, size: 14, color: CcsTheme.resolve(const Color(0xFF94A3B8))),
                   ),
                 ),
               ),
@@ -1880,9 +1881,9 @@ class _SyncMediaDialogState extends State<_SyncMediaDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
+               Text(
                 'Works for independent phone, recorder, or laptop files (no video required):',
-                style: TextStyle(fontSize: 11.5, color: const Color(0xFF475569)),
+                style: TextStyle(fontSize: 11.5, color: CcsTheme.resolve(const Color(0xFF475569))),
               ),
               const SizedBox(height: 12),
               const Text(
@@ -1890,10 +1891,10 @@ class _SyncMediaDialogState extends State<_SyncMediaDialog> {
                 style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 4),
-              const Text(
+               Text(
                 'Pick a shared moment you can hear/see in the media and locate on the EEG plot '
                 '(e.g. a clap, bell, verbal cue, or bell silence). Accepts seconds or mm:ss.',
-                style: TextStyle(fontSize: 11, color: const Color(0xFF475569)),
+                style: TextStyle(fontSize: 11, color: CcsTheme.resolve(const Color(0xFF475569))),
               ),
               const SizedBox(height: 8),
               Row(
@@ -2021,7 +2022,7 @@ class _SyncMediaDialogState extends State<_SyncMediaDialog> {
                 Text(
                   'EEG started at ${_formatClockTime(ctrl.eegStartTime!)}. Enter the true local '
                   'start time when the phone/recorder started:',
-                  style: const TextStyle(fontSize: 11, color: const Color(0xFF475569)),
+                  style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(const Color(0xFF475569))),
                 ),
                 const SizedBox(height: 8),
                 Row(
@@ -2060,7 +2061,7 @@ class _SyncMediaDialogState extends State<_SyncMediaDialog> {
               ],
               if (_errorMsg != null) ...[
                 const SizedBox(height: 10),
-                Text(_errorMsg!, style: const TextStyle(color: const Color(0xFFDC2626), fontSize: 11)),
+                Text(_errorMsg!, style:  TextStyle(color: CcsTheme.resolve(const Color(0xFFDC2626)), fontSize: 11)),
               ],
             ],
           ),
@@ -2355,8 +2356,8 @@ class TrackingSeriesPainter extends CustomPainter {
         ..color = const Color(0xFFCBD5E1)
         ..strokeWidth = 1,
     );
-    const decColor = const Color(0xFF0284C7);
-    const encColor = const Color(0xFFD97706);
+    const decColor = Color(0xFF0284C7);
+    const encColor = Color(0xFFD97706);
     _dashedHLine(canvas, left, right, yOf(series.decoderNull95),
         Paint()..color = decColor.withValues(alpha: 0.5)..strokeWidth = 1);
     _dashedHLine(canvas, left, right, yOf(series.encodingNull95),

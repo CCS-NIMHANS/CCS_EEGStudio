@@ -1,3 +1,4 @@
+import '../theme.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'interactive_erp_session.dart';
@@ -247,17 +248,17 @@ class _ErpImagePanelState extends State<ErpImagePanel> {
                   if (v != null) setState(() => _smoothTrials = v);
                 },
               ),
-              const Text(
+               Text(
                 'Click or drag rows to exclude/include trials',
-                style: TextStyle(fontSize: 11, color: Color(0xFF475569)),
+                style: TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF475569))),
               ),
               if (condNames.isNotEmpty) ...[
-                const Text(
+                 Text(
                   'Event groups (left bar):',
                   style: TextStyle(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFF334155),
+                    color: CcsTheme.resolve(Color(0xFF334155)),
                   ),
                 ),
                 for (var ci = 0; ci < condNames.length; ci++)
@@ -338,7 +339,7 @@ class _ErpImagePanelState extends State<ErpImagePanel> {
                       _lastDraggedRow = row;
                     },
                     onVerticalDragEnd: (_) => _lastDraggedRow = null,
-                    child: CustomPaint(
+                    child: ScientificPlotSurface(child: CustomPaint(
                       painter: _ErpImagePainter(
                         session: s,
                         channelIndex: widget.channelIndex,
@@ -352,7 +353,7 @@ class _ErpImagePanelState extends State<ErpImagePanel> {
                         activeTrialIndex: widget.activeTrialIndex,
                       ),
                       child: const SizedBox.expand(),
-                    ),
+                    )),
                   ),
                 );
                 },
@@ -366,7 +367,7 @@ class _ErpImagePanelState extends State<ErpImagePanel> {
                     width: 230,
                     padding: const EdgeInsets.all(6),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: CcsTheme.resolve(Colors.white, background: true),
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(color: const Color(0xFFCBD5E1)),
                     ),
@@ -374,7 +375,7 @@ class _ErpImagePanelState extends State<ErpImagePanel> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Expanded(
-                          child: CustomPaint(
+                          child: ScientificPlotSurface(child: CustomPaint(
                             painter: ErpWorkbenchTopoPainter(
                               {
                                 'labels': s.epochs.labels,
@@ -387,18 +388,18 @@ class _ErpImagePanelState extends State<ErpImagePanel> {
                               selectedChannels: {chName},
                             ),
                             child: const SizedBox.expand(),
-                          ),
+                          )),
                         ),
                         if (widget.onTopoWindowChanged != null)
                           Padding(
                             padding: const EdgeInsets.only(top: 4),
                             child: Row(
                               children: [
-                                const Text(
+                                 Text(
                                   'Topo ms:',
                                   style: TextStyle(
                                     fontSize: 10,
-                                    color: Color(0xFF334155),
+                                    color: CcsTheme.resolve(Color(0xFF334155)),
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
@@ -408,9 +409,9 @@ class _ErpImagePanelState extends State<ErpImagePanel> {
                                     height: 24,
                                     child: TextField(
                                       controller: _topo0,
-                                      style: const TextStyle(
+                                      style:  TextStyle(
                                         fontSize: 10,
-                                        color: Color(0xFF1E293B),
+                                        color: CcsTheme.resolve(Color(0xFF1E293B)),
                                       ),
                                       decoration: const InputDecoration(
                                         isDense: true,
@@ -424,13 +425,13 @@ class _ErpImagePanelState extends State<ErpImagePanel> {
                                     ),
                                   ),
                                 ),
-                                const Padding(
+                                 Padding(
                                   padding: EdgeInsets.symmetric(horizontal: 3),
                                   child: Text(
                                     '–',
                                     style: TextStyle(
                                       fontSize: 10,
-                                      color: Color(0xFF334155),
+                                      color: CcsTheme.resolve(Color(0xFF334155)),
                                     ),
                                   ),
                                 ),
@@ -439,9 +440,9 @@ class _ErpImagePanelState extends State<ErpImagePanel> {
                                     height: 24,
                                     child: TextField(
                                       controller: _topo1,
-                                      style: const TextStyle(
+                                      style:  TextStyle(
                                         fontSize: 10,
-                                        color: Color(0xFF1E293B),
+                                        color: CcsTheme.resolve(Color(0xFF1E293B)),
                                       ),
                                       decoration: const InputDecoration(
                                         isDense: true,
@@ -464,14 +465,14 @@ class _ErpImagePanelState extends State<ErpImagePanel> {
                                       vertical: 3,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFF3B6EA5),
+                                      color: CcsTheme.resolve(const Color(0xFF3B6EA5), background: true),
                                       borderRadius: BorderRadius.circular(4),
                                     ),
-                                    child: const Text(
+                                    child:  Text(
                                       'Link',
                                       style: TextStyle(
                                         fontSize: 10,
-                                        color: Colors.white,
+                                        color: CcsTheme.resolve(Colors.white),
                                       ),
                                     ),
                                   ),
@@ -533,12 +534,12 @@ class _ErpImagePanelState extends State<ErpImagePanel> {
         width: 10,
         height: 10,
         decoration: BoxDecoration(
-          color: color,
+          color: CcsTheme.resolve(color, background: true),
           borderRadius: BorderRadius.circular(2),
         ),
       ),
       const SizedBox(width: 4),
-      Text(text, style: const TextStyle(fontSize: 10, color: Color(0xFF475569))),
+      Text(text, style:  TextStyle(fontSize: 10, color: CcsTheme.resolve(Color(0xFF475569)))),
     ],
   );
 }
@@ -1017,14 +1018,14 @@ class _GroupErpImagePanelState extends State<GroupErpImagePanel> {
         width: 10,
         height: 10,
         decoration: BoxDecoration(
-          color: color,
+          color: CcsTheme.resolve(color, background: true),
           borderRadius: BorderRadius.circular(2),
         ),
       ),
       const SizedBox(width: 4),
       Text(
         label,
-        style: const TextStyle(fontSize: 10.5, color: Color(0xFF475569)),
+        style:  TextStyle(fontSize: 10.5, color: CcsTheme.resolve(Color(0xFF475569))),
       ),
     ],
   );
@@ -1162,17 +1163,17 @@ class _GroupErpImagePanelState extends State<GroupErpImagePanel> {
             runSpacing: 4,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              const Text(
+               Text(
                 'Hover any participant row to inspect voltage; click a row to open that recording in detail view.',
-                style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                style: TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF64748B))),
               ),
               if (availableGroups.isNotEmpty) ...[
-                const Text(
+                 Text(
                   'Cohort bar:',
                   style: TextStyle(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFF334155),
+                    color: CcsTheme.resolve(Color(0xFF334155)),
                   ),
                 ),
                 for (var gi = 0; gi < availableGroups.length; gi++)
@@ -1215,7 +1216,7 @@ class _GroupErpImagePanelState extends State<GroupErpImagePanel> {
                         }
                       }
                     },
-                    child: CustomPaint(
+                    child: ScientificPlotSurface(child: CustomPaint(
                       size: Size(constraints.maxWidth, constraints.maxHeight),
                       painter: _GroupErpImagePainter(
                         rows: rows,
@@ -1224,7 +1225,7 @@ class _GroupErpImagePanelState extends State<GroupErpImagePanel> {
                         winEndMs: widget.windowEndMs,
                         hoverPos: _hoverPos,
                       ),
-                    ),
+                    )),
                   ),
                 );
               },

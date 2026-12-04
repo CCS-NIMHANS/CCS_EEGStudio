@@ -1,13 +1,17 @@
+import '../ui_settings.dart';
+import 'plot_style.dart';
 import 'dart:convert';
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart' show rootBundle, Clipboard, ClipboardData;
 import '../extraction_service.dart';
 import '../group_statistics_plots.dart';
 import '../theme.dart';
+import 'analysis_output.dart';
 
 class ErpGroupFigureStudioSettings {
   const ErpGroupFigureStudioSettings({
@@ -15,6 +19,7 @@ class ErpGroupFigureStudioSettings {
     required this.output,
     required this.mode,
     required this.plotDifferences,
+    this.includeConditionErps = false,
     required this.series,
     required this.facet,
     required this.row,
@@ -59,6 +64,7 @@ class ErpGroupFigureStudioSettings {
   final String output;
   final String mode;
   final bool plotDifferences;
+  final bool includeConditionErps;
   final String? series;
   final String? facet;
   final String? row;
@@ -128,6 +134,7 @@ class ErpGroupFigureStudio extends StatefulWidget {
     required this.findPython,
     this.differenceOnly = false,
     this.initialPlotDifferences = false,
+    this.initialIncludeConditions = false,
     this.initialDifferencePairs = const [],
     this.initialSettings,
     this.onSettingsChanged,
@@ -144,6 +151,7 @@ class ErpGroupFigureStudio extends StatefulWidget {
   final Future<String?> Function() findPython;
   final bool differenceOnly;
   final bool initialPlotDifferences;
+  final bool initialIncludeConditions;
   final List<List<String>> initialDifferencePairs;
   final ErpGroupFigureStudioSettings? initialSettings;
   final ValueChanged<ErpGroupFigureStudioSettings>? onSettingsChanged;
@@ -177,9 +185,12 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
 
   String mode = 'erp', error = 'SEM', colormap = 'RdBu_r', status = '';
   String? series, facet, row, conditionA, conditionB;
-  bool busy = false, negativeUp = true, autoSize = true, showWindow = true;
+  bool busy = false, negativeUp = false, autoSize = true, showWindow = true;
   bool plotDifferences = false;
+  bool includeConditionErps = false;
   bool autoUpdateOnWindowChange = true;
+  bool includeUnassigned = false;
+  double smoothingMs = 0;
   double polarity = 1.0;
   double epochMinMs = -200.0;
   double epochMaxMs = 800.0;
@@ -189,6 +200,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
   int imageRevision = 0;
   List<String> availableChannels = [];
   List<String> warnings = [];
+  String? plotErrorDetails;
   Process? process;
   late final Map<String, int> colors;
   final Set<String> selectedConditions = {};
@@ -242,6 +254,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
     output: output.text,
     mode: mode,
     plotDifferences: plotDifferences,
+    includeConditionErps: includeConditionErps,
     series: series,
     facet: facet,
     row: row,
@@ -301,10 +314,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
   @override
   void initState() {
     super.initState();
-    final parent = File(widget.csvPath).parent;
-    final defaultFolder = parent.path.endsWith('Group_Statistics')
-        ? parent.parent.path
-        : parent.path;
+    final defaultFolder = erpAnalysisFolderForTable(widget.csvPath);
     final saved =
         widget.initialSettings ??
         ErpGroupFigureStudio.savedSettingsByFolder[defaultFolder];
@@ -320,6 +330,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
           : '${folder.text}${Platform.pathSeparator}Publication_Figures_Groups';
       mode = saved.mode;
       plotDifferences = saved.plotDifferences;
+      includeConditionErps = saved.includeConditionErps;
       series = saved.series;
       facet = saved.facet;
       row = saved.row;
@@ -474,6 +485,10 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
       baseline1,
     ]) {
       ctrl.addListener(_onTextControllerChanged);
+    }
+    if (widget.initialIncludeConditions) {
+      plotDifferences = true;
+      includeConditionErps = true;
     }
     _discoverAvailableChannels();
   }
@@ -668,9 +683,9 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                 children: [
                   Text(
                     'Available montage channels (${availableChannels.length}):',
-                    style: const TextStyle(
+                    style:  TextStyle(
                       fontSize: 12,
-                      color: CcsTheme.textSecondary,
+                      color: CcsTheme.resolve(CcsTheme.textSecondary),
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -749,13 +764,14 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
     );
   }
 
-  Future<void> run({String? overrideMode}) async {
+  Future<void> run({String? overrideMode, bool preview = false}) async {
     if (busy) return;
     final activeMode = overrideMode ?? mode;
     final isRemeasure = activeMode == 'remeasure_table';
     cancelled = false;
     setState(() {
       busy = true;
+      plotErrorDetails = null;
       warnings = [];
       status = isRemeasure
           ? 'Re-measuring ROI waveforms (${start.text}–${end.text} ms, ROI: ${channels.text})…'
@@ -766,7 +782,10 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
       final python = await widget.findPython();
       if (python == null) {
         throw StateError(
-          'Python with numpy, pandas, scipy, statsmodels and matplotlib is required.',
+          'No compatible scientific Python environment was found.\n'
+          'On Windows, install Python, then run:\n'
+          'py -3 -m pip install --upgrade numpy pandas scipy statsmodels matplotlib pillow\n'
+          'Restart the app afterwards. For a custom environment, set CCS_EEG_PYTHON to its python.exe path.',
         );
       }
       runtime = await Directory.systemTemp.createTemp('ccs-group-figures-');
@@ -783,8 +802,8 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
               key: i < (r as List).length ? '${r[i]}' : '',
           },
       ];
-      final effectiveOutDir = isRemeasure
-          ? '${folder.text.trim()}${Platform.pathSeparator}Group_Statistics'
+      final effectiveOutDir = preview ? runtime.path : isRemeasure
+          ? '${folder.text.trim()}${Platform.pathSeparator}Details${Platform.pathSeparator}Group_Statistics'
           : output.text;
       final options = <String, dynamic>{
         'folder': folder.text,
@@ -814,6 +833,11 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
         'baseline_end': double.tryParse(baseline1.text) ?? 0,
         'predictor': predictor.text,
         'negative_up': negativeUp,
+        'plot_style': ErpPlotStyle.json,
+        'smooth_scalp_maps': UiSettings.instance.smoothScalpMaps,
+        'preview_only': preview,
+        'include_unassigned': includeUnassigned,
+        'smoothing_ms': smoothingMs,
         'error': error,
         'colormap': colormap,
         'condition_a': conditionA,
@@ -830,6 +854,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
         'y_max': double.tryParse(ymax.text),
         'color_limit': double.tryParse(colorLimit.text),
         'plot_differences_only': plotDifferences,
+        'include_condition_erps': includeConditionErps,
         'difference_pairs': differencePairs,
         if (selectedConditions.isNotEmpty)
           'selected_conditions': selectedConditions.toList(),
@@ -850,11 +875,13 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
           result.path,
         ],
         environment: {
+          'PYTHONUTF8': '1',
+          'PYTHONIOENCODING': 'utf-8',
           'MPLCONFIGDIR': '${runtime.path}${Platform.pathSeparator}mpl',
           'OPENBLAS_NUM_THREADS': '1',
         },
       );
-      final errors = process!.stderr.transform(utf8.decoder).join();
+      final errors = process!.stderr.transform(const Utf8Decoder(allowMalformed: true)).join();
       final stdout = process!.stdout.drain<void>();
       final exit = await process!.exitCode;
       await stdout;
@@ -893,15 +920,27 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
               as String;
       final bytes = await File(path).readAsBytes();
       _setStudioState(() {
-        image = path;
+        if (!preview) image = path;
         imageBytes = bytes;
         imageRevision++;
         warnings = (data['warnings'] as List? ?? []).map((w) => '$w').toList();
-        status =
+        status = preview ? 'Preview updated' :
             'Saved PNG, SVG, PDF, data and manifest to ${output.text} (${data['n_matched_files']} recordings).';
       });
     } catch (e) {
-      if (mounted) _setStudioState(() => status = '$e');
+      final detail = 'ERP plot generation failed on ${Platform.operatingSystem}.\n$e';
+      if (mounted) _setStudioState(() {
+        plotErrorDetails = detail;
+        status = 'Plot generation failed. Open error details for the cause and setup steps.';
+      });
+      final logPath = '${output.text}/plot_error.log';
+      unawaited(() async {
+        try {
+          final log = File(logPath);
+          await log.parent.create(recursive: true);
+          await log.writeAsString(detail);
+        } catch (_) {}
+      }());
     } finally {
       process = null;
       if (runtime != null) await runtime.delete(recursive: true);
@@ -937,7 +976,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
     return Theme(
       data: buildCcsLightTheme(),
       child: Scaffold(
-        backgroundColor: CcsTheme.panel,
+        backgroundColor: CcsTheme.resolve(CcsTheme.panel, background: true),
         appBar: AppBar(
           title: Text(
             widget.differenceOnly
@@ -960,9 +999,9 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                   ),
                   subtitle: Text(
                     'Source: ${folder.text}  →  Output: ${output.text.split(Platform.pathSeparator).last}',
-                    style: const TextStyle(
+                    style:  TextStyle(
                       fontSize: 11.5,
-                      color: CcsTheme.textSecondary,
+                      color: CcsTheme.resolve(CcsTheme.textSecondary),
                     ),
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -972,11 +1011,11 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
+                           Text(
                             'Uses reviewed participant IDs, factors, exclusions and level order. Equal participant weight within every cell.',
                             style: TextStyle(
                               fontSize: 11.5,
-                              color: CcsTheme.textSecondary,
+                              color: CcsTheme.resolve(CcsTheme.textSecondary),
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -1043,12 +1082,12 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                         Text(
                           '1. Figure & Grouping Layout',
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.bold,
-                            color: CcsTheme.text,
+                            color: CcsTheme.resolve(CcsTheme.text),
                           ),
                         ),
                         const SizedBox(height: 10),
@@ -1087,7 +1126,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                             ),
                             if ((mode == 'erp' || isTopoMode) &&
                                 conditions.length >= 2)
-                              SegmentedButton<bool>(
+                              SegmentedButton<String>(
                                 showSelectedIcon: false,
                                 style: SegmentedButton.styleFrom(
                                   visualDensity: VisualDensity.compact,
@@ -1095,19 +1134,26 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                                 ),
                                 segments: const [
                                   ButtonSegment(
-                                    value: false,
+                                    value: 'conditions',
                                     label: Text('Condition ERPs'),
                                   ),
                                   ButtonSegment(
-                                    value: true,
+                                    value: 'differences',
                                     label: Text('ERP Differences (B − A)'),
                                   ),
+                                  ButtonSegment(
+                                    value: 'both',
+                                    label: Text('Conditions + differences'),
+                                  ),
                                 ],
-                                selected: {plotDifferences},
+                                selected: {plotDifferences ? (includeConditionErps ? 'both' : 'differences') : 'conditions'},
                                 onSelectionChanged: busy
                                     ? null
                                     : (s) => _setStudioState(
-                                        () => plotDifferences = s.first,
+                                        () {
+                                          plotDifferences = s.first != 'conditions';
+                                          includeConditionErps = s.first == 'both';
+                                        },
                                       ),
                               ),
                             _factorDropdown('Lines / cohorts', series, 'series'),
@@ -1224,7 +1270,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                               return Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFFF8FAFC),
+                                  color: CcsTheme.resolve(const Color(0xFFF8FAFC), background: true),
                                   borderRadius: BorderRadius.circular(8),
                                   border: Border.all(color: CcsTheme.border),
                                 ),
@@ -1236,12 +1282,28 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                                         Expanded(
                                           child: Text(
                                             'Interactive window: ${s0.round()} – ${s1.round()} ms (${(s1 - s0).round()} ms width)',
-                                            style: const TextStyle(
+                                            style:  TextStyle(
                                               fontSize: 11.5,
                                               fontWeight: FontWeight.w600,
-                                              color: CcsTheme.text,
+                                              color: CcsTheme.resolve(CcsTheme.text),
                                             ),
                                           ),
+                                        ),
+                                        if (mode == 'erp') DropdownButton<double>(
+                                          value: smoothingMs,
+                                          items: [
+                                            for (final ms in [0.0, 10.0, 20.0, 40.0])
+                                              DropdownMenuItem(value: ms,
+                                                child: Text(ms == 0 ? 'Smoothing off' : '${ms.round()} ms smoothing')),
+                                          ],
+                                          onChanged: busy ? null : (value) =>
+                                            _setStudioState(() => smoothingMs = value!),
+                                        ),
+                                        FilterChip(
+                                          label: const Text('Include unassigned'),
+                                          selected: includeUnassigned,
+                                          onSelected: busy ? null : (value) =>
+                                            _setStudioState(() => includeUnassigned = value),
                                         ),
                                         FilterChip(
                                           visualDensity: VisualDensity.compact,
@@ -1279,7 +1341,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                                           ? null
                                           : (_) {
                                               if (autoUpdateOnWindowChange && imageBytes != null) {
-                                                run();
+                                                run(preview: true);
                                               }
                                             },
                                     ),
@@ -1290,7 +1352,7 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                           ),
                         ],
                         if ((mode == 'erp' || isTopoMode) &&
-                            !plotDifferences &&
+                            (!plotDifferences || includeConditionErps) &&
                             conditions.length > 1) ...[
                           const SizedBox(height: 8),
                           Wrap(
@@ -1298,12 +1360,12 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                             runSpacing: 4,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              const Text(
+                               Text(
                                 'Conditions to plot:',
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w600,
-                                  color: CcsTheme.textSecondary,
+                                  color: CcsTheme.resolve(CcsTheme.textSecondary),
                                 ),
                               ),
                               for (final c in conditions)
@@ -1337,12 +1399,12 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                             runSpacing: 4,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              const Text(
+                               Text(
                                 'Difference waveforms:',
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w600,
-                                  color: CcsTheme.textSecondary,
+                                  color: CcsTheme.resolve(CcsTheme.textSecondary),
                                 ),
                               ),
                               for (final p in differencePairs)
@@ -1373,10 +1435,10 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                             children: [
                               Text(
                                 '${widget.config.factorLabel(facet)}s to plot:',
-                                style: const TextStyle(
+                                style:  TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w600,
-                                  color: CcsTheme.textSecondary,
+                                  color: CcsTheme.resolve(CcsTheme.textSecondary),
                                 ),
                               ),
                               for (final fv in facetLevels)
@@ -1420,9 +1482,9 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                       autoSize
                           ? 'Auto-sized grid · ${dpi.text} DPI · ${isTopoMode || isTfMode ? colormap : "$error band"}'
                           : '${width.text}×${height.text} in · ${dpi.text} DPI',
-                      style: const TextStyle(
+                      style:  TextStyle(
                         fontSize: 11.5,
-                        color: CcsTheme.textSecondary,
+                        color: CcsTheme.resolve(CcsTheme.textSecondary),
                       ),
                     ),
                     children: [
@@ -1537,12 +1599,12 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                             ),
                             if (seriesLevels.isNotEmpty) ...[
                               const SizedBox(height: 12),
-                              const Text(
+                               Text(
                                 'Cohort / series colours (hex RRGGBB):',
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w600,
-                                  color: CcsTheme.textSecondary,
+                                  color: CcsTheme.resolve(CcsTheme.textSecondary),
                                 ),
                               ),
                               const SizedBox(height: 8),
@@ -1573,11 +1635,11 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                                             padding: const EdgeInsets.all(10),
                                             child: CircleAvatar(
                                               radius: 6,
-                                              backgroundColor: Color(
+                                              backgroundColor: CcsTheme.resolve(Color(
                                                 colors[value] ??
                                                     _defaultPalette[idx %
                                                         _defaultPalette.length],
-                                              ),
+                                              ), background: true),
                                             ),
                                           ),
                                         ),
@@ -1608,17 +1670,17 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                const Text(
+                 Text(
                   'Note: Figures use reviewed groupings and equal participant weighting. No statistical significance is inferred from visual separation; use the Statistical Plot export in Results for significance brackets.',
-                  style: TextStyle(fontSize: 11.5, color: CcsTheme.textSecondary),
+                  style: TextStyle(fontSize: 11.5, color: CcsTheme.resolve(CcsTheme.textSecondary)),
                 ),
               ] else
-                const Card(
+                 Card(
                   child: Padding(
                     padding: EdgeInsets.all(14),
                     child: Text(
                       'Reads saved B-minus-A waveform measurements at their saved ROI and window, including peaks and latencies. Constant Condition is removed from the next model.',
-                      style: TextStyle(color: CcsTheme.text),
+                      style: TextStyle(color: CcsTheme.resolve(CcsTheme.text)),
                     ),
                   ),
                 ),
@@ -1669,13 +1731,26 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                 const SizedBox(height: 8),
                 SelectableText(
                   status,
-                  style: const TextStyle(
+                  style:  TextStyle(
                     fontSize: 12,
-                    color: CcsTheme.text,
+                    color: CcsTheme.resolve(CcsTheme.text),
                     fontWeight: FontWeight.w500,
                   ),
                 ),
               ],
+              if (plotErrorDetails != null)
+                TextButton.icon(
+                  icon: const Icon(Icons.error_outline),
+                  label: const Text('Open / copy error details'),
+                  onPressed: () => showDialog<void>(context: context, builder: (context) => AlertDialog(
+                    title: const Text('ERP plotting error'),
+                    content: SizedBox(width: 700, child: SingleChildScrollView(child: SelectableText(plotErrorDetails!))),
+                    actions: [
+                      TextButton(onPressed: () => Clipboard.setData(ClipboardData(text: plotErrorDetails!)), child: const Text('Copy details')),
+                      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+                    ],
+                  )),
+                ),
               if (warnings.isNotEmpty) ...[
                 const SizedBox(height: 6),
                 Card(
@@ -1683,9 +1758,9 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                     initiallyExpanded: false,
                     title: Text(
                       '${warnings.length} recording notice(s)',
-                      style: const TextStyle(
+                      style:  TextStyle(
                         fontSize: 12,
-                        color: Color(0xFFB45309),
+                        color: CcsTheme.resolve(Color(0xFFB45309)),
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -1694,9 +1769,9 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                         child: SelectableText(
                           warnings.join('\n'),
-                          style: const TextStyle(
+                          style:  TextStyle(
                             fontSize: 11.5,
-                            color: CcsTheme.textSecondary,
+                            color: CcsTheme.resolve(CcsTheme.textSecondary),
                           ),
                         ),
                       ),
@@ -1706,6 +1781,25 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
               ],
               if (imageBytes != null) ...[
                 const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    icon: const Icon(Icons.open_in_full),
+                    label: const Text('Expand plot'),
+                    onPressed: () {
+                      final bytes = imageBytes!;
+                      showDialog<void>(context: context, builder: (context) =>
+                        Dialog.fullscreen(child: Scaffold(
+                          appBar: AppBar(title: const Text('Grouped ERP plot')),
+                          body: Center(child: InteractiveViewer(
+                            minScale: .2, maxScale: 5,
+                            child: Image.memory(bytes, fit: BoxFit.contain),
+                          )),
+                        )),
+                      );
+                    },
+                  ),
+                ),
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(8),

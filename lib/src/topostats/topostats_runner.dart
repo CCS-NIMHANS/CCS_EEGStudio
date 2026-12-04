@@ -126,6 +126,7 @@ void _entry(List<Object?> args) {
           files[i],
           features,
           settings.channels,
+          analysisWindowSeconds: settings.analysisWindowSeconds,
         );
       }
     }

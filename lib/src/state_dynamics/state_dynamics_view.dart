@@ -448,7 +448,7 @@ class _StateDynamicsViewState extends State<StateDynamicsView> {
       elevation: 1,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: theme.colorScheme.outlineVariant),
+        side: BorderSide(color: CcsTheme.resolve(theme.colorScheme.outlineVariant, border: true)),
       ),
       child: Padding(
         padding: EdgeInsets.symmetric(
@@ -482,18 +482,18 @@ class _StateDynamicsViewState extends State<StateDynamicsView> {
                 child: Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.red.withValues(alpha: 0.1),
+                    color: CcsTheme.resolve(Colors.red.withValues(alpha: 0.1), background: true),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(color: Colors.red.shade400),
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.error_outline, color: Colors.redAccent),
+                       Icon(Icons.error_outline, color: CcsTheme.resolve(Colors.redAccent)),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           _error!,
-                          style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+                          style:  TextStyle(color: CcsTheme.resolve(Colors.redAccent), fontSize: 12),
                         ),
                       ),
                       TextButton(
@@ -527,11 +527,11 @@ class _StateDynamicsViewState extends State<StateDynamicsView> {
                   padding: const EdgeInsets.symmetric(vertical: 24),
                   child: Column(
                     children: [
-                      Icon(Icons.waves, size: 40, color: theme.colorScheme.primary.withValues(alpha: 0.5)),
+                      Icon(Icons.waves, size: 40, color: CcsTheme.resolve(theme.colorScheme.primary.withValues(alpha: 0.5))),
                       const SizedBox(height: 8),
                       Text(
                         'Ready to compute State Dynamics for ${widget.featureFilePaths.length} feature file(s).',
-                        style: TextStyle(color: theme.colorScheme.onSurfaceVariant, fontSize: 13),
+                        style: TextStyle(color: CcsTheme.resolve(theme.colorScheme.onSurfaceVariant), fontSize: 13),
                       ),
                       const SizedBox(height: 12),
                       FilledButton.icon(
@@ -549,7 +549,7 @@ class _StateDynamicsViewState extends State<StateDynamicsView> {
                   padding: const EdgeInsets.symmetric(vertical: 24),
                   child: Text(
                     'No feature files available to run State Dynamics.',
-                    style: TextStyle(color: theme.colorScheme.outline),
+                    style: TextStyle(color: CcsTheme.resolve(theme.colorScheme.outline)),
                   ),
                 ),
               ),
@@ -574,7 +574,7 @@ class _StateDynamicsViewState extends State<StateDynamicsView> {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.waves, size: 20, color: Color(0xFF0072B2)),
+                   Icon(Icons.waves, size: 20, color: CcsTheme.resolve(Color(0xFF0072B2))),
                   const SizedBox(width: 8),
                   Text(
                     widget.title,
@@ -635,7 +635,7 @@ class _StateDynamicsViewState extends State<StateDynamicsView> {
                         'k=$k ${silScores.containsKey(k) ? "(sil: ${silScores[k]!.toStringAsFixed(2)})" : ""}',
                         style: TextStyle(
                           fontWeight: (_chosenK == k) ? FontWeight.bold : FontWeight.normal,
-                          color: (_chosenK == k) ? const Color(0xFF0072B2) : null,
+                          color: CcsTheme.resolve((_chosenK == k) ? const Color(0xFF0072B2) : null),
                         ),
                       ),
                     ),
@@ -755,7 +755,7 @@ class _StateDynamicsViewState extends State<StateDynamicsView> {
                   avatar: Icon(
                     _forceShowStandalone ? Icons.layers_outlined : Icons.auto_graph,
                     size: 14,
-                    color: const Color(0xFF0072B2),
+                    color: CcsTheme.resolve(const Color(0xFF0072B2)),
                   ),
                   label: Text(_forceShowStandalone ? 'Standalone View' : 'Integrated in Plot'),
                   tooltip: _forceShowStandalone
@@ -775,13 +775,13 @@ class _StateDynamicsViewState extends State<StateDynamicsView> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: const Color(0xFF0072B2).withValues(alpha: 0.08),
+        color: CcsTheme.resolve(const Color(0xFF0072B2).withValues(alpha: 0.08), background: true),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: const Color(0xFF0072B2).withValues(alpha: 0.25)),
       ),
       child: Row(
         children: [
-          const Icon(Icons.check_circle_outline, size: 18, color: Color(0xFF0072B2)),
+           Icon(Icons.check_circle_outline, size: 18, color: CcsTheme.resolve(Color(0xFF0072B2))),
           const SizedBox(width: 10),
           const Expanded(
             child: Text(
@@ -871,9 +871,9 @@ class _StateDynamicsViewState extends State<StateDynamicsView> {
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(
-                          color: _selectedStateLabel == st.label
+                          color: CcsTheme.resolve(_selectedStateLabel == st.label
                               ? _parseHex(st.color)
-                              : _parseHex(st.color).withValues(alpha: 0.15),
+                              : _parseHex(st.color).withValues(alpha: 0.15), background: true),
                           borderRadius: BorderRadius.circular(4),
                           border: Border.all(
                             color: _selectedStateLabel == st.label
@@ -887,9 +887,9 @@ class _StateDynamicsViewState extends State<StateDynamicsView> {
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
-                            color: _selectedStateLabel == st.label
+                            color: CcsTheme.resolve(_selectedStateLabel == st.label
                                 ? Colors.white
-                                : _parseHex(st.color),
+                                : _parseHex(st.color)),
                           ),
                         ),
                       ),
@@ -1010,7 +1010,7 @@ class _StateDynamicsViewState extends State<StateDynamicsView> {
                     }
                   }
                 },
-                child: CustomPaint(
+                child: ScientificPlotSurface(child: CustomPaint(
                   size: Size(constraints.maxWidth, constraints.maxHeight),
                   painter: _StateTimelinePainter(
                     rec: rec,
@@ -1022,7 +1022,7 @@ class _StateDynamicsViewState extends State<StateDynamicsView> {
                     showEventLabels: _showEventLabels,
                     onStateTap: _selectState,
                   ),
-                ),
+                )),
               );
             },
           ),
@@ -1067,7 +1067,7 @@ class _StateDynamicsViewState extends State<StateDynamicsView> {
                   ChoiceChip(
                     label: Text('State ${st.label} (${st.durationMin.toStringAsFixed(1)} min)'),
                     selected: st.label == activeLabel,
-                    selectedColor: _parseHex(st.color).withValues(alpha: 0.3),
+                    selectedColor: CcsTheme.resolve(_parseHex(st.color).withValues(alpha: 0.3), background: true),
                     onSelected: (_) => setState(() => _selectedStateLabel = st.label),
                   ),
               ],
@@ -1080,7 +1080,7 @@ class _StateDynamicsViewState extends State<StateDynamicsView> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: _parseHex(activeState.color).withValues(alpha: 0.1),
+            color: CcsTheme.resolve(_parseHex(activeState.color).withValues(alpha: 0.1), background: true),
             borderRadius: BorderRadius.circular(6),
             border: Border.all(color: _parseHex(activeState.color)),
           ),
@@ -1095,7 +1095,7 @@ class _StateDynamicsViewState extends State<StateDynamicsView> {
                 Expanded(
                   child: Text(
                     'Top: ${activeState.topFeatures.take(4).join("; ")}',
-                    style: const TextStyle(fontSize: 11, color: Colors.grey),
+                    style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(Colors.grey)),
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.end,
                   ),
@@ -1192,9 +1192,9 @@ class _StateDynamicsViewState extends State<StateDynamicsView> {
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(6, 4, 6, 6),
                   decoration: BoxDecoration(
-                    color: isSelected
+                    color: CcsTheme.resolve(isSelected
                         ? stColor.withValues(alpha: 0.14)
-                        : CcsTheme.surface,
+                        : CcsTheme.surface, background: true),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
                       color: isSelected ? stColor : CcsTheme.border,
@@ -1213,7 +1213,7 @@ class _StateDynamicsViewState extends State<StateDynamicsView> {
                               width: 8,
                               height: 8,
                               decoration: BoxDecoration(
-                                color: stColor,
+                                color: CcsTheme.resolve(stColor, background: true),
                                 shape: BoxShape.circle,
                               ),
                             ),
@@ -1223,7 +1223,7 @@ class _StateDynamicsViewState extends State<StateDynamicsView> {
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                                color: isSelected ? CcsTheme.text : CcsTheme.textSecondary,
+                                color: CcsTheme.resolve(isSelected ? CcsTheme.text : CcsTheme.textSecondary),
                               ),
                             ),
                             if (isSelected) ...[
@@ -1231,15 +1231,15 @@ class _StateDynamicsViewState extends State<StateDynamicsView> {
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                                 decoration: BoxDecoration(
-                                  color: stColor,
+                                  color: CcsTheme.resolve(stColor, background: true),
                                   borderRadius: BorderRadius.circular(4),
                                 ),
-                                child: const Text(
+                                child:  Text(
                                   'ACTIVE',
                                   style: TextStyle(
                                     fontSize: 8,
                                     fontWeight: FontWeight.bold,
-                                    color: Colors.black,
+                                    color: CcsTheme.resolve(Colors.black),
                                   ),
                                 ),
                               ),
@@ -1367,7 +1367,7 @@ class _StateDynamicsViewState extends State<StateDynamicsView> {
                             width: cellW,
                             height: cellH,
                             decoration: BoxDecoration(
-                              color: color,
+                              color: CcsTheme.resolve(color, background: true),
                               border: Border.all(color: Colors.black12, width: 0.5),
                             ),
                             child: hasDot
@@ -1375,8 +1375,8 @@ class _StateDynamicsViewState extends State<StateDynamicsView> {
                                     child: Container(
                                       width: 4,
                                       height: 4,
-                                      decoration: const BoxDecoration(
-                                        color: Colors.black,
+                                      decoration:  BoxDecoration(
+                                        color: CcsTheme.resolve(Colors.black, background: true),
                                         shape: BoxShape.circle,
                                       ),
                                     ),

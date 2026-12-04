@@ -512,7 +512,7 @@ Future<void> showSinglePreprocessingOutcomeDialog(
     builder: (ctx) => AlertDialog(
       title: Row(
         children: [
-          const Icon(Icons.fact_check, color: CcsTheme.accentBlue),
+           Icon(Icons.fact_check, color: CcsTheme.resolve(CcsTheme.accentBlue, background: false, border: false)),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -634,11 +634,11 @@ Future<void> showSinglePreprocessingOutcomeDialog(
                 _detailRow('Steps applied', entry.stepsApplied.join(' → ')),
               if (entry.warnings.isNotEmpty) ...[
                 const Divider(),
-                const Text(
+                 Text(
                   'Warnings',
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
-                    color: CcsTheme.accentAmber,
+                    color: CcsTheme.resolve(CcsTheme.accentAmber, background: false, border: false),
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -714,7 +714,7 @@ Future<void> showBatchPreprocessingOutcomeDialog(
     builder: (ctx) => AlertDialog(
       title: Row(
         children: [
-          const Icon(Icons.table_view, color: CcsTheme.accentPurple),
+           Icon(Icons.table_view, color: CcsTheme.resolve(CcsTheme.accentPurple, background: false, border: false)),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -773,9 +773,9 @@ Future<void> showBatchPreprocessingOutcomeDialog(
               const SizedBox(height: 8),
               SelectableText(
                 'Collated CSV saved: $savedCsvPath',
-                style: const TextStyle(
+                style:  TextStyle(
                   fontSize: 11.5,
-                  color: CcsTheme.textSecondary,
+                  color: CcsTheme.resolve(CcsTheme.textSecondary, background: false, border: false),
                 ),
               ),
             ],
@@ -825,9 +825,9 @@ Future<void> showBatchPreprocessingOutcomeDialog(
                                   e.status,
                                   style: TextStyle(
                                     fontWeight: FontWeight.w600,
-                                    color: e.status == 'Failed'
+                                    color: CcsTheme.resolve(e.status == 'Failed'
                                         ? CcsTheme.accentRed
-                                        : CcsTheme.accentGreen,
+                                        : CcsTheme.accentGreen, background: false, border: false),
                                   ),
                                 ),
                               ),
@@ -934,17 +934,17 @@ Widget _detailRow(String label, String value) => Padding(
         width: 175,
         child: Text(
           label,
-          style: const TextStyle(
+          style:  TextStyle(
             fontWeight: FontWeight.w600,
             fontSize: 12,
-            color: CcsTheme.textSecondary,
+            color: CcsTheme.resolve(CcsTheme.textSecondary),
           ),
         ),
       ),
       Expanded(
         child: SelectableText(
           value,
-          style: const TextStyle(fontSize: 12, color: CcsTheme.text),
+          style:  TextStyle(fontSize: 12, color: CcsTheme.resolve(CcsTheme.text)),
         ),
       ),
     ],
@@ -969,7 +969,7 @@ class _OutcomeKpiCard extends StatelessWidget {
     child: Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: CcsTheme.panel,
+        color: CcsTheme.resolve(CcsTheme.panel, background: true),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
@@ -981,23 +981,23 @@ class _OutcomeKpiCard extends StatelessWidget {
             style: TextStyle(
               fontSize: 10,
               fontWeight: FontWeight.bold,
-              color: color,
+              color: CcsTheme.resolve(color),
             ),
           ),
           const SizedBox(height: 3),
           Text(
             value,
-            style: const TextStyle(
+            style:  TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.bold,
-              color: CcsTheme.text,
+              color: CcsTheme.resolve(CcsTheme.text),
             ),
           ),
           Text(
             sub,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 10, color: CcsTheme.textMuted),
+            style:  TextStyle(fontSize: 10, color: CcsTheme.resolve(CcsTheme.textMuted)),
           ),
         ],
       ),

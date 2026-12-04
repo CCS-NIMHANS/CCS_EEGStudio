@@ -1,12 +1,31 @@
 import 'dart:io';
+import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ccs_eeg_app/src/erp/erp_cache_recompute.dart';
 import 'package:ccs_eeg_app/src/erp/erp_component_spec.dart';
 import 'package:ccs_eeg_app/src/erp/workbench_report.dart';
+import 'package:ccs_eeg_app/src/erp/erp_workbench_view.dart';
 import 'package:ccs_eeg_app/src/microstate_analysis.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  final recoveryRoot = Platform.environment['CCS_ERP_RECOVERY_ROOT'];
+  testWidgets('render reports for recovered ERP recordings', (tester) async {
+    await (FontLoader('DejaVuSans')..addFont(rootBundle.load('assets/fonts/DejaVuSans.ttf'))).load();
+    for (final name in ['Emptiness', 'Meditation', 'Reading']) {
+      final directory = Directory('$recoveryRoot/$name');
+      final result = jsonDecode(File('${directory.path}/erp_results.ccserp').readAsStringSync()) as Map<String, dynamic>;
+      expect(result['files'], hasLength(6));
+      expect(result['failures'], isEmpty);
+      final reopened = await tester.runAsync(() => loadErpFolderInWorker(directory.listSync()
+          .whereType<File>().where((f) => f.path.endsWith('.ccserp'))
+          .map((f) => f.path).toList()));
+      expect(reopened!.merged['files'], hasLength(6));
+      expect(reopened.merged['groups'], hasLength(1));
+      final path = await tester.runAsync(() => writeErpWorkbenchReport(result, directory.path));
+      expect(File(path!).lengthSync(), greaterThan(5000));
+    }
+  }, skip: recoveryRoot == null);
   test('syntax examples identify alternating and varied six-visit words', () {
     final examples = microstateSyntaxExamples(6);
     expect(examples['1.000'], 'A B A B A B');

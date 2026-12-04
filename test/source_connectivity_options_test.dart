@@ -2,6 +2,56 @@ import 'package:ccs_eeg_app/src/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  EegRecording source({
+    List<String> stages = const [],
+    Map<String, dynamic> provenance = const {},
+    List<String> labels = const ['custom ROI'],
+  }) => EegRecording(
+    path: 'recording.ccseeg',
+    format: 'ccseeg',
+    sampleRate: 200,
+    labels: labels,
+    preview: const [],
+    sampleCount: 0,
+    completedStages: stages,
+    provenance: provenance,
+  );
+
+  test('source identity uses saved provenance and supports custom atlases', () {
+    expect(source(stages: ['source']).isSourceSpace, isTrue);
+    expect(
+      source(
+        provenance: {
+          'summary': {'source_localized': true},
+        },
+      ).isSourceSpace,
+      isTrue,
+    );
+    expect(
+      source(labels: ['bankssts-lh', 'bankssts-rh']).isSourceSpace,
+      isTrue,
+    );
+    expect(source(labels: ['Fp1', 'Cz']).isSourceSpace, isFalse);
+    expect(source(labels: []).isSourceSpace, isFalse);
+    expect(source(labels: ['Fp1', 'custom-lh']).isSourceSpace, isFalse);
+  });
+
+  test('source extraction disables scalp reference and auxiliary removal', () {
+    final cfg = AnalysisConfig()
+      ..featureReferenceMode = 'selected'
+      ..featureReferenceChannels = ['Cz']
+      ..removeNonEeg = true;
+    final rec = source(stages: ['source']);
+    final options = cfg.toExtractionOptions(
+      isSourceSpace: rec.isSourceSpace,
+      nonEegChannels: ['custom ROI'],
+    );
+    expect(options.referenceMode, 'none');
+    expect(options.referenceChannels, isEmpty);
+    expect(options.removeNonEeg, isFalse);
+    expect(options.nonEegChannels, isEmpty);
+  });
+
   test(
     'source method and custom atlas survive preprocessing options serialization',
     () {

@@ -1,3 +1,6 @@
+import 'topostats/topo_paint.dart';
+import 'topostats/mpl_colormaps.dart';
+import 'theme.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -372,12 +375,14 @@ const _emptyEngineOptions = <String, Object>{
 class MicrostateAnalysisView extends StatefulWidget {
   const MicrostateAnalysisView({
     super.key,
+    this.showSidePanel = true,
     this.activeRecording,
     this.batchMode = false,
     this.stage1Builder,
     this.onRunPreprocessing,
     this.onCloseBatch,
   });
+  final bool showSidePanel;
   final EegRecording? activeRecording;
   final bool batchMode;
   final Widget Function({VoidCallback? onNext})? stage1Builder;
@@ -651,9 +656,9 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
     const accentGreen = Color(0xFF16A34A);
 
     return Container(
-      decoration: const BoxDecoration(
-        color: bgColor,
-        border: Border(top: BorderSide(color: borderColor)),
+      decoration:  BoxDecoration(
+        color: CcsTheme.resolve(bgColor, background: true),
+        border: Border(top: BorderSide(color: CcsTheme.resolve(borderColor, border: true))),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -665,16 +670,16 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Row(
                 children: [
-                  const Icon(
+                   Icon(
                     Icons.queue_play_next,
                     size: 13,
-                    color: accentBlue,
+                    color: CcsTheme.resolve(accentBlue),
                   ),
                   const SizedBox(width: 6),
-                  const Text(
+                   Text(
                     'BATCH QUEUE',
                     style: TextStyle(
-                      color: accentBlue,
+                      color: CcsTheme.resolve(accentBlue),
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 0.8,
@@ -683,7 +688,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                   const SizedBox(width: 12),
                   Text(
                     '${_batchPaths.length} files queued',
-                    style: const TextStyle(color: textMuted, fontSize: 11),
+                    style:  TextStyle(color: CcsTheme.resolve(textMuted), fontSize: 11),
                   ),
                   if (_prepFiles.isNotEmpty ||
                       _batchPaths.isNotEmpty ||
@@ -704,7 +709,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                       icon: const Icon(Icons.clear_all, size: 14),
                       label: const Text('Clear All', style: TextStyle(fontSize: 11)),
                       style: TextButton.styleFrom(
-                        foregroundColor: textMuted,
+                        foregroundColor: CcsTheme.resolve(textMuted),
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                       ),
                     ),
@@ -738,7 +743,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                       icon: const Icon(Icons.stop_circle, size: 14),
                       label: const Text('Cancel', style: TextStyle(fontSize: 11)),
                       style: TextButton.styleFrom(
-                        foregroundColor: const Color(0xFFDC2626),
+                        foregroundColor: CcsTheme.resolve(const Color(0xFFDC2626)),
                       ),
                     )
                   else
@@ -757,8 +762,8 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                         style: const TextStyle(fontSize: 11),
                       ),
                       style: FilledButton.styleFrom(
-                        backgroundColor: accentGreen,
-                        foregroundColor: Colors.white,
+                        backgroundColor: CcsTheme.resolve(accentGreen, background: true),
+                        foregroundColor: CcsTheme.resolve(Colors.white),
                         disabledBackgroundColor: cardColor,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 12,
@@ -770,7 +775,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                     const SizedBox(width: 8),
                     IconButton(
                       tooltip: 'Close batch workspace',
-                      icon: const Icon(Icons.close, size: 17, color: textMuted),
+                      icon:  Icon(Icons.close, size: 17, color: CcsTheme.resolve(textMuted)),
                       onPressed: widget.onCloseBatch,
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints(
@@ -783,7 +788,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
               ),
             ),
           ),
-          const Divider(color: borderColor, height: 1),
+           Divider(color: CcsTheme.resolve(borderColor, border: true), height: 1),
 
           if (_batchShowResults && _result != null)
             Expanded(child: _buildInteractiveMicrostateLayout(context))
@@ -794,13 +799,13 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                 decoration: BoxDecoration(
-                  color: accentBlue.withValues(alpha: 0.08),
+                  color: CcsTheme.resolve(accentBlue.withValues(alpha: 0.08), background: true),
                   borderRadius: BorderRadius.circular(6),
                   border: Border.all(color: accentBlue.withValues(alpha: 0.3)),
                 ),
-                child: const Text(
+                child:  Text(
                   'Batch parameters are configured inside each stage below. Preprocess raw recordings in Stage 1, configure canonical microstate clustering in Stage 2, set back-fitting & syntax parameters in Stage 3, and inspect/export group microstate maps in Stage 4.',
-                  style: TextStyle(color: Color(0xFF475569), fontSize: 11),
+                  style: TextStyle(color: CcsTheme.resolve(Color(0xFF475569)), fontSize: 11),
                 ),
               ),
             ),
@@ -810,16 +815,16 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
               margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
-                color: cardColor,
+                color: CcsTheme.resolve(cardColor, background: true),
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: borderColor),
               ),
               child: Row(
                 children: [
-                  const Icon(
+                   Icon(
                     Icons.folder_shared_outlined,
                     size: 18,
-                    color: accentBlue,
+                    color: CcsTheme.resolve(accentBlue),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -827,10 +832,10 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Text(
+                         Text(
                           'BATCH OUTPUT DIRECTORY (ALL STAGES)',
                           style: TextStyle(
-                            color: accentBlue,
+                            color: CcsTheme.resolve(accentBlue),
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
                             letterSpacing: 0.6,
@@ -842,9 +847,9 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                               ? 'Next to source files (default for each recording)'
                               : _outputDirectory!,
                           style: TextStyle(
-                            color: _outputDirectory == null
+                            color: CcsTheme.resolve(_outputDirectory == null
                                 ? textMuted
-                                : const Color(0xFF1E293B),
+                                : const Color(0xFF1E293B)),
                             fontSize: 12,
                             fontWeight: _outputDirectory == null
                                 ? FontWeight.normal
@@ -882,7 +887,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                     const SizedBox(width: 6),
                     IconButton(
                       tooltip: 'Reset to default output location',
-                      icon: const Icon(Icons.clear, size: 16, color: textMuted),
+                      icon:  Icon(Icons.clear, size: 16, color: CcsTheme.resolve(textMuted)),
                       onPressed: _running
                           ? null
                           : () => setState(() => _outputDirectory = null),
@@ -1072,7 +1077,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
       margin: const EdgeInsets.fromLTRB(16, 4, 16, 6),
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: const Color(0xFFF0F4F8),
+        color: CcsTheme.resolve(const Color(0xFFF0F4F8), background: true),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: borderColor),
       ),
@@ -1080,9 +1085,9 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
         children: [
           for (var i = 0; i < stages.length; i++) ...[
             if (i > 0)
-              const Padding(
+               Padding(
                 padding: EdgeInsets.symmetric(horizontal: 2),
-                child: Icon(Icons.chevron_right, size: 16, color: borderColor),
+                child: Icon(Icons.chevron_right, size: 16, color: CcsTheme.resolve(borderColor)),
               ),
             Expanded(
               child: InkWell(
@@ -1094,9 +1099,9 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                   duration: const Duration(milliseconds: 160),
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
                   decoration: BoxDecoration(
-                    color: _batchActiveStage == stages[i].index
+                    color: CcsTheme.resolve(_batchActiveStage == stages[i].index
                         ? stages[i].color.withValues(alpha: 0.18)
-                        : Colors.transparent,
+                        : Colors.transparent, background: true),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
                       color: _batchActiveStage == stages[i].index
@@ -1111,11 +1116,11 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                       Icon(
                         stages[i].icon,
                         size: 14,
-                        color: stages[i].enabled
+                        color: CcsTheme.resolve(stages[i].enabled
                             ? (_batchActiveStage == stages[i].index
                                 ? stages[i].color
                                 : textMuted)
-                            : borderColor,
+                            : borderColor),
                       ),
                       const SizedBox(width: 6),
                       Flexible(
@@ -1123,11 +1128,11 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                           stages[i].title,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: stages[i].enabled
+                            color: CcsTheme.resolve(stages[i].enabled
                                 ? (_batchActiveStage == stages[i].index
                                     ? const Color(0xFF1E293B)
                                     : textMuted)
-                                : borderColor,
+                                : borderColor),
                             fontWeight: _batchActiveStage == stages[i].index
                                 ? FontWeight.bold
                                 : FontWeight.normal,
@@ -1139,17 +1144,17 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                         decoration: BoxDecoration(
-                          color: !stages[i].stageActive
+                          color: CcsTheme.resolve(!stages[i].stageActive
                               ? Colors.orange.withValues(alpha: 0.18)
-                              : stages[i].color.withValues(alpha: 0.15),
+                              : stages[i].color.withValues(alpha: 0.15), background: true),
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
                           stages[i].badge,
                           style: TextStyle(
-                            color: !stages[i].stageActive
+                            color: CcsTheme.resolve(!stages[i].stageActive
                                 ? const Color(0xFFD97706)
-                                : stages[i].color,
+                                : stages[i].color),
                             fontSize: 9.5,
                             fontWeight: FontWeight.w600,
                           ),
@@ -1183,7 +1188,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
     const textMuted = Color(0xFF64748B);
 
     return Material(
-      color: cardColor,
+      color: CcsTheme.resolve(cardColor, background: true),
       borderRadius: BorderRadius.circular(8),
       clipBehavior: Clip.antiAlias,
       child: Container(
@@ -1197,19 +1202,19 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.08),
-                border: const Border(bottom: BorderSide(color: borderColor)),
+                color: CcsTheme.resolve(color.withValues(alpha: 0.08), background: true),
+                border:  Border(bottom: BorderSide(color: CcsTheme.resolve(borderColor, border: true))),
               ),
               child: Row(
                 children: [
-                  Icon(icon, size: 16, color: stageEnabled ? color : textMuted),
+                  Icon(icon, size: 16, color: CcsTheme.resolve(stageEnabled ? color : textMuted)),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       title,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: stageEnabled ? color : textMuted,
+                        color: CcsTheme.resolve(stageEnabled ? color : textMuted),
                         fontSize: 13,
                         fontWeight: FontWeight.bold,
                       ),
@@ -1224,9 +1229,9 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(
-                          color: stageEnabled
+                          color: CcsTheme.resolve(stageEnabled
                               ? color.withValues(alpha: 0.18)
-                              : const Color(0xFFF0F4F8),
+                              : const Color(0xFFF0F4F8), background: true),
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
                             color: stageEnabled
@@ -1240,7 +1245,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                             Icon(
                               stageEnabled ? Icons.check_circle : Icons.do_not_disturb_on,
                               size: 13,
-                              color: stageEnabled ? color : textMuted,
+                              color: CcsTheme.resolve(stageEnabled ? color : textMuted),
                             ),
                             const SizedBox(width: 4),
                             Text(
@@ -1248,7 +1253,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                               style: TextStyle(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w600,
-                                color: stageEnabled ? color : textMuted,
+                                color: CcsTheme.resolve(stageEnabled ? color : textMuted),
                               ),
                             ),
                           ],
@@ -1267,8 +1272,8 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(10),
-              decoration: const BoxDecoration(
-                border: Border(top: BorderSide(color: borderColor)),
+              decoration:  BoxDecoration(
+                border: Border(top: BorderSide(color: CcsTheme.resolve(borderColor, border: true))),
               ),
               child: Row(
                 children: [
@@ -1290,8 +1295,8 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                         overflow: TextOverflow.ellipsis,
                       ),
                       style: FilledButton.styleFrom(
-                        backgroundColor: color,
-                        foregroundColor: Colors.white,
+                        backgroundColor: CcsTheme.resolve(color, background: true),
+                        foregroundColor: CcsTheme.resolve(Colors.white),
                         disabledBackgroundColor: const Color(0xFFE2E8F0),
                         padding: const EdgeInsets.symmetric(vertical: 10),
                       ),
@@ -1337,8 +1342,8 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
           children: [
             Text(
               'Files (${_prepFiles.length})',
-              style: const TextStyle(
-                color: textMuted,
+              style:  TextStyle(
+                color: CcsTheme.resolve(textMuted),
                 fontSize: 10,
                 fontWeight: FontWeight.bold,
               ),
@@ -1387,9 +1392,9 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                     padding: EdgeInsets.zero,
                     minimumSize: const Size(40, 24),
                   ),
-                  child: const Text(
+                  child:  Text(
                     'Clear',
-                    style: TextStyle(color: Colors.red, fontSize: 11),
+                    style: TextStyle(color: CcsTheme.resolve(Colors.red), fontSize: 11),
                   ),
                 ),
               ],
@@ -1400,15 +1405,15 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
         Container(
           height: 110,
           decoration: BoxDecoration(
-            color: const Color(0xFFF0F4F8),
+            color: CcsTheme.resolve(const Color(0xFFF0F4F8), background: true),
             borderRadius: BorderRadius.circular(6),
             border: Border.all(color: borderColor),
           ),
           child: _prepFiles.isEmpty
-              ? const Center(
+              ?  Center(
                   child: Text(
                     'No raw files queued for preprocessing',
-                    style: TextStyle(color: textMuted, fontSize: 11),
+                    style: TextStyle(color: CcsTheme.resolve(textMuted), fontSize: 11),
                   ),
                 )
               : ListView.builder(
@@ -1431,10 +1436,10 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                 ),
         ),
         const SizedBox(height: 10),
-        const Text(
+         Text(
           'BATCH PARAMETERS · SHARED WITH SINGLE RECORDING',
           style: TextStyle(
-            color: textMuted,
+            color: CcsTheme.resolve(textMuted),
             fontSize: 9.5,
             fontWeight: FontWeight.bold,
             letterSpacing: 0.6,
@@ -1448,9 +1453,9 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
             '1. Channel setup & montage',
             style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
           ),
-          subtitle: const Text(
+          subtitle:  Text(
             'Average reference & bad channel interpolation for scalp topographies',
-            style: TextStyle(fontSize: 10.5, color: textMuted),
+            style: TextStyle(fontSize: 10.5, color: CcsTheme.resolve(textMuted)),
           ),
           children: [
             CheckboxListTile(
@@ -1486,9 +1491,9 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
             '2. Filtering & signal preparation',
             style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
           ),
-          subtitle: const Text(
+          subtitle:  Text(
             'Microstate bandpass 2.0–20.0 Hz · GEDAI artifact removal',
-            style: TextStyle(fontSize: 10.5, color: textMuted),
+            style: TextStyle(fontSize: 10.5, color: CcsTheme.resolve(textMuted)),
           ),
           children: [
             CheckboxListTile(
@@ -1539,9 +1544,9 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
           dense: true,
           contentPadding: EdgeInsets.zero,
           controlAffinity: ListTileControlAffinity.leading,
-          title: const Text(
+          title:  Text(
             'Use Stage 1 outputs (or choose recordings directly)',
-            style: TextStyle(fontSize: 11, color: Color(0xFF1E293B)),
+            style: TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF1E293B))),
           ),
           value: _batchUseStage1Outputs,
           onChanged: _running
@@ -1551,9 +1556,9 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
         const SizedBox(height: 6),
         _sectionTitle('1', 'Input'),
         const SizedBox(height: 8),
-        const Text(
+         Text(
           'Batch inputs · shared template and per-recording results',
-          style: TextStyle(fontSize: 11, color: Color(0xFF475569)),
+          style: TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF475569))),
         ),
         const SizedBox(height: 10),
         Row(
@@ -1585,8 +1590,8 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
         const SizedBox(height: 6),
         Text(
           '${_batchPaths.length} files. One shared group template will be learned and back-fitted to every recording.',
-          style: const TextStyle(
-            color: Color(0xFF475569),
+          style:  TextStyle(
+            color: CcsTheme.resolve(Color(0xFF475569)),
             fontSize: 11,
           ),
         ),
@@ -1609,9 +1614,9 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
         const SizedBox(height: 16),
         _sectionTitle('2', 'Configure'),
         const SizedBox(height: 9),
-        const Text(
+         Text(
           'Number of states',
-          style: TextStyle(color: Color(0xFF475569), fontSize: 11),
+          style: TextStyle(color: CcsTheme.resolve(Color(0xFF475569)), fontSize: 11),
         ),
         const SizedBox(height: 6),
         Wrap(
@@ -1711,10 +1716,10 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
               : (v) => setState(() => _syntaxLegacyWindows = v!),
         ),
         const SizedBox(height: 8),
-        const Text(
+         Text(
           'Parity defaults: average reference, dataset normalization, 10 ms peak distance, 1.5 SD GFP threshold, modified k-means ×10, polarity ignored, CV models 3–8.',
           style: TextStyle(
-            color: Color(0xFF475569),
+            color: CcsTheme.resolve(Color(0xFF475569)),
             fontSize: 10.5,
             height: 1.4,
           ),
@@ -1735,7 +1740,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
           const SizedBox(height: 8),
           Text(
             _message,
-            style: const TextStyle(color: Color(0xFF475569), fontSize: 11),
+            style:  TextStyle(color: CcsTheme.resolve(Color(0xFF475569)), fontSize: 11),
           ),
         ],
       ],
@@ -1760,34 +1765,34 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
         Container(
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            color: accentBlue.withValues(alpha: 0.08),
+            color: CcsTheme.resolve(accentBlue.withValues(alpha: 0.08), background: true),
             borderRadius: BorderRadius.circular(6),
             border: Border.all(color: accentBlue.withValues(alpha: 0.3)),
           ),
-          child: const Text(
+          child:  Text(
             'Shared group canonical headmaps, global explained variance (GEV), state duration/coverage/occurrence, Markov transition matrices, and Lempel-Ziv / entropy syntax complexity.',
-            style: TextStyle(fontSize: 11, color: Color(0xFF475569)),
+            style: TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF475569))),
           ),
         ),
         const SizedBox(height: 14),
         if (_result == null)
-          const Text(
+           Text(
             'Run Stage 3 Microstate Analysis to inspect canonical maps, per-recording state dynamics, transition graphs, and CSV exports.',
-            style: TextStyle(fontSize: 11, color: Color(0xFF475569)),
+            style: TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF475569))),
           )
         else ...[
           Text(
             '✓ ${_result!.selectedStates}-state group template computed across ${_result!.recordings.length} recording(s).',
-            style: const TextStyle(
+            style:  TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.bold,
-              color: Color(0xFF10B981),
+              color: CcsTheme.resolve(Color(0xFF10B981)),
             ),
           ),
           const SizedBox(height: 8),
           Text(
             'Output folder: ${_result!.outputDirectory}',
-            style: const TextStyle(fontSize: 11, color: Color(0xFF475569)),
+            style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF475569))),
           ),
         ],
       ],
@@ -1796,25 +1801,27 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
 
   Widget _buildInteractiveMicrostateLayout(BuildContext context) => Row(
     children: [
-      SizedBox(
+      Offstage(
+        offstage: !widget.showSidePanel,
+        child: SizedBox(
         width: 300,
         child: Material(
-          color: const Color(0xFFF0F4F8),
+          color: CcsTheme.resolve(const Color(0xFFF0F4F8), background: true),
           child: ListView(
             padding: const EdgeInsets.all(14),
             children: [
-              const Text(
+               Text(
                 'MICROSTATE ANALYSIS',
                 style: TextStyle(
-                  color: Color(0xFF06B6D4),
+                  color: CcsTheme.resolve(Color(0xFF06B6D4)),
                   fontWeight: FontWeight.bold,
                   letterSpacing: .8,
                 ),
               ),
               const SizedBox(height: 4),
-              const Text(
+               Text(
                 'Canonical maps, temporal dynamics, and sequence complexity',
-                style: TextStyle(color: Color(0xFF475569), fontSize: 11),
+                style: TextStyle(color: CcsTheme.resolve(Color(0xFF475569)), fontSize: 11),
               ),
               const SizedBox(height: 14),
               _workflowProgress(),
@@ -1826,7 +1833,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                 _batch
                     ? 'Batch inputs · shared template and per-recording results'
                     : 'Active recording · use Batch Workspace → Microstates for multiple files',
-                style: const TextStyle(fontSize: 11, color: Color(0xFF475569)),
+                style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF475569))),
               ),
               const SizedBox(height: 12),
               if (!_batch)
@@ -1900,8 +1907,8 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                 const SizedBox(height: 6),
                 Text(
                   '${_batchPaths.length} files. One shared group template will be learned and back-fitted to every recording.',
-                  style: const TextStyle(
-                    color: Color(0xFF475569),
+                  style:  TextStyle(
+                    color: CcsTheme.resolve(Color(0xFF475569)),
                     fontSize: 11,
                   ),
                 ),
@@ -1925,9 +1932,9 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
               const SizedBox(height: 18),
               _sectionTitle('2', 'Configure'),
               const SizedBox(height: 9),
-              const Text(
+               Text(
                 'Number of states',
-                style: TextStyle(color: Color(0xFF475569), fontSize: 11),
+                style: TextStyle(color: CcsTheme.resolve(Color(0xFF475569)), fontSize: 11),
               ),
               const SizedBox(height: 6),
               Wrap(
@@ -1956,10 +1963,10 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                   const SizedBox(height: 8),
                   _field(_segment, 'Minimum segment (ms)'),
                   const SizedBox(height: 9),
-                  const Text(
+                   Text(
                     'Parity defaults: average reference, dataset normalization, 10 ms peak distance, 1.5 SD GFP threshold, modified k-means ×10, polarity ignored, CV models 3–8.',
                     style: TextStyle(
-                      color: Color(0xFF475569),
+                      color: CcsTheme.resolve(Color(0xFF475569)),
                       fontSize: 10.5,
                       height: 1.4,
                     ),
@@ -2052,8 +2059,8 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                 const SizedBox(height: 8),
                 Text(
                   _message,
-                  style: const TextStyle(
-                    color: Color(0xFF475569),
+                  style:  TextStyle(
+                    color: CcsTheme.resolve(Color(0xFF475569)),
                     fontSize: 11,
                   ),
                 ),
@@ -2062,7 +2069,8 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
           ),
         ),
       ),
-      const VerticalDivider(width: 1),
+      ),
+      if (widget.showSidePanel) const VerticalDivider(width: 1),
       Expanded(
         child: _running
             ? Center(
@@ -2091,12 +2099,12 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                         width: 64,
                         height: 64,
                         decoration: BoxDecoration(
-                          color: const Color(0xFF06B6D4).withValues(alpha: .12),
+                          color: CcsTheme.resolve(const Color(0xFF06B6D4).withValues(alpha: .12), background: true),
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(
+                        child:  Icon(
                           Icons.grain,
-                          color: Color(0xFF06B6D4),
+                          color: CcsTheme.resolve(Color(0xFF06B6D4)),
                           size: 30,
                         ),
                       ),
@@ -2110,10 +2118,10 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                         style: Theme.of(context).textTheme.titleLarge,
                       ),
                       const SizedBox(height: 8),
-                      const Text(
+                       Text(
                         'Results will organize canonical headmaps, fit quality, state dynamics, transition probabilities, and complexity metrics in one workspace.',
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: Color(0xFF475569), height: 1.5),
+                        style: TextStyle(color: CcsTheme.resolve(Color(0xFF475569)), height: 1.5),
                       ),
                     ],
                   ),
@@ -2159,7 +2167,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
         const SizedBox(height: 12),
         SizedBox(
           height: 250.0 * (result.prototypes.length / 4).ceil(),
-          child: CustomPaint(
+          child: ScientificPlotSurface(child: CustomPaint(
             painter: _TopographyPainter(
               result.channelPositions,
               result.prototypes,
@@ -2167,7 +2175,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
               result.stateLabels,
               _mapSubtitles(result, recording),
             ),
-          ),
+          )),
         ),
         Text(
           [
@@ -2180,7 +2188,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
               'U = unmatched: this state did not reach |r| > 0.5 with the remaining template maps.',
           ].join(' '),
           textAlign: TextAlign.center,
-          style: const TextStyle(color: Color(0xFF475569), fontSize: 11),
+          style:  TextStyle(color: CcsTheme.resolve(Color(0xFF475569)), fontSize: 11),
         ),
         const SizedBox(height: 14),
         Text(
@@ -2192,7 +2200,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
         ),
         Text(
           'GEV ${(recording.gevTotal * 100).toStringAsFixed(2)}%  ·  normalized LZ ${_n(recording.sequenceMetrics['normalized_lz'])}  ·  MDV ${_n(recording.sequenceMetrics['duration_variance_samples2'])}  ·  entropy production ${_n(recording.sequenceMetrics['entropy_production'])}',
-          style: const TextStyle(color: Color(0xFF475569)),
+          style:  TextStyle(color: CcsTheme.resolve(Color(0xFF475569))),
         ),
         const SizedBox(height: 10),
         _timelineExplorer(result, recording),
@@ -2250,7 +2258,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
         const SizedBox(height: 12),
         Text(
           'Exports: MicrostateGroupStates.csv, MicrostateGroupSyntax.csv, MicrostateGroupTransitions.csv, GroupTables_README.txt, MicrostateDictionaryDiscovery.csv, MicrostateSyntax.csv, per-recording samples.csv (labels/GFP/fit), microstates.json, MicrostateAnalysisResults.csv, MicrostateSequenceMetrics.csv, MicrostateTransitions.csv, template topographies SVG, and per-recording sequence SVG in ${result.outputDirectory}',
-          style: const TextStyle(color: Color(0xFF475569), fontSize: 11),
+          style:  TextStyle(color: CcsTheme.resolve(Color(0xFF475569)), fontSize: 11),
         ),
       ],
     );
@@ -2311,7 +2319,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
       ),
     ];
     return Card(
-      color: const Color(0xFFF0F4F8),
+      color: CcsTheme.resolve(const Color(0xFFF0F4F8), background: true),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -2319,10 +2327,10 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
           children: [
             Text('How to read this result', style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: 4),
-            const Text(
+             Text(
               'Microstates: the scalp pattern of the EEG at every moment is assigned to one of a few recurring patterns. '
               'This page shows the patterns (heads), how the recording moves between them over time, and how regular that sequence is.',
-              style: TextStyle(fontSize: 12, color: Color(0xFF475569), height: 1.4),
+              style: TextStyle(fontSize: 12, color: CcsTheme.resolve(Color(0xFF475569)), height: 1.4),
             ),
             const SizedBox(height: 8),
             for (final (title, text) in lines)
@@ -2335,10 +2343,10 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                       width: 118,
                       child: Text(
                         title,
-                        style: const TextStyle(
+                        style:  TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          color: Color(0xFF38BDF8),
+                          color: CcsTheme.resolve(Color(0xFF38BDF8)),
                         ),
                       ),
                     ),
@@ -2384,11 +2392,11 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
       children: [
         Text('State sequences · $len state visits per word', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 4),
-        const Text(
+         Text(
           'A “word” is a run of consecutive microstates (staying in a state does not count, so A A A B C → A B C). '
           'Syntax asks whether the recording visits states in more (or less) structured orders than chance. '
           'Words are grouped by how varied they are: a low entropy word uses fewer distinct states more often; a highest-entropy word visits all different states. Entropy describes state counts within a word, not its exact order.',
-          style: TextStyle(fontSize: 12, color: Color(0xFF475569), height: 1.4),
+          style: TextStyle(fontSize: 12, color: CcsTheme.resolve(Color(0xFF475569)), height: 1.4),
         ),
         const SizedBox(height: 8),
         Text('Example: ${List.generate(len, (i) => i.isEven ? 'A' : 'B').join(' → ')} repeatedly alternates two maps. ${List.generate(len, (i) => String.fromCharCode(65 + i % k)).join(' → ')} visits different maps. Each sliding word is counted; classes combine many sequences with the same state-count distribution.', style: const TextStyle(fontSize: 12)),
@@ -2397,7 +2405,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
           width: double.infinity,
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            color: (share < .1 ? const Color(0x33F59E0B) : const Color(0x3322C55E)),
+            color: CcsTheme.resolve((share < .1 ? const Color(0x33F59E0B) : const Color(0x3322C55E)), background: true),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Text(
@@ -2411,13 +2419,13 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
         for (final w in warnings.where((w) => !w.startsWith('Only ')))
           Padding(
             padding: const EdgeInsets.only(top: 4),
-            child: Text(w, style: const TextStyle(color: Colors.orange, fontSize: 11)),
+            child: Text(w, style:  TextStyle(color: CcsTheme.resolve(Colors.orange), fontSize: 11)),
           ),
         const SizedBox(height: 10),
         if (classes.isNotEmpty) ...[
           const Text('Share of words · example sequence for each entropy class', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
-          SizedBox(height: 200, child: CustomPaint(painter: _SyntaxBarsPainter(classes, examples), child: const SizedBox.expand())),
+          SizedBox(height: 200, child: ScientificPlotSurface(child: CustomPaint(painter: _SyntaxBarsPainter(classes, examples), child: const SizedBox.expand()))),
           Wrap(
             spacing: 14,
             children: const [
@@ -2517,7 +2525,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
               ),
             ],
           ),
-        Text('Sample labels, GFP and fit: ${recording.sampleCsv}', style: const TextStyle(fontSize: 11, color: Color(0xFF475569))),
+        Text('Sample labels, GFP and fit: ${recording.sampleCsv}', style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF475569)))),
       ],
     );
   }
@@ -2596,11 +2604,11 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
           onSelectionChanged: (v) => setState(() => _transitionMode = v.first),
         ),
         const SizedBox(height: 6),
-        Text(blurbs[_transitionMode], style: const TextStyle(fontSize: 12, color: Color(0xFF475569), height: 1.4)),
+        Text(blurbs[_transitionMode], style:  TextStyle(fontSize: 12, color: CcsTheme.resolve(Color(0xFF475569)), height: 1.4)),
         const SizedBox(height: 6),
         SizedBox(
           height: 320,
-          child: CustomPaint(painter: _TransitionPainter(matrix, labels, _transitionMode), child: const SizedBox.expand()),
+          child: ScientificPlotSurface(child: CustomPaint(painter: _TransitionPainter(matrix, labels, _transitionMode), child: const SizedBox.expand())),
         ),
         Text(
           [
@@ -2640,7 +2648,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
     final source = _recordingFor(recording);
 
     return Card(
-      color: const Color(0xFFF0F4F8),
+      color: CcsTheme.resolve(const Color(0xFFF0F4F8), background: true),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -2655,15 +2663,15 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                 const SizedBox(width: 10),
                 Text(
                   '${_time(start)} – ${_time(start + window)}',
-                  style: const TextStyle(
-                    color: Color(0xFF475569),
+                  style:  TextStyle(
+                    color: CcsTheme.resolve(Color(0xFF475569)),
                     fontSize: 11,
                   ),
                 ),
                 const Spacer(),
-                const Text(
+                 Text(
                   'Window',
-                  style: TextStyle(color: Color(0xFF475569), fontSize: 11),
+                  style: TextStyle(color: CcsTheme.resolve(Color(0xFF475569)), fontSize: 11),
                 ),
                 const SizedBox(width: 6),
                 DropdownButton<double>(
@@ -2692,9 +2700,9 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                 ),
               ],
             ),
-            const Text(
+             Text(
               'Similarity traces (tap a state to show or hide it)',
-              style: TextStyle(color: Color(0xFF475569), fontSize: 10),
+              style: TextStyle(color: CcsTheme.resolve(Color(0xFF475569)), fontSize: 10),
             ),
             Wrap(
               spacing: 12,
@@ -2705,13 +2713,13 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                     visualDensity: VisualDensity.compact,
                     materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     selected: _similarityOverlay ? !_hiddenSimilarityStates.contains(index) : index == _similarityState,
-                    selectedColor: _stateColors[index % _stateColors.length]
-                        .withValues(alpha: .35),
+                    selectedColor: CcsTheme.resolve(_stateColors[index % _stateColors.length]
+                        .withValues(alpha: .35), background: true),
                     avatar: Container(
                       width: 9,
                       height: 9,
                       decoration: BoxDecoration(
-                        color: _stateColors[index % _stateColors.length],
+                        color: CcsTheme.resolve(_stateColors[index % _stateColors.length], background: true),
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
@@ -2738,7 +2746,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                 child: SizedBox(
                   height: 34,
                   width: double.infinity,
-                  child: CustomPaint(
+                  child: ScientificPlotSurface(child: CustomPaint(
                     painter: _TimelineSequencePainter(
                       recording.sequence,
                       startSample,
@@ -2746,7 +2754,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                       start,
                       window,
                     ),
-                  ),
+                  )),
                 ),
               ),
             ),
@@ -2761,10 +2769,10 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
             if (source != null) ...[
               Row(
                 children: [
-                  const Text(
+                   Text(
                     'EEG waveform',
                     style: TextStyle(
-                      color: Color(0xFF475569),
+                      color: CcsTheme.resolve(Color(0xFF475569)),
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
                     ),
@@ -2773,9 +2781,9 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                   IconButton(tooltip: 'Previous channels', onPressed: _timelineChannelOffset > 0 ? () => setState(() => _timelineChannelOffset = math.max(0, _timelineChannelOffset - _timelineWaveformChannels)) : null, icon: const Icon(Icons.chevron_left)),
                   Text('${_timelineChannelOffset + 1}–${math.min(source.labels.length, _timelineChannelOffset + _timelineWaveformChannels)}'),
                   IconButton(tooltip: 'Next channels', onPressed: _timelineChannelOffset + _timelineWaveformChannels < source.labels.length ? () => setState(() => _timelineChannelOffset += _timelineWaveformChannels) : null, icon: const Icon(Icons.chevron_right)),
-                  const Text(
+                   Text(
                     'Visible channels',
-                    style: TextStyle(color: Color(0xFF64748B), fontSize: 10),
+                    style: TextStyle(color: CcsTheme.resolve(Color(0xFF64748B)), fontSize: 10),
                   ),
                   const SizedBox(width: 6),
                   DropdownButton<int>(
@@ -2792,7 +2800,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
               ),
               SizedBox(
                 height: math.max(230, _timelineWaveformChannels * 44),
-                child: CustomPaint(
+                child: ScientificPlotSurface(child: CustomPaint(
                   painter: _MicrostateWaveformPainter(
                     source,
                     start,
@@ -2801,33 +2809,33 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                     _timelineChannelOffset,
                   ),
                   size: Size.infinite,
-                ),
+                )),
               ),
             ],
             const SizedBox(height: 8),
-            const Text(
+             Text(
               'Similarity to scalp patterns',
               style: TextStyle(
-                color: Color(0xFF475569),
+                color: CcsTheme.resolve(Color(0xFF475569)),
                 fontSize: 11,
                 fontWeight: FontWeight.bold,
               ),
             ),
-            const Text(
+             Text(
               'Select a state chip above to inspect its trace. Values are relative similarity (0–1), not a probability of brain activity. Overlay is optional.',
-              style: TextStyle(color: Color(0xFF64748B), fontSize: 10),
+              style: TextStyle(color: CcsTheme.resolve(Color(0xFF64748B)), fontSize: 10),
             ),
             SwitchListTile(dense: true, title: const Text('Overlay selected state traces'), value: _similarityOverlay, onChanged: (v) => setState(() => _similarityOverlay = v)),
             SizedBox(
               height: 190,
               child: recording.stateProbabilities.isEmpty
-                  ? const Center(
+                  ?  Center(
                       child: Text(
                         'Re-run this analysis to generate similarity traces.',
-                        style: TextStyle(color: Color(0xFF475569)),
+                        style: TextStyle(color: CcsTheme.resolve(Color(0xFF475569))),
                       ),
                     )
-                  : CustomPaint(
+                  : ScientificPlotSurface(child: CustomPaint(
                       painter: _ProbabilityPainter(
                         recording.stateProbabilities,
                         startSample,
@@ -2837,7 +2845,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                         _similarityOverlay ? {..._hiddenSimilarityStates} : {for (var i = 0; i < recording.stateProbabilities.length; i++) if (i != _similarityState) i},
                       ),
                       size: Size.infinite,
-                    ),
+                    )),
             ),
           ],
         ),
@@ -2874,17 +2882,17 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
       children: [
         CircleAvatar(
           radius: 11,
-          backgroundColor: complete
+          backgroundColor: CcsTheme.resolve(complete
               ? const Color(0xFF06B6D4)
-              : const Color(0xFFFFFFFF),
+              : const Color(0xFFFFFFFF), background: true),
           child: complete
-              ? const Icon(Icons.check, size: 13, color: Colors.black)
+              ?  Icon(Icons.check, size: 13, color: CcsTheme.resolve(Colors.black))
               : Text(number, style: const TextStyle(fontSize: 10)),
         ),
         const SizedBox(height: 4),
         Text(
           label,
-          style: const TextStyle(color: Color(0xFF475569), fontSize: 9),
+          style:  TextStyle(color: CcsTheme.resolve(Color(0xFF475569)), fontSize: 9),
         ),
       ],
     ),
@@ -2894,7 +2902,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
     child: Container(
       height: 1,
       margin: const EdgeInsets.only(bottom: 16),
-      color: active ? const Color(0xFF06B6D4) : const Color(0xFFCBD5E1),
+      color: CcsTheme.resolve(active ? const Color(0xFF06B6D4) : const Color(0xFFCBD5E1), background: true),
     ),
   );
 
@@ -2905,13 +2913,13 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
         height: 20,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: const Color(0xFF06B6D4).withValues(alpha: .14),
+          color: CcsTheme.resolve(const Color(0xFF06B6D4).withValues(alpha: .14), background: true),
           borderRadius: BorderRadius.circular(5),
         ),
         child: Text(
           number,
-          style: const TextStyle(
-            color: Color(0xFF06B6D4),
+          style:  TextStyle(
+            color: CcsTheme.resolve(Color(0xFF06B6D4)),
             fontSize: 10,
             fontWeight: FontWeight.bold,
           ),
@@ -2928,12 +2936,12 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
   Widget _info(String text) => Container(
     padding: const EdgeInsets.all(9),
     decoration: BoxDecoration(
-      color: const Color(0xFFF8F9FB),
+      color: CcsTheme.resolve(const Color(0xFFF8F9FB), background: true),
       borderRadius: BorderRadius.circular(6),
     ),
     child: Text(
       text,
-      style: const TextStyle(color: Color(0xFF475569), fontSize: 11),
+      style:  TextStyle(color: CcsTheme.resolve(Color(0xFF475569)), fontSize: 11),
     ),
   );
   Widget _field(TextEditingController c, String label) => TextField(
@@ -3258,81 +3266,22 @@ class _TopographyPainter extends CustomPainter {
         cellHeight * (row + .52),
       );
       final radius = math.min(cellWidth * .36, cellHeight * .32);
-      final head = Path()
-        ..addOval(Rect.fromCircle(center: center, radius: radius));
+      const res = 64;
+      final absmax = map.where((x) => x.isFinite)
+          .fold<double>(1e-12, (max, x) => math.max(max, x.abs()));
+      final grid = List.generate(res * res, (i) => _interpolate(
+          -1 + 2 * (i % res) / (res - 1),
+          -1 + 2 * (i ~/ res) / (res - 1), map));
       c.save();
-      c.clipPath(head);
-      const grid = 84;
-      final step = radius * 2 / grid;
-      final absmax = map
-          .map((x) => x.abs())
-          .fold<double>(0, math.max)
-          .clamp(1e-12, double.infinity);
-      for (var gy = 0; gy < grid; gy++) {
-        for (var gx = 0; gx < grid; gx++) {
-          final x = -1 + (gx + .5) * 2 / grid;
-          final y = 1 - (gy + .5) * 2 / grid;
-          if (x * x + y * y > 1) continue;
-          final value = _interpolate(x, y, map) / absmax;
-          c.drawRect(
-            Rect.fromLTWH(
-              center.dx - radius + gx * step,
-              center.dy - radius + gy * step,
-              step + .5,
-              step + .5,
-            ),
-            Paint()..color = _diverging(value),
-          );
-        }
+      c.translate(center.dx, center.dy);
+      c.scale(radius, -radius);
+      paintScalpField(c, 1, grid, res, kMplColormaps['RdBu_r']!,
+          -absmax, absmax, pixel: 1 / radius);
+      paintScalpOutline(c, 1, 1.25 / radius);
+      for (final p in positions) {
+        paintScalpSensor(c, Offset(p.x, p.y), 1, 1 / radius);
       }
       c.restore();
-      c.drawCircle(
-        center,
-        radius,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3
-          ..color = _stateColors[s % _stateColors.length],
-      );
-      // Nose and ears follow the conventional EEGLAB topoplot silhouette.
-      c.drawPath(
-        Path()
-          ..moveTo(center.dx - radius * .16, center.dy - radius * .96)
-          ..lineTo(center.dx, center.dy - radius * 1.18)
-          ..lineTo(center.dx + radius * .16, center.dy - radius * .96),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.8
-          ..color = const Color(0xFFE2E8F0),
-      );
-      for (final side in [-1.0, 1.0]) {
-        c.drawPath(
-          Path()
-            ..moveTo(center.dx + side * radius, center.dy - radius * .25)
-            ..cubicTo(
-              center.dx + side * radius * 1.14,
-              center.dy - radius * .18,
-              center.dx + side * radius * 1.14,
-              center.dy + radius * .18,
-              center.dx + side * radius,
-              center.dy + radius * .28,
-            ),
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.5
-            ..color = const Color(0xFFE2E8F0),
-        );
-      }
-      for (final position in positions) {
-        // electrodes beyond the head outline (e.g. ear / reference sites) are not drawn
-        if (position.x * position.x + position.y * position.y > 1.02) continue;
-        c.drawCircle(
-          center +
-              Offset(position.x * radius, -position.y * radius),
-          math.max(1.2, radius * .022),
-          Paint()..color = const Color(0xFFF8FAFC),
-        );
-      }
       final correlation = s < correlations.length ? correlations[s] : null;
       final tp = TextPainter(
         text: TextSpan(
@@ -3352,25 +3301,11 @@ class _TopographyPainter extends CustomPainter {
       final barWidth = radius * 1.25;
       final barLeft = center.dx - barWidth / 2;
       final barTop = row * cellHeight + cellHeight - 13;
-      const colorSteps = 36;
-      for (var i = 0; i < colorSteps; i++) {
-        c.drawRect(
-          Rect.fromLTWH(
-            barLeft + i * barWidth / colorSteps,
-            barTop,
-            barWidth / colorSteps + .5,
-            6,
-          ),
-          Paint()..color = _diverging(-1 + 2 * i / (colorSteps - 1)),
-        );
-      }
-      c.drawRect(
-        Rect.fromLTWH(barLeft, barTop, barWidth, 6),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = .6
-          ..color = const Color(0xFF475569),
-      );
+      c.save();
+      c.translate(barLeft + barWidth, barTop);
+      c.rotate(math.pi / 2);
+      paintColorbar(c, Rect.fromLTWH(0, 0, 6, barWidth));
+      c.restore();
       for (final (text, x, anchorRight) in [
         ('−max', barLeft - 3, true),
         ('0', barLeft + barWidth / 2, null),
@@ -3406,12 +3341,6 @@ class _TopographyPainter extends CustomPainter {
     return weighted / weights;
   }
 
-  Color _diverging(double value) {
-    final v = value.clamp(-1.0, 1.0);
-    if (v < 0) return Color.lerp(const Color(0xFF3B4CC0), Colors.white, v + 1)!;
-    return Color.lerp(Colors.white, const Color(0xFFB40426), v)!;
-  }
-
   @override
   bool shouldRepaint(covariant _TopographyPainter old) =>
       old.maps != maps || old.positions != positions || old.subtitles != subtitles;
@@ -3425,9 +3354,9 @@ class _Swatch extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      Container(width: 10, height: 10, color: color),
+      Container(width: 10, height: 10, color: CcsTheme.resolve(color, background: true)),
       const SizedBox(width: 4),
-      Text(label, style: const TextStyle(fontSize: 11, color: Color(0xFF475569))),
+      Text(label, style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF475569)))),
     ],
   );
 }

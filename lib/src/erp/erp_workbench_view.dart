@@ -1,3 +1,4 @@
+import '../theme.dart';
 import 'erp_core_presets.dart';
 import 'erp_image_panel.dart';
 import 'ersp_itc_panel.dart';
@@ -14,6 +15,8 @@ import '../recording_details.dart';
 import '../group_statistics.dart';
 import '../filtered_file_picker.dart';
 import 'workbench_service.dart';
+import 'workbench_event_counts.dart';
+import 'analysis_output.dart';
 import 'workbench_figures.dart';
 import 'workbench_report.dart';
 import 'stim_epochs.dart' show markerListContains;
@@ -73,7 +76,7 @@ class ErpConditionConfig {
 /// Top-level worker to read & decode a small batch of `.ccserp` / `erp_results.json`
 /// files off the UI isolate without capturing Flutter `State` or `BuildContext`.
 Future<List<Map<String, dynamic>>> _decodeErpChunkInWorker(
-  ({List<String> paths, bool stripGroups}) args,
+  ({List<String> paths, bool stripGroups, bool folderSessions}) args,
 ) async {
   final out = <Map<String, dynamic>>[];
   for (final p in args.paths) {
@@ -86,6 +89,12 @@ Future<List<Map<String, dynamic>>> _decodeErpChunkInWorker(
           // dropping per-file `groups` avoids holding duplicate wave arrays.
           val.remove('groups');
         }
+        if (args.folderSessions) {
+          final session = File(p).parent.uri.pathSegments.where((part) => part.isNotEmpty).last;
+          for (final file in val['files'] as List? ?? const []) {
+            if (file is Map) file['session'] = session;
+          }
+        }
         out.add(val);
       }
     } catch (_) {}
@@ -97,9 +106,10 @@ Future<List<Map<String, dynamic>>> _decodeErpChunkInWorker(
 /// from capturing `this` (`State` -> `BuildContext` -> `WidgetsFlutterBinding`).
 Future<List<Map<String, dynamic>>> decodeErpChunkInIsolate(
   List<String> paths,
-  bool stripGroups,
-) => Isolate.run(
-      () => _decodeErpChunkInWorker((paths: paths, stripGroups: stripGroups)),
+  bool stripGroups, {
+  bool folderSessions = false,
+}) => Isolate.run(
+      () => _decodeErpChunkInWorker((paths: paths, stripGroups: stripGroups, folderSessions: folderSessions)),
     );
 
 Future<Map<String, dynamic>> mergeErpResultsInIsolate(
@@ -111,6 +121,7 @@ Future<Map<String, dynamic>> mergeErpResultsInIsolate(
 Future<({Map<String, dynamic> merged, int loadedFiles})> loadErpFolderInWorker(
   List<String> candidatePaths, {
   SendPort? progress,
+  bool folderSessions = false,
 }) async {
   // If a folder contains both a combined `erp_results.ccserp` (which can be
   // hundreds of MB) AND per-recording `*_erp_results.ccserp` files, load the
@@ -138,6 +149,7 @@ Future<({Map<String, dynamic> merged, int loadedFiles})> loadErpFolderInWorker(
         decodeErpChunkInIsolate(
           batch.sublist(i, math.min(i + chunkSize, batch.length)),
           paths.length > 1,
+          folderSessions: folderSessions,
         ),
     ]);
     for (final chunk in decoded) {
@@ -148,13 +160,30 @@ Future<({Map<String, dynamic> merged, int loadedFiles})> loadErpFolderInWorker(
   if (resultsList.isEmpty) {
     return (merged: <String, dynamic>{}, loadedFiles: 0);
   }
+  if (folderSessions) {
+    final grids = <String, String>{};
+    for (final result in resultsList) {
+      for (final file in (result['files'] as List? ?? const []).map(erpMap)) {
+        final task = '${file['task'] ?? 'Custom'}';
+        final signature = jsonEncode([
+          file['times'],
+          (file['condition_names'] as List? ?? const []).map((c) => '$c').toList()..sort(),
+        ]);
+        final previous = grids.putIfAbsent(task, () => signature);
+        if (previous != signature) {
+          throw const FormatException(
+              'Session waveforms need matching sample times and stimulus conditions. Re-epoch the recordings with common settings before pooling.');
+        }
+      }
+    }
+  }
   final merged = _ErpWorkbenchViewState.mergeErpResults(resultsList);
   return (merged: merged, loadedFiles: resultsList.length);
 }
 
-Future<void> _loadErpFolderWorker((SendPort, List<String>) args) async {
+Future<void> _loadErpFolderWorker((SendPort, List<String>, bool) args) async {
   try {
-    final result = await loadErpFolderInWorker(args.$2, progress: args.$1);
+    final result = await loadErpFolderInWorker(args.$2, progress: args.$1, folderSessions: args.$3);
     Isolate.exit(args.$1, {
       'merged': result.merged,
       'loadedFiles': result.loadedFiles,
@@ -190,12 +219,14 @@ class ErpWorkbenchView extends StatefulWidget {
     this.externalRoi,
     this.onRoiChanged,
     this.applyTransferredProtocol = false,
+    this.compactLayout = false,
   });
   final EegRecording? activeRecording;
   final AnalysisConfig? config;
   final List<String> extraFiles;
   final String? initialResultPath;
   final bool batchMode;
+  final bool compactLayout;
   final bool applyTransferredProtocol;
   final bool linkedReview;
   final String? linkedOutputDirectory;
@@ -252,6 +283,8 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
       _markerSearch = TextEditingController(),
       _componentLabel = TextEditingController();
   late final TabController _tabs;
+  bool _workflowCollapsed = false;
+  bool get _compactWorkflow => widget.compactLayout || _workflowCollapsed;
   String
   _task = 'Auto',
   _eventSource = 'auto',
@@ -265,7 +298,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
       _decoding = false,
       _generalization = false,
       _exportTrials = false,
-      _negativeUp = true,
+      _negativeUp = false,
       _significantOnly = true;
   double _progress = 0;
   double _displaySmoothing = 0;
@@ -339,34 +372,12 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
       _scanFiles.isNotEmpty && _scanFiles.every((f) => f['is_epoched'] == true);
 
   int _conditionTrialCount(ErpConditionConfig c) {
-    if (_isPrepared) {
-      return _scanFiles.fold<int>(
-        0,
-        (n, f) =>
-            n +
-            c.savedGroups.fold<int>(
-              0,
-              (sum, g) =>
-                  sum + (erpMap(f['marker_counts'])[g] as num? ?? 0).toInt(),
-            ),
-      );
-    } else {
-      final codes = c.codesController.text
-          .split(',')
-          .map((s) => s.trim())
-          .where((s) => s.isNotEmpty)
-          .toList();
-      return _scanFiles.fold<int>(
-        0,
-        (n, f) =>
-            n +
-            codes.fold<int>(
-              0,
-              (sum, code) =>
-                  sum + (erpMap(f['marker_counts'])[code] as num? ?? 0).toInt(),
-            ),
-      );
-    }
+    final selected = _isPrepared
+        ? c.savedGroups
+        : c.codesController.text.split(',').map((s) => s.trim());
+    return _scanFiles.fold<int>(0, (n, f) => n + workbenchConditionCount(
+      erpMap(f['marker_counts']), selected, savedEpochs: _isPrepared,
+    ));
   }
 
   int _savedGroupTrialCount(String group) => _scanFiles.fold<int>(
@@ -538,8 +549,8 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
       'fileName': fileName,
       'stem': stem,
       'subject': subject,
-      'session': sessionPart,
-      'label': '$subject · $sessionPart',
+      'session': '${f['session'] ?? sessionPart}',
+      'label': '$subject · ${f['session'] ?? sessionPart}',
     };
   }
 
@@ -552,26 +563,26 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
         margin: const EdgeInsets.only(bottom: 8),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
-          color: const Color(0xFFFFFFFF),
+          color: CcsTheme.resolve(const Color(0xFFFFFFFF), background: true),
           borderRadius: BorderRadius.circular(8),
           border: Border.all(color: Colors.cyan.withValues(alpha: 0.3)),
         ),
         child: Row(
           children: [
-            const Icon(Icons.groups, size: 18, color: const Color(0xFF0284C7)),
+             Icon(Icons.groups, size: 18, color: CcsTheme.resolve(const Color(0xFF0284C7))),
             const SizedBox(width: 8),
-            const Text(
+             Text(
               'Grand Average',
               style: TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 13,
-                color: const Color(0xFF0284C7),
+                color: CcsTheme.resolve(const Color(0xFF0284C7)),
               ),
             ),
             const SizedBox(width: 12),
             Text(
               '${d['n_files'] ?? current.length} recording(s) across ${d['n_subjects'] ?? current.length} subject(s)',
-              style: const TextStyle(fontSize: 12, color: Color(0xFF475569)),
+              style:  TextStyle(fontSize: 12, color: CcsTheme.resolve(Color(0xFF475569))),
             ),
             if (current.isNotEmpty) ...[
               const SizedBox(width: 12),
@@ -580,7 +591,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                   'Select any recording above to inspect individual traces.',
                   textAlign: TextAlign.right,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: Color(0xFF475569)),
+                  style: TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF475569))),
                 ),
               ),
             ],
@@ -600,7 +611,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: const Color(0xFFF0F4F8),
+        color: CcsTheme.resolve(const Color(0xFFF0F4F8), background: true),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: const Color(0xFF0284C7).withValues(alpha: 0.5)),
       ),
@@ -612,15 +623,15 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
-                  color: Colors.cyan.withValues(alpha: 0.2),
+                  color: CcsTheme.resolve(Colors.cyan.withValues(alpha: 0.2), background: true),
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Text(
                   'Recording ${idx + 1} of ${current.length}',
-                  style: const TextStyle(
+                  style:  TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
-                    color: const Color(0xFF0284C7),
+                    color: CcsTheme.resolve(const Color(0xFF0284C7)),
                   ),
                 ),
               ),
@@ -628,15 +639,15 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
-                  color: Colors.amber.withValues(alpha: 0.15),
+                  color: CcsTheme.resolve(Colors.amber.withValues(alpha: 0.15), background: true),
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Text(
                   'Subject: ${info['subject']}',
-                  style: const TextStyle(
+                  style:  TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
-                    color: const Color(0xFFD97706),
+                    color: CcsTheme.resolve(const Color(0xFFD97706)),
                   ),
                 ),
               ),
@@ -644,15 +655,15 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
-                  color: Colors.blue.withValues(alpha: 0.15),
+                  color: CcsTheme.resolve(Colors.blue.withValues(alpha: 0.15), background: true),
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Text(
                   'Session: ${info['session']}',
-                  style: const TextStyle(
+                  style:  TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
-                    color: const Color(0xFF3B6EA5),
+                    color: CcsTheme.resolve(const Color(0xFF3B6EA5)),
                   ),
                 ),
               ),
@@ -671,14 +682,14 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
           const SizedBox(height: 6),
           Row(
             children: [
-              const Icon(Icons.description_outlined, size: 14, color: Colors.grey),
+               Icon(Icons.description_outlined, size: 14, color: CcsTheme.resolve(Colors.grey)),
               const SizedBox(width: 6),
               Expanded(
                 child: Tooltip(
                   message: info['path'] ?? '',
                   child: Text(
                     '${info['fileName']}  ·  ${activeFile['n_a'] ?? 0} trials (${erpMap(d['profile'])['a_name'] ?? 'A'}), ${activeFile['n_b'] ?? 0} trials (${erpMap(d['profile'])['b_name'] ?? 'B'})',
-                    style: const TextStyle(fontSize: 11, color: Color(0xFF475569)),
+                    style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF475569))),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -737,6 +748,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
       _batchActiveStage = 3;
       _component = _groups.isEmpty ? '' : _groups.first['task'] as String;
       _output.text = File(widget.initialResultPath!).parent.path;
+      _syncStateFromLoadedErpResults(result);
     }
     final active = widget.activeRecording;
     if (active != null && File(active.path).existsSync())
@@ -765,7 +777,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
     if (widget.batchMode && widget.initialInspection != null && _result == null && _paths.isNotEmpty) {
       _batchActiveStage = _isPrepared ? 2 : 1;
     }
-    if (_paths.isNotEmpty && widget.initialInspection == null)
+    if (_result == null && _paths.isNotEmpty && widget.initialInspection == null)
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         await _inspect();
         if (mounted && widget.batchMode && _inspection != null && _result == null) {
@@ -905,6 +917,16 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
       'lsqr_tolerance': double.tryParse(_lsqrTolerance.text) ?? 1e-12,
       'lsqr_iterations': int.tryParse(_lsqrIterations.text) ?? 1000,
     };
+    // Refreshing the inventory must not replace a reviewed custom mapping with
+    // the filename-derived preset or a blank Custom profile.
+    if (inspection && _task == 'Custom' && _profile != null) {
+      options['profile_override'] = {..._profile!, 'conditions': [
+        for (final c in _conditions) {
+          'name': c.nameController.text.trim(),
+          'codes': c.codesController.text.split(',').map((v) => v.trim()).where((v) => v.isNotEmpty).toList(),
+        },
+      ]};
+    }
     if (!inspection && _profile != null) {
       final p = Map<String, dynamic>.from(_profile!);
       List<String> list(TextEditingController c) => c.text
@@ -914,7 +936,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
           .toList();
       double number(TextEditingController c) => double.parse(c.text) / 1000;
       p['component_name'] = _componentLabel.text.trim();
-      final valid = _validConditions;
+      final valid = _comparisonOrderedConditions();
       p['conditions'] = [
         for (final c in (valid.isNotEmpty ? valid : _conditions))
           {
@@ -1422,10 +1444,36 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
 
   void _syncStateFromLoadedErpResults(Map<String, dynamic> merged) {
     final files = (merged['files'] as List? ?? const []).map(erpMap).toList();
+    _paths
+      ..clear()
+      ..addAll(files.map((f) => '${f['path'] ?? ''}').where((path) => path.isNotEmpty).toSet());
+    _subjects.clear();
+    _participantGroups.clear();
+    _fileFactors.clear();
+    _factorNames.clear();
+    _excludedFactorFiles.clear();
+    _excludedLevelsByFactor.clear();
+    _primaryGroupFactor = null;
+    _erpSplitByFactor = null;
+    _resultsGroupFilter = null;
+    _inspection = null;
+    _waveformCache = null;
+    _previewInputKey = null;
+    _reviewedAverage = null;
+    _differenceA = null;
+    _differenceB = null;
+    _task = merged['options'] is Map
+        ? '${(merged['options'] as Map)['task'] ?? 'Auto'}'
+        : 'Auto';
+
     for (final f in files) {
       final path = '${f['path'] ?? ''}';
       final subject = '${f['subject'] ?? ''}';
       if (path.isNotEmpty && subject.isNotEmpty) _subjects[path] = subject;
+      final session = '${f['session'] ?? ''}'.trim();
+      if (path.isNotEmpty && session.isNotEmpty) {
+        _fileFactors[path] = {'Session': session};
+      }
       final group = '${f['group'] ?? ''}'.trim();
       if (subject.isNotEmpty && group.isNotEmpty) {
         _participantGroups.putIfAbsent(subject, () => group);
@@ -1477,11 +1525,17 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
         }
       }
     }
+    if (_fileFactors.isNotEmpty) _factorNames.add('Session');
+    if (_availableSplitFactors(files).contains('Session')) {
+      _erpSplitByFactor = 'Session';
+    }
     _storeWaveformCache(files);
   }
 
   Future<void> _openResult() async {
-    final picked = await FilePicker.pickFiles(
+    final picked = await pickFilteredFiles(
+      context,
+      dialogTitle: 'Open saved ERP analyses from one or more folders',
       type: FileType.custom,
       allowedExtensions: ['ccserp', 'json'],
       allowMultiple: true,
@@ -1529,14 +1583,14 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
 
   Future<void> _openResultFolder({String? directory}) async {
     final dirPath = directory ?? await pickDirectorySafe(
-      dialogTitle: 'Open ERP results folder',
+      dialogTitle: 'Open an ERP analysis or a parent folder of sessions',
       currentDirectory: _output.text,
       fallbackFilePath: _paths.firstOrNull,
     );
     if (dirPath == null || !mounted) return;
     // Group models use the compact measurement table, not saved waveforms.
     final tables = <String>[];
-    for (final folder in [Directory(dirPath), Directory('$dirPath/Group_Statistics')]) {
+    for (final folder in [Directory(dirPath), Directory('$dirPath/Group_Statistics'), Directory('$dirPath/Details/Group_Statistics')]) {
       if (!await folder.exists()) continue;
       await for (final entry in folder.list(followLinks: false)) {
         if (entry is File && entry.path.endsWith('_conditions_group_input.csv')) {
@@ -1574,26 +1628,45 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
     });
     try {
       final dir = Directory(dirPath);
-      final entries = await dir
-          .list(recursive: false, followLinks: false)
-          .where((e) => e is File)
-          .cast<File>()
-          .toList();
-      final candidates = entries
-          .where((f) {
-            final lower = f.path.toLowerCase();
-            return lower.endsWith('.ccserp') ||
-                (lower.endsWith('.json') && lower.contains('erp_results'));
-          })
-          .map((f) => f.path)
-          .toList()
-        ..sort();
+      Future<List<String>> savedFiles(Directory folder) async {
+        if (!await folder.exists()) return [];
+        final paths = await folder.list(followLinks: false).where((entry) {
+          final name = entry.path.toLowerCase();
+          return entry is File && (name.endsWith('.ccserp') ||
+              (name.endsWith('.json') && name.contains('erp_results')));
+        }).map((entry) => entry.path).toList();
+        return paths..sort();
+      }
+
+      var candidates = await savedFiles(dir);
+      var folderSessions = false;
+      if (candidates.isEmpty) {
+        candidates = await savedFiles(Directory('$dirPath/Details/Recordings'));
+      }
+
+      if (candidates.isEmpty) {
+        final sessions = <String>[];
+        await for (final child in dir.list(followLinks: false)) {
+          if (child is! Directory || child.uri.pathSegments.contains('Details')) continue;
+          for (final name in ['erp_results.ccserp', 'erp_results.json']) {
+            final analysis = File('${child.path}/$name');
+            if (await analysis.exists()) {
+              sessions.add(analysis.path);
+              break;
+            }
+          }
+        }
+        candidates = sessions..sort();
+        folderSessions = sessions.isNotEmpty;
+      }
 
       if (candidates.isEmpty) {
         if (mounted) {
           setState(
             () => _status =
-                'No .ccserp or erp_results.json files found in $dirPath',
+                'No saved ERP waveforms (.ccserp or erp_results.json) found in $dirPath. '
+                'Measurement CSVs and PDF reports cannot restore waveform plots. '
+                'Load the original saved waveform files, or recreate averages from the cleaned EEG using the original event mapping and trial settings.',
           );
         }
         return;
@@ -1613,6 +1686,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
       _folderLoader = await Isolate.spawn(_loadErpFolderWorker, (
         port.sendPort,
         paths,
+        folderSessions,
       ));
       Map<String, dynamic>? completed;
       await for (final message in port) {
@@ -1643,11 +1717,6 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
         setState(() => _status = 'No valid ERP results in $dirPath');
         return;
       }
-      final loadedPaths = [
-        for (final f in (merged['files'] as List? ?? []))
-          if (f is Map && (f['path']?.toString().isNotEmpty ?? false))
-            f['path'].toString(),
-      ];
       setState(() {
         _result = merged;
         _syncStateFromLoadedErpResults(merged);
@@ -1655,11 +1724,6 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
         _component = _groups.isEmpty ? '' : _groups.first['task'] as String;
         _file = null;
         _output.text = dirPath;
-        if (_paths.isEmpty && loadedPaths.isNotEmpty) {
-          _paths
-            ..clear()
-            ..addAll(loadedPaths);
-        }
         final nF = (merged['files'] as List? ?? []).length;
         _status =
             'Loaded $nF recording(s) from $loadedCount ERP file(s) in $dirPath.';
@@ -1865,7 +1929,8 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
               '${c.name}:${_isPrepared ? c.savedGroups.join("+") : c.codesController.text.trim()}',
         )
         .join('|');
-    return '$_task|$_eventSource|$_regroupEpochs|$_correct|${_reject.text.trim()}|$_isPrepared|$condSig';
+    final pair = _comparisonOrderedConditions().take(2).map((c) => c.nameController.text).join('|');
+    return '$pair|$_task|$_eventSource|$_regroupEpochs|$_correct|${_reject.text.trim()}|$_isPrepared|$condSig';
   }
 
   bool _cacheCoversInputs(List<Map<String, dynamic>> inputs) {
@@ -2064,6 +2129,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
         ).writeAsString(fig3Svg);
       }
     }
+    await organizeErpAnalysisOutput(outDir, result);
     if (_stage4AutoOpenStats && mounted && _component.isNotEmpty) {
       await _groupModels(difference: false);
     }
@@ -2106,6 +2172,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
     final outDir = _output.text.trim();
     if (outDir.isNotEmpty) {
       await _writeComponentMeasurementsCsv(recomputed, outDir);
+      await organizeErpAnalysisOutput(outDir, recomputed);
     }
   }
 
@@ -2199,8 +2266,61 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
     ];
   }
 
+  ErpConditionConfig? _differenceA;
+  ErpConditionConfig? _differenceB;
+  String? _reviewedAverage;
+  String? _previewInputKey;
+
+  List<ErpConditionConfig> _comparisonOrderedConditions() {
+    final valid = _validConditions;
+    if (!valid.contains(_differenceA) || !valid.contains(_differenceB) ||
+        identical(_differenceA, _differenceB)) return valid;
+    return [
+      _differenceA!, _differenceB!,
+      ...valid.where((condition) =>
+          condition != _differenceA && condition != _differenceB),
+    ];
+  }
+
+  String _averageReviewKey() =>
+      '${_waveformCacheKey()}|${_selectedPaths.join("|")}|${_epoch0.text}|${_epoch1.text}|${_base0.text}|${_base1.text}';
+
+  Widget _differencePicker() {
+    final choices = _validConditions;
+    if (choices.length < 2 || _task == 'Auto') return const SizedBox.shrink();
+    final ordered = _comparisonOrderedConditions();
+    return Wrap(
+      spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        const Text('Difference (B − A)'),
+        for (final index in [1, 0])
+          SizedBox(width: 190, child: DropdownButton<ErpConditionConfig>(
+            isExpanded: true,
+            value: ordered[index],
+            items: [
+              for (final condition in choices)
+                DropdownMenuItem(value: condition,
+                  child: Text(condition.nameController.text.trim(), overflow: TextOverflow.ellipsis)),
+            ],
+            onChanged: _busy ? null : (choice) {
+              if (choice == null) return;
+              setState(() {
+                if (index == 0) {
+                  _differenceA = choice;
+                  _differenceB = choice == ordered[1] ? ordered[0] : ordered[1];
+                } else {
+                  _differenceB = choice;
+                  _differenceA = choice == ordered[0] ? ordered[1] : ordered[0];
+                }
+              });
+            },
+          )),
+      ],
+    );
+  }
+
   Future<void> _openGrandAverageLocalizer() async {
-    final candidatePaths = _paths
+    final candidatePaths = _selectedPaths
         .where(
           (p) =>
               !widget.batchMode ||
@@ -2219,13 +2339,11 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
         },
     ];
     List<Map<String, dynamic>> previewFiles = [];
-    if (_cacheCoversInputs(candidateInputs.isNotEmpty ? candidateInputs : _inputs)) {
-      previewFiles = _waveformCache!.files;
-    } else if (_results.isNotEmpty && _cacheCoversInputs(_inputs)) {
-      previewFiles = _waveformCache!.files;
-    } else if (_results.isNotEmpty) {
-      _storeWaveformCache(_results);
-      previewFiles = _waveformCache!.files;
+    final reviewingSavedResults = _batchActiveStage == 3 && _result != null;
+    if ((_previewInputKey == _averageReviewKey() || reviewingSavedResults) &&
+        _cacheCoversInputs(candidateInputs.isNotEmpty ? candidateInputs : _inputs)) {
+      final selected = candidateInputs.isNotEmpty ? candidatePaths.toSet() : _selectedPaths.toSet();
+      previewFiles = _waveformCache!.files.where((f) => selected.contains(f['path'])).toList();
     } else {
       final runInputs = candidateInputs.isNotEmpty ? candidateInputs : _inputs;
       if (runInputs.isEmpty) {
@@ -2240,7 +2358,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
       setState(() {
         _busy = true;
         _progress = 0;
-        _status = 'Computing unbiased Grand Average preview…';
+        _status = 'Computing grand-average review…';
       });
       final tempDir = await Directory.systemTemp.createTemp('ccs_erp_ga_');
       try {
@@ -2262,6 +2380,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
             .map((e) => erpMap(e))
             .toList();
         _storeWaveformCache(previewFiles);
+        _previewInputKey = _averageReviewKey();
       } catch (e) {
         if (mounted) setState(() => _status = 'Grand Average failed: $e');
         return;
@@ -2331,6 +2450,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
           ..clear()
           ..addAll(sel.updatedExcludedFiles!);
       }
+      _reviewedAverage = _averageReviewKey();
       _status =
           'Applied Grand Average (${_components.isNotEmpty ? "${_components.length} component(s)" : sel.roi}, ${sel.startMs.round()}–${sel.endMs.round()} ms).';
     });
@@ -2410,7 +2530,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                   padding: const EdgeInsets.only(left: 8, bottom: 4),
                   child: Text(
                     '• ${ec.name.isNotEmpty ? ec.name : "Condition"} (0 trials; expected: ${ec.codes.isNotEmpty ? ec.codes.join(", ") : "no groups assigned"})',
-                    style: const TextStyle(color: Color(0xFFB45309)),
+                    style:  TextStyle(color: CcsTheme.resolve(Color(0xFFB45309))),
                   ),
                 ),
               const SizedBox(height: 12),
@@ -2501,11 +2621,6 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
         });
         await writeErpWorkbenchReport(recomputed, outPath);
         await _runStage4PostActions(recomputed, outPath);
-        if (_component.isNotEmpty) {
-          final condCsv =
-              '$outPath/Group_Statistics/ERP_${_component}_conditions_group_input.csv';
-          await _writeGroupModelsCsv(condCsv, difference: false);
-        }
         if (mounted) {
           setState(
             () => _status =
@@ -2558,11 +2673,6 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
       final outPath = _output.text.trim();
       await writeErpWorkbenchReport(result, outPath);
       await _runStage4PostActions(result, outPath);
-      if (_component.isNotEmpty) {
-        final condCsv =
-            '$outPath/Group_Statistics/ERP_${_component}_conditions_group_input.csv';
-        await _writeGroupModelsCsv(condCsv, difference: false);
-      }
       if (mounted)
         setState(
           () => _status =
@@ -2682,12 +2792,12 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
+         Text(
           'ERP-CORE Paradigm Presets',
           style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.bold,
-            color: const Color(0xFF0284C7),
+            color: CcsTheme.resolve(const Color(0xFF0284C7)),
           ),
         ),
         const SizedBox(height: 6),
@@ -2729,7 +2839,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: Colors.cyan.withValues(alpha: 0.08),
+              color: CcsTheme.resolve(Colors.cyan.withValues(alpha: 0.08), background: true),
               borderRadius: BorderRadius.circular(6),
               border: Border.all(color: Colors.cyan.withValues(alpha: 0.25)),
             ),
@@ -2738,16 +2848,16 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
               children: [
                 Text(
                   '${_profile!['task']} Preset · ROI: ${(_profile!['roi'] as List).join(', ')} · Window: ${_window0.text} to ${_window1.text} ms · Epoch: ${_epoch0.text} to ${_epoch1.text} ms',
-                  style: const TextStyle(
+                  style:  TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
-                    color: const Color(0xFF0284C7),
+                    color: CcsTheme.resolve(const Color(0xFF0284C7)),
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   '${_profile!['a_name']}: ${(_profile!['a_codes'] as List).take(6).join(', ')}${(_profile!['a_codes'] as List).length > 6 ? '…' : ''}   vs   ${_profile!['b_name']}: ${(_profile!['b_codes'] as List).take(6).join(', ')}${(_profile!['b_codes'] as List).length > 6 ? '…' : ''}',
-                  style: const TextStyle(fontSize: 10, color: Color(0xFF475569)),
+                  style:  TextStyle(fontSize: 10, color: CcsTheme.resolve(Color(0xFF475569))),
                 ),
               ],
             ),
@@ -2952,7 +3062,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
 
     return Card(
       margin: const EdgeInsets.only(top: 10),
-      color: const Color(0xFFF0F4F8),
+      color: CcsTheme.resolve(const Color(0xFFF0F4F8), background: true),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -2963,7 +3073,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
               runSpacing: 6,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                const Icon(Icons.compare_arrows, size: 16, color: const Color(0xFFD97706)),
+                 Icon(Icons.compare_arrows, size: 16, color: CcsTheme.resolve(const Color(0xFFD97706))),
                 Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                 SegmentedButton<String>(
                   segments: const [
@@ -2996,7 +3106,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                 width: double.infinity,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(6),
-                  child: CustomPaint(
+                  child: ScientificPlotSurface(child: CustomPaint(
                     painter: ErpWorkbenchWavePainter(
                       {
                         'times': times.take(n).toList(),
@@ -3015,7 +3125,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                       },
                       negativeUp: _negativeUp,
                     ),
-                  ),
+                  )),
                 ),
               )
             else
@@ -3061,12 +3171,12 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
               SizedBox(
                 height: 240,
                 width: 320,
-                child: CustomPaint(
+                child: ScientificPlotSurface(child: CustomPaint(
                   painter: ErpWorkbenchTopoPainter(
                     d,
                     selectedChannels: highlightChannels,
                   ),
-                ),
+                )),
               ),
             ],
           ),
@@ -3079,7 +3189,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(8),
-        side: BorderSide(color: const Color(0xFFCBD5E1)),
+        side: BorderSide(color: CcsTheme.resolve(const Color(0xFFCBD5E1), border: true)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -3088,10 +3198,10 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
           children: [
             Row(
               children: [
-                const Icon(
+                 Icon(
                   Icons.blur_circular,
                   size: 16,
-                  color: const Color(0xFF0284C7),
+                  color: CcsTheme.resolve(const Color(0xFF0284C7)),
                 ),
                 const SizedBox(width: 8),
                 Text(
@@ -3104,9 +3214,9 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Conditions share amplitude scale; difference map shows B − A contrast',
+                    'Condition and difference maps share a symmetric µV scale',
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, color: Color(0xFF475569)),
+                    style: TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF475569))),
                   ),
                 ),
               ],
@@ -3131,7 +3241,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                         width: panelWidth,
                         height: 235,
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: CcsTheme.resolve(Colors.white, background: true),
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(
                             color: item['is_diff'] == true
@@ -3142,7 +3252,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                         ),
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(5),
-                          child: CustomPaint(
+                          child: ScientificPlotSurface(child: CustomPaint(
                             painter: ErpWorkbenchTopoPainter(
                               d,
                               valueKey: item['key'] as String,
@@ -3153,7 +3263,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                               showPValues: item['is_diff'] == true,
                               selectedChannels: highlightChannels,
                             ),
-                          ),
+                          )),
                         ),
                       ),
                   ],
@@ -3263,10 +3373,10 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                   const SizedBox(height: 6),
                   Text(
                     '${_paths.length} recording(s) queued for ERP analysis',
-                    style: const TextStyle(
+                    style:  TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
-                      color: const Color(0xFF0284C7),
+                      color: CcsTheme.resolve(const Color(0xFF0284C7)),
                     ),
                   ),
                   TextButton(
@@ -3294,10 +3404,10 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                     children: [
                       Text(
                         '${_results.length} loaded recording(s)',
-                        style: const TextStyle(
+                        style:  TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.bold,
-                          color: const Color(0xFF0284C7),
+                          color: CcsTheme.resolve(const Color(0xFF0284C7)),
                         ),
                       ),
                       TextButton(
@@ -3307,11 +3417,11 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                 _result = null;
                                 _file = null;
                               }),
-                        child: const Text(
+                        child:  Text(
                           'Clear all ERP files',
                           style: TextStyle(
                             fontSize: 11,
-                            color: const Color(0xFFDC2626),
+                            color: CcsTheme.resolve(const Color(0xFFDC2626)),
                           ),
                         ),
                       ),
@@ -3331,7 +3441,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                             margin: const EdgeInsets.only(bottom: 2),
                             decoration: BoxDecoration(
-                              color: isSel ? Colors.cyan.withValues(alpha: 0.15) : Colors.transparent,
+                              color: CcsTheme.resolve(isSel ? Colors.cyan.withValues(alpha: 0.15) : Colors.transparent, background: true),
                               borderRadius: BorderRadius.circular(4),
                               border: Border.all(
                                 color: isSel ? const Color(0xFF0284C7) : const Color(0xFFE2E8F0),
@@ -3343,7 +3453,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                 Icon(
                                   isSel ? Icons.radio_button_checked : Icons.radio_button_off,
                                   size: 14,
-                                  color: isSel ? const Color(0xFF0284C7) : Colors.grey,
+                                  color: CcsTheme.resolve(isSel ? const Color(0xFF0284C7) : Colors.grey),
                                 ),
                                 const SizedBox(width: 6),
                                 Expanded(
@@ -3355,13 +3465,13 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                         style: TextStyle(
                                           fontSize: 11,
                                           fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
-                                          color: isSel ? const Color(0xFF0F172A) : const Color(0xFF475569),
+                                          color: CcsTheme.resolve(isSel ? const Color(0xFF0F172A) : const Color(0xFF475569)),
                                         ),
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                       Text(
                                         info['fileName'] ?? '',
-                                        style: const TextStyle(fontSize: 9, color: Colors.grey),
+                                        style:  TextStyle(fontSize: 9, color: CcsTheme.resolve(Colors.grey)),
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                     ],
@@ -3557,6 +3667,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                 ),
 
               DropdownButtonFormField<String>(
+                key: ValueKey('erp-task-$_task'),
                 initialValue: _task,
                 isExpanded: true,
                 decoration: const InputDecoration(
@@ -3826,7 +3937,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                 if (_timingIssue != null)
                   Text(
                     _timingIssue!,
-                    style: const TextStyle(color: const Color(0xFFD97706)),
+                    style:  TextStyle(color: CcsTheme.resolve(const Color(0xFFD97706))),
                   ),
                 _field(_output, 'Output folder'),
                 OutlinedButton.icon(
@@ -3888,9 +3999,9 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                       if (_timingIssue != null)
                         Text(
                           _timingIssue!,
-                          style: const TextStyle(
+                          style:  TextStyle(
                             fontSize: 11,
-                            color: const Color(0xFFD97706),
+                            color: CcsTheme.resolve(const Color(0xFFD97706)),
                           ),
                         ),
                       Row(
@@ -3943,9 +4054,9 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 10,
-                          color: _emptyConditions.isNotEmpty && !_busy
+                          color: CcsTheme.resolve(_emptyConditions.isNotEmpty && !_busy
                               ? const Color(0xFFB45309)
-                              : null,
+                              : null),
                         ),
                       ),
                     ],
@@ -4115,13 +4226,13 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
     const titles = [
       'Prepare EEG',
       'Epoch events',
-      'Windows, ROIs & measures',
-      'Stats & publish',
+      'Review grand average',
+      'Results & groups',
     ];
     const subtitles = [
       'Preprocess raw files',
       'Define events & trials',
-      'Pick on grouped waveforms',
+      'Choose a window and ROI',
       'Group stats · figures',
     ];
     const guides = [
@@ -4138,7 +4249,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
     ];
     final completed = done.where((d) => d).length;
     return Container(
-      color: Colors.white,
+      color: CcsTheme.resolve(Colors.white, background: true),
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -4159,9 +4270,9 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                         vertical: 6,
                       ),
                       decoration: BoxDecoration(
-                        color: step == i
+                        color: CcsTheme.resolve(step == i
                             ? const Color(0xFFDBEAFE)
-                            : Colors.transparent,
+                            : Colors.transparent, background: true),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
                           color: step == i
@@ -4173,21 +4284,21 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                         children: [
                           CircleAvatar(
                             radius: 12,
-                            backgroundColor: done[i]
+                            backgroundColor: CcsTheme.resolve(done[i]
                                 ? const Color(0xFF16A34A)
                                 : step == i
                                 ? const Color(0xFF2563EB)
-                                : const Color(0xFF94A3B8),
+                                : const Color(0xFF94A3B8), background: true),
                             child: done[i] && step != i
-                                ? const Icon(
+                                ?  Icon(
                                     Icons.check,
                                     size: 14,
-                                    color: Colors.white,
+                                    color: CcsTheme.resolve(Colors.white),
                                   )
                                 : Text(
                                     '${i + 1}',
-                                    style: const TextStyle(
-                                      color: Colors.white,
+                                    style:  TextStyle(
+                                      color: CcsTheme.resolve(Colors.white),
                                       fontSize: 12,
                                       fontWeight: FontWeight.bold,
                                     ),
@@ -4207,16 +4318,16 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                     fontWeight: step == i
                                         ? FontWeight.bold
                                         : FontWeight.w600,
-                                    color: const Color(0xFF0F172A),
+                                    color: CcsTheme.resolve(const Color(0xFF0F172A)),
                                   ),
                                 ),
                                 Text(
                                   subtitles[i],
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style:  TextStyle(
                                     fontSize: 10.5,
-                                    color: Color(0xFF475569),
+                                    color: CcsTheme.resolve(Color(0xFF475569)),
                                   ),
                                 ),
                               ],
@@ -4228,12 +4339,12 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                   ),
                 ),
                 if (i < titles.length - 1)
-                  const Padding(
+                   Padding(
                     padding: EdgeInsets.symmetric(horizontal: 2),
                     child: Icon(
                       Icons.chevron_right,
                       size: 18,
-                      color: Color(0xFF94A3B8),
+                      color: CcsTheme.resolve(Color(0xFF94A3B8)),
                     ),
                   ),
               ],
@@ -4248,18 +4359,18 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                   child: LinearProgressIndicator(
                     value: completed / titles.length,
                     minHeight: 6,
-                    backgroundColor: const Color(0xFFE2E8F0),
-                    color: const Color(0xFF16A34A),
+                    backgroundColor: CcsTheme.resolve(const Color(0xFFE2E8F0), background: true),
+                    color: CcsTheme.resolve(const Color(0xFF16A34A)),
                   ),
                 ),
               ),
               const SizedBox(width: 10),
               Text(
                 'Step ${step + 1} of ${titles.length} · $completed done',
-                style: const TextStyle(
+                style:  TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
-                  color: Color(0xFF334155),
+                  color: CcsTheme.resolve(Color(0xFF334155)),
                 ),
               ),
             ],
@@ -4268,18 +4379,18 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(
+               Icon(
                 Icons.lightbulb_outline,
                 size: 15,
-                color: Color(0xFFD97706),
+                color: CcsTheme.resolve(Color(0xFFD97706)),
               ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   guides[step],
-                  style: const TextStyle(
+                  style:  TextStyle(
                     fontSize: 12,
-                    color: Color(0xFF334155),
+                    color: CcsTheme.resolve(Color(0xFF334155)),
                   ),
                 ),
               ),
@@ -4368,7 +4479,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
     }
     final description = switch (step) {
       0 =>
-        'Start with raw EEG here. Already cleaned? Select Events & trials. Already epoched? Select Measure ERP.',
+        'Start here for raw EEG. For cleaned EEG, go to Epoch events. For saved epochs, go to Review grand average.',
       1 =>
         _paths.isEmpty
             ? 'Load cleaned continuous EEG here, or use the recordings carried forward from Prepare EEG.'
@@ -4376,14 +4487,14 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
       2 =>
         _isPrepared
             ? '${_selectedPaths.length} saved-epoch recordings ready. Reuse their trials; choose conditions, channels and a measurement window.'
-            : 'Use the event definitions from the previous stage, or load saved epochs directly here. Running measures the ERP and opens Results.',
+            : 'Review the condition averages, choose a window and ROI, then measure.',
       _ =>
         hasResults
-            ? 'ERP results are ready. Inspect traces below or continue to participant group comparisons.'
+            ? 'Review the measured waveforms or continue to statistics.'
             : 'Load existing ERP results or a measurement table; earlier stages are not required.',
     };
     return Container(
-      color: const Color(0xFFF0F4F8),
+      color: CcsTheme.resolve(const Color(0xFFF0F4F8), background: true),
       child: Column(
         children: [
           Padding(
@@ -4402,6 +4513,19 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                     icon: const Icon(Icons.stop_circle),
                     label: const Text('Cancel'),
                   ),
+                OutlinedButton.icon(
+                  key: const ValueKey('erp-open-saved-analysis'),
+                  onPressed: _busy ? null : _openResultFolder,
+                  icon: const Icon(Icons.folder_open, size: 18),
+                  label: const Text('Open saved ERP analysis…'),
+                ),
+                if (!widget.compactLayout)
+                  IconButton(
+                    key: const ValueKey('erp-toggle-workflow'),
+                    tooltip: _workflowCollapsed ? 'Show workflow controls' : 'Hide workflow controls',
+                    icon: Icon(_workflowCollapsed ? Icons.expand_more : Icons.expand_less),
+                    onPressed: () => setState(() => _workflowCollapsed = !_workflowCollapsed),
+                  ),
                 TextButton(
                   onPressed: _busy ? null : _clearAllBatchErp,
                   child: const Text('Start over'),
@@ -4416,7 +4540,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
             ),
           ),
           if (_busy) const LinearProgressIndicator(),
-          if (_status.isNotEmpty)
+          if (_status.isNotEmpty && (!_compactWorkflow || _busy || _status.contains('failed')))
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
               child: Align(
@@ -4425,7 +4549,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                   _status,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, color: Color(0xFF475569)),
+                  style:  TextStyle(fontSize: 12, color: CcsTheme.resolve(Color(0xFF475569))),
                 ),
               ),
             ),
@@ -4433,12 +4557,12 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _buildErpStepStrip(step, hasResults),
+                if (!_compactWorkflow) _buildErpStepStrip(step, hasResults),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Padding(
+                      if (!_compactWorkflow) Padding(
                         padding: const EdgeInsets.all(12),
                         child: Text(description),
                       ),
@@ -4486,7 +4610,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                             children: [
                               Expanded(
                                 child: Text(
-                                  'Save outputs: ${_output.text.isEmpty ? "next to input recordings" : _output.text}',
+                                  'Save analysis: ${_output.text.isEmpty ? "ERP_Results folder beside the first recording" : _output.text}',
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
@@ -4508,6 +4632,12 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                             ],
                           ),
                         ),
+                      if (step == 2)
+                         Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                          child: Text('One saved analysis for reopening, a PDF report and a measurement table. Supporting exports are kept in Details.',
+                            style: TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF475569)))),
+                        ),
                       if (step == 3 && hasResults)
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -4520,14 +4650,12 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                     : _openBatchGroupStatistics,
                                 icon: const Icon(Icons.groups),
                                 label: const Text(
-                                  'Next: Compare participant groups',
+                                  'Continue to statistics…',
                                 ),
                               ),
                               TextButton(
-                                onPressed: _busy ? null : _openResultFolder,
-                                child: const Text(
-                                  'Open another result folder…',
-                                ),
+                                onPressed: _busy ? null : _openGrandAverageLocalizer,
+                                child: const Text('Review averages / re-measure…'),
                               ),
                             ],
                           ),
@@ -4571,7 +4699,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
     const textMuted = Color(0xFF475569);
 
     return Material(
-      color: cardColor,
+      color: CcsTheme.resolve(cardColor, background: true),
       borderRadius: BorderRadius.circular(8),
       clipBehavior: Clip.antiAlias,
       child: Container(
@@ -4585,19 +4713,19 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.08),
-                border: const Border(bottom: BorderSide(color: borderColor)),
+                color: CcsTheme.resolve(color.withValues(alpha: 0.08), background: true),
+                border:  Border(bottom: BorderSide(color: CcsTheme.resolve(borderColor, border: true))),
               ),
               child: Row(
                 children: [
-                  Icon(icon, size: 16, color: stageEnabled ? color : textMuted),
+                  Icon(icon, size: 16, color: CcsTheme.resolve(stageEnabled ? color : textMuted)),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       title,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: stageEnabled ? color : textMuted,
+                        color: CcsTheme.resolve(stageEnabled ? color : textMuted),
                         fontSize: 13,
                         fontWeight: FontWeight.bold,
                       ),
@@ -4610,9 +4738,9 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(
-                          color: stageEnabled
+                          color: CcsTheme.resolve(stageEnabled
                               ? color.withValues(alpha: 0.18)
-                              : const Color(0xFFF0F4F8),
+                              : const Color(0xFFF0F4F8), background: true),
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
                             color: stageEnabled
@@ -4626,7 +4754,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                             Icon(
                               stageEnabled ? Icons.check_circle : Icons.do_not_disturb_on,
                               size: 13,
-                              color: stageEnabled ? color : textMuted,
+                              color: CcsTheme.resolve(stageEnabled ? color : textMuted),
                             ),
                             const SizedBox(width: 4),
                             Text(
@@ -4634,7 +4762,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                               style: TextStyle(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w600,
-                                color: stageEnabled ? color : textMuted,
+                                color: CcsTheme.resolve(stageEnabled ? color : textMuted),
                               ),
                             ),
                           ],
@@ -4653,8 +4781,8 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(10),
-              decoration: const BoxDecoration(
-                border: Border(top: BorderSide(color: borderColor)),
+              decoration:  BoxDecoration(
+                border: Border(top: BorderSide(color: CcsTheme.resolve(borderColor, border: true))),
               ),
               child: Row(
                 children: [
@@ -4676,8 +4804,8 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                         overflow: TextOverflow.ellipsis,
                       ),
                       style: FilledButton.styleFrom(
-                        backgroundColor: color,
-                        foregroundColor: Colors.white,
+                        backgroundColor: CcsTheme.resolve(color, background: true),
+                        foregroundColor: CcsTheme.resolve(Colors.white),
                         disabledBackgroundColor: const Color(0xFFE2E8F0),
                         padding: const EdgeInsets.symmetric(vertical: 10),
                       ),
@@ -4702,7 +4830,17 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
 
   Widget _buildErpStage1Card({VoidCallback? onNext}) {
     if (widget.stage1Builder != null) {
-      return widget.stage1Builder!(onNext: onNext, onRun: _runErpStage1Only);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextButton.icon(
+            onPressed: _busy ? null : () => _resumeStage(1),
+            icon: const Icon(Icons.skip_next),
+            label: const Text('Already cleaned? Load EEG and define events…'),
+          ),
+          Expanded(child: widget.stage1Builder!(onNext: onNext, onRun: _runErpStage1Only)),
+        ],
+      );
     }
     const accentPurple = Color(0xFF8B5CF6);
     const borderColor = Color(0xFFCBD5E1);
@@ -4721,8 +4859,8 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
           children: [
             Text(
               'Files (${_prepFiles.length})',
-              style: const TextStyle(
-                color: textMuted,
+              style:  TextStyle(
+                color: CcsTheme.resolve(textMuted),
                 fontSize: 10,
                 fontWeight: FontWeight.bold,
               ),
@@ -4804,9 +4942,9 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                     padding: EdgeInsets.zero,
                     minimumSize: const Size(40, 24),
                   ),
-                  child: const Text(
+                  child:  Text(
                     'Clear',
-                    style: TextStyle(color: Colors.red, fontSize: 11),
+                    style: TextStyle(color: CcsTheme.resolve(Colors.red), fontSize: 11),
                   ),
                 ),
               ],
@@ -4817,15 +4955,15 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
         Container(
           height: 110,
           decoration: BoxDecoration(
-            color: const Color(0xFFF0F4F8),
+            color: CcsTheme.resolve(const Color(0xFFF0F4F8), background: true),
             borderRadius: BorderRadius.circular(6),
             border: Border.all(color: borderColor),
           ),
           child: _prepFiles.isEmpty
-              ? const Center(
+              ?  Center(
                   child: Text(
                     'No raw files queued for preprocessing',
-                    style: TextStyle(color: textMuted, fontSize: 11),
+                    style: TextStyle(color: CcsTheme.resolve(textMuted), fontSize: 11),
                   ),
                 )
               : ListView.builder(
@@ -4848,10 +4986,10 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                 ),
         ),
         const SizedBox(height: 10),
-        const Text(
+         Text(
           'BATCH PARAMETERS · SHARED WITH SINGLE RECORDING',
           style: TextStyle(
-            color: textMuted,
+            color: CcsTheme.resolve(textMuted),
             fontSize: 9.5,
             fontWeight: FontWeight.bold,
             letterSpacing: 0.6,
@@ -4865,9 +5003,9 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
             '1. Channel setup & montage',
             style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
           ),
-          subtitle: const Text(
+          subtitle:  Text(
             'Standard 10-20 / ERP-CORE montage & non-EEG channel exclusion',
-            style: TextStyle(fontSize: 10.5, color: textMuted),
+            style: TextStyle(fontSize: 10.5, color: CcsTheme.resolve(textMuted)),
           ),
           children: [
             _check(
@@ -4889,9 +5027,9 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
             '2. Filtering & signal preparation',
             style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
           ),
-          subtitle: const Text(
+          subtitle:  Text(
             'ERP bandpass 0.1–30.0 Hz · Line noise notch · GEDAI cleaning',
-            style: TextStyle(fontSize: 10.5, color: textMuted),
+            style: TextStyle(fontSize: 10.5, color: CcsTheme.resolve(textMuted)),
           ),
           children: [
             _check(
@@ -4919,7 +5057,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
       color: accentGreen,
       onPrevious: onPrevious,
       onNext: onNext,
-      nextLabel: 'Continue to ERP measurement',
+      nextLabel: 'Continue to grand average review',
       runLabel: _inspection == null ? 'Inspect task events' : 'Refresh event inspection',
       onRun: !_busy && _paths.isNotEmpty ? _inspect : null,
       children: [
@@ -4956,6 +5094,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
             ),
           ],
           DropdownButtonFormField<String>(
+            key: ValueKey('erp-task-$_task'),
             initialValue: _task,
             isExpanded: true,
             decoration: const InputDecoration(
@@ -5039,6 +5178,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
             const SizedBox(height: 8),
             _field(_componentLabel, 'Component name'),
             _buildConditionEditor(),
+            _differencePicker(),
           ],
           if (!_isPrepared)
             _check(
@@ -5053,49 +5193,37 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
 
   Widget _buildErpStage3Card({VoidCallback? onPrevious, VoidCallback? onNext}) {
     const accentAmber = Color(0xFFF59E0B);
+    final reviewed = _reviewedAverage == _averageReviewKey();
 
     return _erpBatchCardShell(
-      title: 'ERP conditions, channels & measurement window',
+      title: 'Review grand average and measure',
       icon: Icons.analytics_outlined,
       color: accentAmber,
       onPrevious: onPrevious,
       onNext: onNext,
-      runLabel: 'Measure ERP for ${_selectedPaths.length} recording(s)',
-      onRun: _canRun ? _run : null,
+      runLabel: reviewed
+          ? 'Measure ERP for ${_selectedPaths.length} recording(s)'
+          : 'Review grand average…',
+      onRun: !_canRun ? null : reviewed ? _run : _openGrandAverageLocalizer,
       children: [
-        if (_paths.isEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('Load saved epochs above to start here, or return to Events & trials to define trials in continuous EEG.')),
-        _card('Saved automatically', [
-          const Text(
-            'Measurement tables, grand-average waveforms, SVG figures and the PDF report are written to the output folder after every run.',
-            style: TextStyle(fontSize: 11, color: Color(0xFF475569)),
+        if (_paths.isEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('To review .ccserp files, use Open saved ERP analysis above. To measure saved EEG epochs, use Load saved epochs. For continuous EEG, return to Events & trials.')),
+        if (_paths.isNotEmpty) ...[
+          const Text('Choose the difference, then review the condition averages. Select the electrodes and time window before measuring.'),
+          _differencePicker(),
+          Text('ROI: ${_roi.text} · Window: ${_window0.text}–${_window1.text} ms'),
+          if (reviewed) TextButton(
+            onPressed: _busy ? null : _openGrandAverageLocalizer,
+            child: const Text('Edit reviewed window and ROI…'),
           ),
+        ],
+        ExpansionTile(title: const Text('Output options'), children: [
           _check('Component measurement CSV', _stage4ExportComponentCsv, (v) => _stage4ExportComponentCsv = v),
           _check('Waveform SVG figures', _stage4ExportSvg, (v) => _stage4ExportSvg = v),
           _check('Grand-average waveform CSV', _stage4ExportGaWaves, (v) => _stage4ExportGaWaves = v),
           _check('Open statistics when measuring finishes', _stage4AutoOpenStats, (v) => _stage4AutoOpenStats = v),
         ]),
 
-        _card('Windows, ROIs & multi-component selection', [
-          const Text(
-            'Plot grouped grand-average waveforms interactively to drag measurement windows and select ROIs for one or multiple ERP components at once.',
-            style: TextStyle(fontSize: 11, color: Color(0xFF475569)),
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: _busy || (_paths.isEmpty && _results.isEmpty)
-                  ? null
-                  : _openGrandAverageLocalizer,
-              icon: const Icon(Icons.insights, size: 16),
-              label: Text(
-                _components.isNotEmpty
-                    ? 'Grouped Waveform Localizer & Multi-Components (${_components.length})…'
-                    : 'Plot Grouped Waveforms & Pick Windows / ROIs…',
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
+        ExpansionTile(title: const Text('Edit timing and electrodes manually'), children: [
           _field(
             _roi,
             _profile?['lateralized'] == true
@@ -5138,10 +5266,10 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
           if (_components.isNotEmpty) ...[
               Text(
                 'Defined ERP Components (${_components.length}):',
-                style: const TextStyle(
+                style:  TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
-                  color: const Color(0xFF0284C7),
+                  color: CcsTheme.resolve(const Color(0xFF0284C7)),
                 ),
               ),
               const SizedBox(height: 4),
@@ -5184,7 +5312,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
               ),
             ],
           ]),
-        _card('ERP measures and optional models', [
+        ExpansionTile(title: const Text('Measures and advanced models'), children: [
           const Text(
             'All measures are extracted for every component, condition and participant and passed to the statistics step. Untick any you do not need.',
             style: TextStyle(fontSize: 11),
@@ -5647,17 +5775,37 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
 
   Future<void> _groupModels({bool difference = false}) async {
     if (_result == null || _component.isEmpty) return;
+    final files = _results.where((f) => f['task'] == _component &&
+        !_excludedFactorFiles.contains('${f['path']}'));
+    final definitions = {
+      for (final file in files)
+        () {
+          final profile = erpMap(file['profile']);
+          final roi = (profile['roi'] as List? ?? []).map((v) => '$v'.toUpperCase()).toList()..sort();
+          return jsonEncode([roi, profile['window'], profile['baseline'],
+          profile['polarity'], profile['components']]);
+        }(),
+    };
+    if (_availableSplitFactors(files.toList()).contains('Session') &&
+        definitions.length > 1) {
+      await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('Use a common measurement across sessions'),
+        content: const Text('These sessions were measured with different settings. Review the averages and re-measure with the same electrodes, window and peak sign before comparing sessions.'),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+      ));
+      return;
+    }
     final path =
-        '${_output.text}/Group_Statistics/ERP_${_component}_${difference ? 'difference' : 'conditions'}_group_input.csv';
+        '${_output.text}/Details/Group_Statistics/ERP_${_component}_${difference ? 'difference' : 'conditions'}_group_input.csv';
     await _writeGroupModelsCsv(path, difference: difference);
     if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (context) => Scaffold(
           appBar: AppBar(
-            title: Text('$_component · group analysis'),
+            title: const Text('ERP statistics'),
           ),
-          body: GroupStatisticsWorkbench(initialCsvPath: path),
+          body: GroupStatisticsWorkbench(initialCsvPath: path, fromErpReview: true),
         ),
       ),
     );
@@ -5690,7 +5838,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
           return AlertDialog(
             title: Row(
               children: [
-                const Icon(Icons.person_search, size: 20, color: const Color(0xFF0284C7)),
+                 Icon(Icons.person_search, size: 20, color: CcsTheme.resolve(const Color(0xFF0284C7))),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -5703,7 +5851,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                     setState(() => _file = null);
                     Navigator.pop(ctx);
                   },
-                  icon: const Icon(Icons.star, size: 15, color: const Color(0xFFD97706)),
+                  icon:  Icon(Icons.star, size: 15, color: CcsTheme.resolve(const Color(0xFFD97706))),
                   label: const Text('Grand Average'),
                 ),
               ],
@@ -5729,7 +5877,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                   ListTile(
                     dense: true,
                     selected: _file == null,
-                    leading: const Icon(Icons.groups, color: const Color(0xFF0284C7)),
+                    leading:  Icon(Icons.groups, color: CcsTheme.resolve(const Color(0xFF0284C7))),
                     title: Text(
                       '★ Grand Average (${d['n_subjects'] ?? current.length} subj · ${current.length} files)',
                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
@@ -6030,6 +6178,56 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
     );
   }
 
+  Future<void> _chooseRecordedEventCodes() async {
+    final available = _savedGroups;
+    if (available.isEmpty || _profile == null) return;
+    String? find(String code) => available.where((v) => workbenchEventCode(v) == code).firstOrNull;
+    String? standard = find('51'), deviant = find('52');
+    final mapping = await showDialog<List<String>>(
+      context: context,
+      builder: (context) => StatefulBuilder(builder: (context, update) => AlertDialog(
+        title: const Text('Choose the recorded stimulus codes'),
+        content: SizedBox(width: 480, child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Confirm which events are Standard and Deviant for your experiment. The current channels and time windows will be retained.'),
+          const SizedBox(height: 16),
+          for (final isStandard in [true, false]) Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: DropdownButtonFormField<String>(
+              isExpanded: true,
+              initialValue: isStandard ? standard : deviant,
+              decoration: InputDecoration(labelText: isStandard ? 'Standard event' : 'Deviant event'),
+              items: [for (final label in available) DropdownMenuItem(value: label,
+                child: Text('$label (${_savedGroupTrialCount(label)} events)'))],
+              onChanged: (v) => update(() { if (isStandard) { standard = v; } else { deviant = v; } }),
+            ),
+          ),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(onPressed: standard == null || deviant == null || standard == deviant
+            ? null : () => Navigator.pop(context, [standard!, deviant!]),
+            child: const Text('Apply event mapping')),
+        ],
+      )),
+    );
+    if (mapping == null || !mounted) return;
+    setState(() {
+      final profile = <String, dynamic>{..._profile!,
+        'task': 'Custom', 'a_name': 'Standard', 'b_name': 'Deviant',
+        'a_codes': [mapping[0]], 'b_codes': [mapping[1]],
+        'conditions': [
+          {'name': 'Standard', 'codes': [mapping[0]]},
+          {'name': 'Deviant', 'codes': [mapping[1]]},
+        ],
+      };
+      _task = 'Custom';
+      _regroupEpochs = false;
+      _profiles.clear();
+      _fillProfile(profile);
+      _status = 'Recorded events mapped: Standard ${mapping[0]}, Deviant ${mapping[1]}. Review timing, then continue.';
+    });
+  }
+
   Widget _buildConditionEditor() {
     final emptyConditions = _emptyConditions;
     return Column(
@@ -6062,12 +6260,19 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
             ),
           ],
         ),
+        if (!_isPrepared && _savedGroups.isNotEmpty)
+          OutlinedButton.icon(
+            key: const ValueKey('erp-choose-recorded-events'),
+            onPressed: _busy ? null : _chooseRecordedEventCodes,
+            icon: const Icon(Icons.edit_note),
+            label: const Text('Choose recorded event codes…'),
+          ),
         if (emptyConditions.isNotEmpty) ...[
           Container(
             margin: const EdgeInsets.only(top: 4, bottom: 8),
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: Colors.amber.withValues(alpha: 0.12),
+              color: CcsTheme.resolve(Colors.amber.withValues(alpha: 0.12), background: true),
               borderRadius: BorderRadius.circular(6),
               border: Border.all(color: Colors.amber.shade700.withValues(alpha: 0.5)),
             ),
@@ -6076,15 +6281,17 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
               children: [
                 Row(
                   children: [
-                    Icon(Icons.warning_amber_rounded, size: 18, color: Color(0xFFB45309)),
+                    Icon(Icons.warning_amber_rounded, size: 18, color: CcsTheme.resolve(Color(0xFFB45309))),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        '${emptyConditions.length} condition(s) have 0 matching epochs in this recording:',
+                        _isPrepared
+                            ? '${emptyConditions.length} condition(s) have 0 matching epochs in these recordings:'
+                            : '${emptyConditions.length} condition(s) have no matching events in these recordings:',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
-                          color: Color(0xFFB45309),
+                          color: CcsTheme.resolve(Color(0xFFB45309)),
                         ),
                       ),
                     ),
@@ -6095,11 +6302,21 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                   Padding(
                     padding: const EdgeInsets.only(left: 24, bottom: 2),
                     child: Text(
-                      '• ${ec.name.isNotEmpty ? ec.name : "Condition"} (0 epochs)',
-                      style: const TextStyle(fontSize: 11, color: Color(0xFF475569)),
+                      '• ${ec.name.isNotEmpty ? ec.name : "Condition"} (${_isPrepared ? "0 epochs" : "0 events"})',
+                      style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF475569))),
                     ),
                   ),
                 const SizedBox(height: 6),
+                if (!_isPrepared)
+                   Padding(
+                    padding: EdgeInsets.only(bottom: 6),
+                    child: Text(
+                      'A task suggested from a filename does not identify your stimulus codes. '
+                      'ERP-CORE MMN uses 80/70; for a different experiment choose Custom and assign the recorded event codes. '
+                      'Event counts are candidates; accepted trial counts are calculated after epoching and rejection.',
+                      style: TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF475569))),
+                    ),
+                  ),
                 Wrap(
                   spacing: 6,
                   runSpacing: 4,
@@ -6130,7 +6347,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
                           'Available in recording: ${_savedGroups.map((g) => "$g (×${_savedGroupTrialCount(g)})").join(", ")}',
-                          style: const TextStyle(fontSize: 10, color: Color(0xFF64748B)),
+                          style:  TextStyle(fontSize: 10, color: CcsTheme.resolve(Color(0xFF64748B))),
                         ),
                       ),
                   ],
@@ -6150,11 +6367,11 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
             ),
           ),
         if (_conditions.isEmpty || _validConditions.isEmpty)
-          const Padding(
+           Padding(
             padding: EdgeInsets.only(top: 4),
             child: Text(
               'Add at least one condition with epochs to run analysis.',
-              style: TextStyle(color: const Color(0xFFD97706), fontSize: 11),
+              style: TextStyle(color: CcsTheme.resolve(const Color(0xFFD97706)), fontSize: 11),
             ),
           ),
       ],
@@ -6169,15 +6386,15 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
       key: ValueKey(c),
       margin: const EdgeInsets.symmetric(vertical: 4),
       elevation: 0,
-      color: isEmpty
+      color: CcsTheme.resolve(isEmpty
           ? Colors.amber.withValues(alpha: 0.05)
-          : Theme.of(context).colorScheme.surfaceContainerHighest,
+          : Theme.of(context).colorScheme.surfaceContainerHighest, background: true),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(6),
         side: BorderSide(
-          color: isEmpty
+          color: CcsTheme.resolve(isEmpty
               ? Colors.amber.shade700
-              : Theme.of(context).colorScheme.outlineVariant,
+              : Theme.of(context).colorScheme.outlineVariant, border: true),
           width: isEmpty ? 1.5 : 1.0,
         ),
       ),
@@ -6191,17 +6408,17 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                 margin: const EdgeInsets.only(bottom: 6),
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
-                  color: Colors.amber.withValues(alpha: 0.2),
+                  color: CcsTheme.resolve(Colors.amber.withValues(alpha: 0.2), background: true),
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.warning_amber_rounded, size: 14, color: Color(0xFFB45309)),
+                    Icon(Icons.warning_amber_rounded, size: 14, color: CcsTheme.resolve(Color(0xFFB45309))),
                     const SizedBox(width: 4),
                     Expanded(
                       child: Text(
-                        '0 matching epochs in recording',
-                        style: TextStyle(fontSize: 10, color: Color(0xFFB45309), fontWeight: FontWeight.bold),
+                        _isPrepared ? '0 matching epochs in recording' : 'No matching events in recording',
+                        style: TextStyle(fontSize: 10, color: CcsTheme.resolve(Color(0xFFB45309)), fontWeight: FontWeight.bold),
                       ),
                     ),
                     if (_conditions.length > 1)
@@ -6213,11 +6430,11 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                   _conditions.removeAt(index).dispose();
                                 });
                               },
-                        child: const Padding(
+                        child:  Padding(
                           padding: EdgeInsets.symmetric(horizontal: 4),
                           child: Text(
                             'Skip condition',
-                            style: TextStyle(fontSize: 10, color: Color(0xFFB45309), decoration: TextDecoration.underline),
+                            style: TextStyle(fontSize: 10, color: CcsTheme.resolve(Color(0xFFB45309)), decoration: TextDecoration.underline),
                           ),
                         ),
                       ),
@@ -6289,7 +6506,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                       : '$count trials · edit groups',
                   style: TextStyle(
                     fontSize: 11,
-                    color: isEmpty ? const Color(0xFFB45309) : null,
+                    color: CcsTheme.resolve(isEmpty ? const Color(0xFFB45309) : null),
                   ),
                 ),
                 children: [
@@ -6300,7 +6517,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                         padding: const EdgeInsets.only(bottom: 4),
                         child: Text(
                           'Available epoch groups in recording:',
-                          style: TextStyle(fontSize: 10, color: Color(0xFF475569)),
+                          style: TextStyle(fontSize: 10, color: CcsTheme.resolve(Color(0xFF475569))),
                         ),
                       ),
                     ),
@@ -6456,9 +6673,9 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
                     side: BorderSide(
-                      color: isSelected
+                      color: CcsTheme.resolve(isSelected
                           ? const Color(0xFF2563EB)
-                          : Colors.grey.shade300,
+                          : Colors.grey.shade300, border: true),
                       width: isSelected ? 2 : 1,
                     ),
                   ),
@@ -6483,11 +6700,11 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                 vertical: 2,
                               ),
                               decoration: BoxDecoration(
-                                color: grp.toLowerCase().contains('med')
+                                color: CcsTheme.resolve(grp.toLowerCase().contains('med')
                                     ? Colors.purple.shade50
                                     : (grp.toLowerCase().contains('con')
                                           ? Colors.blue.shade50
-                                          : Colors.grey.shade100),
+                                          : Colors.grey.shade100), background: true),
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
                                   color: grp.toLowerCase().contains('med')
@@ -6502,11 +6719,11 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                 style: TextStyle(
                                   fontSize: 10,
                                   fontWeight: FontWeight.bold,
-                                  color: grp.toLowerCase().contains('med')
+                                  color: CcsTheme.resolve(grp.toLowerCase().contains('med')
                                       ? Colors.purple.shade800
                                       : (grp.toLowerCase().contains('con')
                                             ? Colors.blue.shade800
-                                            : Colors.grey.shade800),
+                                            : Colors.grey.shade800)),
                                 ),
                               ),
                             ),
@@ -6516,11 +6733,11 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                         Expanded(
                           child: Container(
                             decoration: BoxDecoration(
-                              color: Colors.white,
+                              color: CcsTheme.resolve(Colors.white, background: true),
                               borderRadius: BorderRadius.circular(4),
                               border: Border.all(color: Colors.grey.shade200),
                             ),
-                            child: CustomPaint(
+                            child: ScientificPlotSurface(child: CustomPaint(
                               size: Size.infinite,
                               painter: ErpWorkbenchWavePainter({
                                 ...f,
@@ -6529,7 +6746,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                 'condition_waves': f['condition_waves'],
                                 'profile': f['profile'],
                               }, negativeUp: _negativeUp),
-                            ),
+                            )),
                           ),
                         ),
                         const SizedBox(height: 6),
@@ -6538,9 +6755,9 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                           children: [
                             Text(
                               'Peak: ${m['peak_amplitude'] != null ? (m['peak_amplitude'] as num).toStringAsFixed(1) : "—"} µV @ ${m['peak_latency'] != null ? ((m['peak_latency'] as num) * 1000).toStringAsFixed(0) : "—"} ms',
-                              style: const TextStyle(
+                              style:  TextStyle(
                                 fontSize: 11,
-                                color: Colors.black87,
+                                color: CcsTheme.resolve(Colors.black87),
                               ),
                             ),
                             TextButton(
@@ -6649,6 +6866,10 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
     final activeFiles = current
         .where((f) => _file == null || f['path'] == _file)
         .toList();
+    final comparisonFiles = _file == null
+        ? current
+        : current.where((f) => f['subject'] == d['subject']).toList();
+    final comparisonFactor = _file == null ? _erpSplitByFactor : 'Session';
     final allLabels = activeFiles.isNotEmpty
         ? (activeFiles.first['labels'] as List? ?? []).cast<String>()
         : (d['labels'] as List? ?? []).cast<String>();
@@ -6686,9 +6907,9 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: const Color(0xFFF0F4F8),
+            color: CcsTheme.resolve(const Color(0xFFF0F4F8), background: true),
             border: Border(
-              bottom: BorderSide(color: const Color(0xFFE2E8F0)),
+              bottom: BorderSide(color: CcsTheme.resolve(const Color(0xFFE2E8F0), border: true)),
             ),
           ),
           child: Wrap(
@@ -6820,7 +7041,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                   constraints: const BoxConstraints(maxWidth: 230),
                   child: OutlinedButton.icon(
                     onPressed: () => _showSubjectPickerDialog(context, current, d),
-                    icon: const Icon(Icons.person_search, size: 15, color: Color(0xFF0284C7)),
+                    icon:  Icon(Icons.person_search, size: 15, color: CcsTheme.resolve(Color(0xFF0284C7))),
                     label: Text(
                       () {
                         final f = current.firstWhere(
@@ -6879,7 +7100,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF8F9FB),
+                  color: CcsTheme.resolve(const Color(0xFFF8F9FB), background: true),
                   borderRadius: BorderRadius.circular(6),
                   border: Border.all(color: const Color(0xFFCBD5E1)),
                 ),
@@ -7140,7 +7361,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                         vertical: 6,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFFFFFF),
+                        color: CcsTheme.resolve(const Color(0xFFFFFFFF), background: true),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: const Color(0xFFE2E8F0)),
                       ),
@@ -7149,17 +7370,17 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                         runSpacing: 6,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          const Icon(
+                           Icon(
                             Icons.sensors,
                             size: 15,
-                            color: const Color(0xFF0284C7),
+                            color: CcsTheme.resolve(const Color(0xFF0284C7)),
                           ),
-                          const Text(
+                           Text(
                             'Primary Plot Channel:',
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.bold,
-                              color: const Color(0xFF0284C7),
+                              color: CcsTheme.resolve(const Color(0xFF0284C7)),
                             ),
                           ),
                           ChoiceChip(
@@ -7365,7 +7586,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                     horizontal: 8,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFFF1F5F9),
+                                    color: CcsTheme.resolve(const Color(0xFFF1F5F9), background: true),
                                     borderRadius: BorderRadius.circular(6),
                                     border: Border.all(
                                       color: const Color(0xFFCBD5E1),
@@ -7379,31 +7600,31 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                             ? Icons.person_outline
                                             : Icons.groups_2_outlined,
                                         size: 15,
-                                        color: const Color(0xFF334155),
+                                        color: CcsTheme.resolve(const Color(0xFF334155)),
                                       ),
                                       const SizedBox(width: 6),
                                       if (within)
-                                        const Text(
+                                         Text(
                                           'Within-subject: this recording only',
                                           style: TextStyle(
                                             fontSize: 11,
-                                            color: Color(0xFF0F172A),
+                                            color: CcsTheme.resolve(Color(0xFF0F172A)),
                                           ),
                                         )
                                       else ...[
                                         Text(
                                           'Grand average of $nSubj participant${nSubj == 1 ? '' : 's'} · ',
-                                          style: const TextStyle(
+                                          style:  TextStyle(
                                             fontSize: 11,
-                                            color: Color(0xFF0F172A),
+                                            color: CcsTheme.resolve(Color(0xFF0F172A)),
                                           ),
                                         ),
                                         if (splitFactors.isEmpty)
-                                          const Text(
+                                           Text(
                                             'all pooled',
                                             style: TextStyle(
                                               fontSize: 11,
-                                              color: Color(0xFF0F172A),
+                                              color: CcsTheme.resolve(Color(0xFF0F172A)),
                                             ),
                                           )
                                         else
@@ -7411,9 +7632,9 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                             value: activeSplit,
                                             isDense: true,
                                             underline: const SizedBox.shrink(),
-                                            style: const TextStyle(
+                                            style:  TextStyle(
                                               fontSize: 11,
-                                              color: Color(0xFF0F172A),
+                                              color: CcsTheme.resolve(Color(0xFF0F172A)),
                                             ),
                                             items: [
                                               const DropdownMenuItem<String?>(
@@ -7452,11 +7673,8 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                         ),
                       ),
                     // Grouped Grand Average Plot when a split factor is selected
-                    if (_file == null &&
-                        _erpSplitByFactor != null &&
-                        _availableSplitFactors(
-                          current,
-                        ).contains(_erpSplitByFactor))
+                    if (comparisonFactor != null &&
+                        _availableSplitFactors(comparisonFiles).contains(comparisonFactor))
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
                         child: Builder(
@@ -7465,8 +7683,9 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                             final w0Ms = win.length == 2 ? win[0] * 1000.0 : 200.0;
                             final w1Ms = win.length == 2 ? win[1] * 1000.0 : 500.0;
                             return GroupedGrandAveragePlot(
-                              files: current,
-                              splitFactor: _erpSplitByFactor!,
+                              participantLabel: _file == null ? null : '${d['subject']}',
+                              files: comparisonFiles,
+                              splitFactor: comparisonFactor,
                               fileFactors: _fileFactors,
                               participantGroups: _participantGroups,
                               selectedChannel: effectivePlotChannel,
@@ -7474,6 +7693,8 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                               windowStartMs: w0Ms,
                               windowEndMs: w1Ms,
                               negativeUp: _negativeUp,
+                              axisLimits: _axisLimits,
+                              smoothingMs: _displaySmoothing,
                             );
                           },
                         ),
@@ -7481,7 +7702,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                     // Primary ERP Waveform Card
                     Container(
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: CcsTheme.resolve(Colors.white, background: true),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: const Color(0xFFCBD5E1)),
                       ),
@@ -7493,8 +7714,8 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                               horizontal: 12,
                               vertical: 6,
                             ),
-                            decoration: const BoxDecoration(
-                              color: Color(0xFFF1F5F9),
+                            decoration:  BoxDecoration(
+                              color: CcsTheme.resolve(Color(0xFFF1F5F9), background: true),
                               borderRadius: BorderRadius.vertical(
                                 top: Radius.circular(7),
                               ),
@@ -7505,10 +7726,10 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                   effectivePlotChannel != null
                                       ? 'Electrode: $effectivePlotChannel'
                                       : 'ROI Average: ${roiLabels.join(", ")}',
-                                  style: const TextStyle(
+                                  style:  TextStyle(
                                     fontWeight: FontWeight.bold,
                                     fontSize: 12,
-                                    color: Color(0xFF0F172A),
+                                    color: CcsTheme.resolve(Color(0xFF0F172A)),
                                   ),
                                 ),
                                 if (_focusedGridChannel != null) ...[
@@ -7519,18 +7740,18 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                       vertical: 2,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFFE0F2FE),
+                                      color: CcsTheme.resolve(const Color(0xFFE0F2FE), background: true),
                                       borderRadius: BorderRadius.circular(10),
                                       border: Border.all(
                                         color: const Color(0xFF0284C7),
                                       ),
                                     ),
-                                    child: const Text(
+                                    child:  Text(
                                       'Enlarged from Grid',
                                       style: TextStyle(
                                         fontSize: 10,
                                         fontWeight: FontWeight.w600,
-                                        color: Color(0xFF0369A1),
+                                        color: CcsTheme.resolve(Color(0xFF0369A1)),
                                       ),
                                     ),
                                   ),
@@ -7558,8 +7779,8 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                 const SizedBox(width: 8),
                                 OutlinedButton.icon(
                                   style: OutlinedButton.styleFrom(
-                                    foregroundColor: const Color(0xFF0F172A),
-                                    side: const BorderSide(color: Color(0xFFCBD5E1)),
+                                    foregroundColor: CcsTheme.resolve(const Color(0xFF0F172A)),
+                                    side:  BorderSide(color: CcsTheme.resolve(Color(0xFFCBD5E1), border: true)),
                                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                     minimumSize: Size.zero,
                                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -7612,9 +7833,9 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                       final w = erpNumbers(erpMap(d['profile'])['window']);
                                       return w.length == 2 ? '${(w[0] * 1000).round()} to ${(w[1] * 1000).round()} ms' : '';
                                     }()} · Drag on plot to adjust window',
-                                    style: const TextStyle(
+                                    style:  TextStyle(
                                       fontSize: 11,
-                                      color: Color(0xFF475569),
+                                      color: CcsTheme.resolve(Color(0xFF475569)),
                                     ),
                                     overflow: TextOverflow.ellipsis,
                                   ),
@@ -7690,7 +7911,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                       },
                                       child: ValueListenableBuilder<double?>(
                                         valueListenable: _hover,
-                                        builder: (context, hover, child) => CustomPaint(
+                                        builder: (context, hover, child) => ScientificPlotSurface(child: CustomPaint(
                                           painter: ErpWorkbenchWavePainter(
                                             primaryWaveSource,
                                             negativeUp: _negativeUp,
@@ -7698,7 +7919,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                             dragWindowSec: _dragWindowSec,
                                             sigMask: sigList,
                                           ),
-                                        ),
+                                        )),
                                       ),
                                     ),
                                   );
@@ -7712,7 +7933,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                     if (_withinStats != null) ...[
                       Card(
                         margin: const EdgeInsets.only(top: 8),
-                        color: const Color(0xFFF0F4F8),
+                        color: CcsTheme.resolve(const Color(0xFFF0F4F8), background: true),
                         child: Padding(
                           padding: const EdgeInsets.all(10),
                           child: Wrap(
@@ -7720,7 +7941,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                             runSpacing: 6,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              const Icon(Icons.check_circle, size: 16, color: const Color(0xFF16A34A)),
+                               Icon(Icons.check_circle, size: 16, color: CcsTheme.resolve(const Color(0xFF16A34A))),
                               Text(
                                 'Within-Subject Stats (${_withinStats!['contrast_label']} · ${_withinStats!['channel_label']}):',
                                 style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
@@ -7732,7 +7953,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                     '${((cl['start_sec'] as num) * 1000).round()}–${((cl['end_sec'] as num) * 1000).round()} ms (p=${(cl['p_value'] as num).toStringAsFixed(3)})',
                                     style: TextStyle(
                                       fontSize: 10,
-                                      color: (cl['p_value'] as num) <= 0.05 ? const Color(0xFF16A34A) : const Color(0xFF475569),
+                                      color: CcsTheme.resolve((cl['p_value'] as num) <= 0.05 ? const Color(0xFF16A34A) : const Color(0xFF475569)),
                                     ),
                                   ),
                                 ),
@@ -7748,7 +7969,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                     sigCh.isEmpty
                                         ? 'eTFCE window: no channel p ≤ 0.05'
                                         : 'eTFCE sig channels: ${sigCh.join(', ')}',
-                                    style: const TextStyle(fontSize: 11, color: const Color(0xFF0284C7)),
+                                    style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(const Color(0xFF0284C7))),
                                   );
                                 },
                               ),
@@ -7760,7 +7981,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                     if (_showButterfly) ...[
                       Card(
                         margin: const EdgeInsets.only(top: 10),
-                        color: Colors.white,
+                        color: CcsTheme.resolve(Colors.white, background: true),
                         child: Padding(
                           padding: const EdgeInsets.all(10),
                           child: Column(
@@ -7770,9 +7991,9 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                 spacing: 10,
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
-                                  const Text(
+                                   Text(
                                     'Butterfly Plot & Global Field Power (GFP)',
-                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xFF0F172A)),
+                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: CcsTheme.resolve(Color(0xFF0F172A))),
                                   ),
                                   SegmentedButton<String>(
                                     segments: [
@@ -7797,8 +8018,9 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                         onExit: (_) => _hover.value = null,
                                         child: ValueListenableBuilder<double?>(
                                           valueListenable: _hover,
-                                          builder: (context, hover, _) => CustomPaint(
+                                          builder: (context, hover, _) => ScientificPlotSurface(child: CustomPaint(
                                             painter: ErpButterflyPainter(
+                                              axisLimits: _axisLimits,
                                               times: erpNumbers(primaryWaveSource['times']),
                                               channelWaves: _extractButterflyChannelWaves(d, current),
                                               highlightedChannel: effectivePlotChannel ?? (roiLabels.isNotEmpty ? roiLabels.first : null),
@@ -7807,7 +8029,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                               hoverX: hover,
                                             ),
                                             child: const SizedBox.expand(),
-                                          ),
+                                          )),
                                         ),
                                       ),
                                     ),
@@ -7817,17 +8039,17 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                         width: 210,
                                         padding: const EdgeInsets.all(6),
                                         decoration: BoxDecoration(
-                                          color: const Color(0xFFF0F4F8),
+                                          color: CcsTheme.resolve(const Color(0xFFF0F4F8), background: true),
                                           borderRadius: BorderRadius.circular(8),
                                         ),
                                         child: Column(
                                           children: [
                                             Text(
                                               'Channel: ${effectivePlotChannel ?? (roiLabels.isNotEmpty ? roiLabels.first : allLabels.first)}',
-                                              style: const TextStyle(
+                                              style:  TextStyle(
                                                 fontSize: 11,
                                                 fontWeight: FontWeight.bold,
-                                                color: const Color(0xFF0284C7),
+                                                color: CcsTheme.resolve(const Color(0xFF0284C7)),
                                               ),
                                             ),
                                             const SizedBox(height: 4),
@@ -7882,6 +8104,9 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                       },
                     ),
                     // Multi-Channel Waveform Grid with Region Presets & Electrode Selector Chips
+                    ExpansionTile(
+                      title: const Text('Waveforms by electrode'),
+                      children: [
                     ErpChannelGrid(
                       files: activeFiles,
                       profile: erpMap(d['profile']),
@@ -7891,6 +8116,8 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                       focusedChannel: effectivePlotChannel,
                       onFocusChannel: (ch) =>
                           setState(() => _focusedGridChannel = ch),
+                    ),
+                      ],
                     ),
                     const SizedBox(height: 8),
                     ExpansionTile(
@@ -7921,13 +8148,13 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                 SizedBox(
                                   height: 280,
                                   width: double.infinity,
-                                  child: CustomPaint(
+                                  child: ScientificPlotSurface(child: CustomPaint(
                                     painter: ErpWorkbenchHeatPainter(
                                       _statValues(d, 'spatiotemporal_t', 'spatiotemporal_p_fwer'),
                                       (d['labels'] as List).length,
                                       (d['bin_times'] as List).length,
                                     ),
-                                  ),
+                                  )),
                                 ),
                             ],
                           ),
@@ -7999,7 +8226,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                 : (targetPath != null
                                       ? 'Single-trial ERPimage is loaded on demand to save memory.'
                                       : 'ERPimage requires an active epoched recording.'),
-                            style: const TextStyle(color: Color(0xFF475569)),
+                            style:  TextStyle(color: CcsTheme.resolve(Color(0xFF475569))),
                           ),
                           const SizedBox(height: 10),
                           if (_lazyRecBusy)
@@ -8065,7 +8292,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                           children: [
                             Text(
                               'Accepted Epochs: ${activeRec.epochCount} trials · Channel: ${activeRec.labels[chIdx]}',
-                              style: const TextStyle(fontSize: 12, color: Color(0xFF475569)),
+                              style:  TextStyle(fontSize: 12, color: CcsTheme.resolve(Color(0xFF475569))),
                             ),
                             if (current.length > 1)
                               OutlinedButton.icon(
@@ -8182,7 +8409,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Card(
-                      color: const Color(0xFFF0F4F8),
+                      color: CcsTheme.resolve(const Color(0xFFF0F4F8), background: true),
                       child: Padding(
                         padding: const EdgeInsets.all(12),
                         child: Column(
@@ -8193,7 +8420,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                               runSpacing: 6,
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
-                                const Icon(Icons.compare_arrows, color: const Color(0xFF0284C7), size: 18),
+                                 Icon(Icons.compare_arrows, color: CcsTheme.resolve(const Color(0xFF0284C7)), size: 18),
                                 const Text(
                                   'rERP & ML Decoding Compared to Conventional ERP',
                                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
@@ -8207,10 +8434,10 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                               ],
                             ),
                             const SizedBox(height: 6),
-                            const Text(
+                             Text(
                               '• rERP (Regression ERP) estimates the µV effect of each condition after accounting for covariates & overlapping events—compare it directly on the same µV scale against Conventional ERP.\n'
                               '• ML Decoding (Shrinkage LDA) measures how reliably all channels together distinguish Condition B from A at each timepoint (AUC 0.50 = chance, > 0.60 = strong separation).',
-                              style: TextStyle(fontSize: 11, color: Color(0xFF475569)),
+                              style: TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF475569))),
                             ),
                           ],
                         ),
@@ -8222,7 +8449,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                         margin: const EdgeInsets.only(bottom: 8),
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFF0FDFA),
+                          color: CcsTheme.resolve(const Color(0xFFF0FDFA), background: true),
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
                             color: const Color(0xFF0F766E).withValues(alpha: 0.35),
@@ -8233,17 +8460,17 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                           runSpacing: 6,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            const Icon(
+                             Icon(
                               Icons.groups,
                               size: 16,
-                              color: const Color(0xFF0F766E),
+                              color: CcsTheme.resolve(const Color(0xFF0F766E)),
                             ),
                             Text(
                               'Group Aggregation: rERP (${groupModelSummary.nRegSubj} subj) · Deconv (${groupModelSummary.nDeconvSubj} subj) · ML Decoding (${groupModelSummary.nDecodeSubj} subj)',
-                              style: const TextStyle(
+                              style:  TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w600,
-                                color: const Color(0xFF0F766E),
+                                color: CcsTheme.resolve(const Color(0xFF0F766E)),
                               ),
                             ),
                             if (groupModelSummary.decodeMeanAuc != null)
@@ -8251,9 +8478,9 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                 'Window AUC: ${groupModelSummary.decodeMeanAuc!.toStringAsFixed(3)}'
                                 '${groupModelSummary.decodeSemAuc != null ? " ± ${groupModelSummary.decodeSemAuc!.toStringAsFixed(3)}" : ""}'
                                 '${groupModelSummary.decodePValue != null ? " (sign-flip vs 0.50: p=${groupModelSummary.decodePValue!.toStringAsFixed(4)})" : ""}',
-                                style: const TextStyle(
+                                style:  TextStyle(
                                   fontSize: 11.5,
-                                  color: const Color(0xFF1E293B),
+                                  color: CcsTheme.resolve(const Color(0xFF1E293B)),
                                 ),
                               ),
                           ],
@@ -8262,7 +8489,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                     _models(modelFile),
                     const Divider(height: 24),
                     Card(
-                      color: const Color(0xFFFFFFFF),
+                      color: CcsTheme.resolve(const Color(0xFFFFFFFF), background: true),
                       child: Padding(
                         padding: const EdgeInsets.all(12),
                         child: Wrap(
@@ -8270,7 +8497,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                           runSpacing: 8,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            const Icon(Icons.psychology, color: const Color(0xFF0284C7), size: 18),
+                             Icon(Icons.psychology, color: CcsTheme.resolve(const Color(0xFF0284C7)), size: 18),
                             const Text(
                               'ML-Based ERP Decoding (Shrinkage LDA)',
                               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
@@ -8346,16 +8573,17 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                     flex: 3,
                                     child: SizedBox(
                                       height: 330,
-                                      child: CustomPaint(
+                                      child: ScientificPlotSurface(child: CustomPaint(
                                         painter: ErpWorkbenchWavePainter(
                                           {
                                             ...dec,
                                             'window': [win0Sec, win1Sec],
                                             'x_limits': [(double.tryParse(_epoch0.text) ?? (times.first * 1000)) / 1000, (double.tryParse(_epoch1.text) ?? (times.last * 1000)) / 1000],
+                                            ..._axisLimits,
                                           },
                                           decode: true,
                                         ),
-                                      ),
+                                      )),
                                     ),
                                   ),
                                   if (decChannels.length >= 4 && topoValues.length == decChannels.length) ...[
@@ -8365,11 +8593,11 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                       height: 330,
                                       padding: const EdgeInsets.all(8),
                                       decoration: BoxDecoration(
-                                        color: Colors.white,
+                                        color: CcsTheme.resolve(Colors.white, background: true),
                                         borderRadius: BorderRadius.circular(8),
                                         border: Border.all(color: const Color(0xFFCBD5E1)),
                                       ),
-                                      child: CustomPaint(
+                                      child: ScientificPlotSurface(child: CustomPaint(
                                         painter: ErpWorkbenchTopoPainter(
                                           {
                                             'labels': decChannels,
@@ -8380,7 +8608,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                           showPValues: false,
                                         ),
                                         child: const SizedBox.expand(),
-                                      ),
+                                      )),
                                     ),
                                   ],
                                 ],
@@ -8397,22 +8625,22 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                         SizedBox(
                           height: 320,
                           width: double.infinity,
-                          child: CustomPaint(
+                          child: ScientificPlotSurface(child: CustomPaint(
                             painter: ErpWorkbenchHeatPainter(
                               erpNumbers(erpMap(modelFile['decoding'])['generalization_auc']),
                               (erpMap(modelFile['decoding'])['times'] as List).length,
                               (erpMap(modelFile['decoding'])['times'] as List).length,
                               probability: true,
                             ),
-                          ),
+                          )),
                         ),
                       ],
                     ] else
-                      const Padding(
+                       Padding(
                         padding: EdgeInsets.all(16),
                         child: Text(
                           'Click "Run ML Decoding" above to train a cross-validated Shrinkage LDA classifier across all channels at every time point.',
-                          style: TextStyle(color: Color(0xFF475569)),
+                          style: TextStyle(color: CcsTheme.resolve(Color(0xFF475569))),
                         ),
                       ),
                   ],
@@ -8516,20 +8744,20 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
+                             Text(
                               'Step 4 · Group Statistics & Publication Figures',
                               style: TextStyle(
                                 fontSize: 13.5,
                                 fontWeight: FontWeight.bold,
-                                color: Color(0xFF0F172A),
+                                color: CcsTheme.resolve(Color(0xFF0F172A)),
                               ),
                             ),
                             const SizedBox(height: 4),
                             Text(
                               'All measurement tables, grand-average waveforms, SVG figures and PDF reports have been saved to ${_output.text.isEmpty ? "the output folder" : _output.text}. Continue to Group Statistics for mixed-effects stats and interactive publication waveform, topography & measure plots.',
-                              style: const TextStyle(
+                              style:  TextStyle(
                                 fontSize: 12,
-                                color: Color(0xFF475569),
+                                color: CcsTheme.resolve(Color(0xFF475569)),
                               ),
                             ),
                             const SizedBox(height: 10),
@@ -8619,15 +8847,15 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Card(
-          color: const Color(0xFFFFFFFF),
+          color: CcsTheme.resolve(const Color(0xFFFFFFFF), background: true),
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(
+                 Row(
                   children: [
-                    Icon(Icons.auto_graph, color: const Color(0xFFD97706), size: 18),
+                    Icon(Icons.auto_graph, color: CcsTheme.resolve(const Color(0xFFD97706)), size: 18),
                     SizedBox(width: 8),
                     Text(
                       'Guided rERP & Overlap-Corrected ERP Builder',
@@ -8636,9 +8864,9 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                   ],
                 ),
                 const SizedBox(height: 6),
-                const Text(
+                 Text(
                   'Regression ERP (rERP) estimates condition & covariate betas across all channels. Overlap correction (Unfold-style FIR/LSQR) deconvolves adjacent overlapping stimulus/response events. Compare the rERP beta directly against the Conventional Average ERP below.',
-                  style: TextStyle(fontSize: 11, color: Color(0xFF475569)),
+                  style: TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF475569))),
                 ),
                 const SizedBox(height: 10),
                 Wrap(
@@ -8684,7 +8912,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
         const SizedBox(height: 8),
         Text(
           'Participant ${file['subject'] ?? ''}; all channel/time coefficients are in JSON.',
-          style: const TextStyle(fontSize: 11, color: Color(0xFF475569)),
+          style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF475569))),
         ),
         for (final key in ['regression', 'deconvolution'])
           if (file[key] is Map) ...[
@@ -8696,12 +8924,12 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
             Text('${erpMap(file[key])['method']}', style: const TextStyle(fontSize: 12)),
             Text(
               'Predictors: ${(erpMap(file[key])['predictors'] as List).join(' | ')}',
-              style: const TextStyle(fontSize: 12, color: Color(0xFF475569)),
+              style:  TextStyle(fontSize: 12, color: CcsTheme.resolve(Color(0xFF475569))),
             ),
             if (key == 'deconvolution')
               Text(
                 'Events per category: ${erpMap(file[key])['event_counts']}. Solver converged for ${(erpMap(file[key])['solver'] as List).where((s) => erpMap(s)['converged'] == true).length}/${(erpMap(file[key])['solver'] as List).length} channels.',
-                style: const TextStyle(fontSize: 12, color: Color(0xFF475569)),
+                style:  TextStyle(fontSize: 12, color: CcsTheme.resolve(Color(0xFF475569))),
               ),
             const SizedBox(height: 8),
             Builder(
@@ -8768,9 +8996,9 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                           onChanged: (v) =>
                               setState(() => _modelPredictors[key] = v!),
                         ),
-                        const Text(
+                         Text(
                           'Blue: rERP Beta · Red: Conventional ERP (B − A)',
-                          style: TextStyle(fontSize: 11, color: const Color(0xFF0284C7)),
+                          style: TextStyle(fontSize: 11, color: CcsTheme.resolve(const Color(0xFF0284C7))),
                         ),
                       ],
                     ),
@@ -8812,7 +9040,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                               flex: 3,
                               child: SizedBox(
                                 height: 300,
-                                child: CustomPaint(
+                                child: ScientificPlotSurface(child: CustomPaint(
                                   painter: ErpWorkbenchWavePainter(
                                     {
                                       'times': m['times'],
@@ -8821,6 +9049,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                       'model_plot': true,
                                       'y_limits': [-sharedLimit, sharedLimit],
                                       'x_limits': [(double.tryParse(_epoch0.text) ?? (modelTimes.first * 1000)) / 1000, (double.tryParse(_epoch1.text) ?? (modelTimes.last * 1000)) / 1000],
+                                      ..._axisLimits,
                                       'window': [winStartS, winEndS],
                                       'profile': {
                                         'a_name': 'rERP: $selectedPredictor',
@@ -8829,7 +9058,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                     },
                                     negativeUp: _negativeUp,
                                   ),
-                                ),
+                                )),
                               ),
                             ),
                             if (channels.length >= 4 && rErpTopo.length == channels.length) ...[
@@ -8839,11 +9068,11 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                 height: 300,
                                 padding: const EdgeInsets.all(8),
                                 decoration: BoxDecoration(
-                                  color: Colors.white,
+                                  color: CcsTheme.resolve(Colors.white, background: true),
                                   borderRadius: BorderRadius.circular(8),
                                   border: Border.all(color: const Color(0xFFCBD5E1)),
                                 ),
-                                child: CustomPaint(
+                                child: ScientificPlotSurface(child: CustomPaint(
                                   painter: ErpWorkbenchTopoPainter(
                                     {
                                       'labels': channels,
@@ -8857,7 +9086,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
                                     selectedChannels: {selectedChannel},
                                   ),
                                   child: const SizedBox.expand(),
-                                ),
+                                )),
                               ),
                             ],
                           ],
@@ -8871,11 +9100,11 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
             if (key == 'deconvolution') Text('${erpMap(file[key])['scope']}'),
           ],
         if (file['regression'] == null && file['deconvolution'] == null)
-          const Padding(
+           Padding(
             padding: EdgeInsets.all(12),
             child: Text(
               'Select Regression ERP or Overlap Correction above and click "Run rERP & Compare" to inspect waveforms.',
-              style: TextStyle(color: Color(0xFF475569)),
+              style: TextStyle(color: CcsTheme.resolve(Color(0xFF475569))),
             ),
           ),
       ],

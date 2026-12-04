@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'plot_style.dart';
 import 'dart:ui' as ui;
 import 'dart:typed_data';
 import 'package:flutter/rendering.dart';
@@ -22,7 +23,7 @@ void erpText(
   final painter = TextPainter(
     text: TextSpan(
       text: text,
-      style: TextStyle(color: color, fontSize: size, fontFamily: 'DejaVuSans'),
+      style: TextStyle(color: color, fontSize: size, fontFamily: ErpPlotStyle.fontFamily),
     ),
     textDirection: TextDirection.ltr,
     maxLines: 2,
@@ -34,7 +35,7 @@ void erpText(
 class ErpWorkbenchWavePainter extends CustomPainter {
   ErpWorkbenchWavePainter(
     this.data, {
-    this.negativeUp = true,
+    this.negativeUp = false,
     this.hoverX,
     this.decode = false,
     this.dragWindowSec,
@@ -60,17 +61,7 @@ class ErpWorkbenchWavePainter extends CustomPainter {
     final profile = erpMap(data['profile']);
     final lateral = profile['lateralized'] == true;
 
-    const defaultColors = [
-      Color(0xFF2563EB), // Blue
-      Color(0xFFDC2626), // Red
-      Color(0xFF16A34A), // Green
-      Color(0xFF9333EA), // Purple
-      Color(0xFFEA580C), // Orange
-      Color(0xFF0891B2), // Cyan
-      Color(0xFFD97706), // Amber
-      Color(0xFFDB2777), // Pink
-      Color(0xFF475569), // Slate
-    ];
+    const defaultColors = ErpPlotStyle.conditionColors;
 
     List<List<double>> arrays;
     List<String> names;
@@ -106,7 +97,7 @@ class ErpWorkbenchWavePainter extends CustomPainter {
       colors = [
         const Color(0xFF2563EB),
         const Color(0xFFDC2626),
-        const Color(0xFF475569),
+        ErpPlotStyle.differenceColor,
       ];
     } else {
       final nameA = lateral ? 'Ipsilateral' : (profile['a_name'] ?? 'A');
@@ -128,7 +119,7 @@ class ErpWorkbenchWavePainter extends CustomPainter {
       colors = [
         const Color(0xFF2563EB),
         const Color(0xFFDC2626),
-        if (!modelPlot) const Color(0xFF475569),
+        if (!modelPlot) ErpPlotStyle.differenceColor,
       ];
     }
     final ax = Rect.fromLTRB(62, 48, size.width - 20, size.height - 46);
@@ -229,8 +220,8 @@ class ErpWorkbenchWavePainter extends CustomPainter {
           Rect.fromLTRB(x1, ax.top, x2, ax.bottom),
           Paint()
             ..color = dragWindowSec != null
-                ? const Color(0x2A7C3AED)
-                : const Color(0x147C3AED),
+                ? ErpPlotStyle.windowColor.withValues(alpha: .28)
+                : ErpPlotStyle.windowColor.withValues(alpha: .18),
         );
         if (dragWindowSec != null) {
           final edgePaint = Paint()
@@ -341,7 +332,7 @@ class ErpWorkbenchWavePainter extends CustomPainter {
         path,
         Paint()
           ..color = colors[k % colors.length]
-          ..strokeWidth = (!decode && k == arrays.length - 1 && names.last.contains(' - ') ? 1.3 : 1.8)
+          ..strokeWidth = (!decode && k == arrays.length - 1 && names.last.contains(' - ') ? ErpPlotStyle.differenceWidth : ErpPlotStyle.lineWidth)
           ..style = PaintingStyle.stroke,
       );
     }
@@ -374,11 +365,11 @@ class ErpWorkbenchWavePainter extends CustomPainter {
     _paintLegend(canvas, size, names, arrays, colors, times.length, profile);
     erpText(
       canvas,
-      'Time (ms)',
+      ErpPlotStyle.timeLabel,
       Offset(ax.center.dx - 30, size.height - 16),
       size: 11,
     );
-    erpText(canvas, decode ? 'Score' : 'µV', const Offset(6, 27), size: 11);
+    erpText(canvas, decode ? 'Score' : ErpPlotStyle.amplitudeLabel, const Offset(6, 27), size: 11);
   }
 
   /// Legend with line swatches, condition names, accepted-trial counts and the
@@ -467,13 +458,15 @@ class ErpButterflyPainter extends CustomPainter {
     required this.times,
     required this.channelWaves,
     this.highlightedChannel,
-    this.negativeUp = true,
+    this.negativeUp = false,
     this.windowSec,
     this.hoverX,
     this.showGfp = true,
     this.title = 'Butterfly',
+    this.axisLimits = const {},
   });
 
+  final Map<String, dynamic> axisLimits;
   final String title;
   final List<double> times;
   final Map<String, List<double>> channelWaves;
@@ -519,8 +512,14 @@ class ErpButterflyPainter extends CustomPainter {
     maxV += pad;
     if (maxV == minV) maxV = minV + 1.0;
 
-    final xMin = times.first;
-    final xMax = times.last;
+    final xLimits = erpNumbers(axisLimits['x_limits']);
+    final yLimits = erpNumbers(axisLimits['y_limits']);
+    if (yLimits.length == 2) {
+      minV = yLimits.first;
+      maxV = yLimits.last;
+    }
+    final xMin = xLimits.length == 2 ? xLimits.first : times.first;
+    final xMax = xLimits.length == 2 ? xLimits.last : times.last;
     double x(double t) => ax.left + (t - xMin) / (xMax - xMin) * ax.width;
     double y(double v) => negativeUp
         ? ax.top + (v - minV) / (maxV - minV) * ax.height
@@ -559,7 +558,7 @@ class ErpButterflyPainter extends CustomPainter {
           x(windowSec![1]),
           ax.bottom,
         ),
-        Paint()..color = const Color(0x187C3AED),
+        Paint()..color = ErpPlotStyle.windowColor.withValues(alpha: .18),
       );
     }
 
@@ -791,6 +790,7 @@ class ErpButterflyPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant ErpButterflyPainter old) =>
+      old.axisLimits != axisLimits ||
       old.times != times ||
       old.channelWaves != channelWaves ||
       old.highlightedChannel != highlightedChannel ||
@@ -963,6 +963,9 @@ List<Map<String, dynamic>> extractErpConditionTopos(
       'is_diff': true,
     });
   }
+  final sharedVoltageScale = out.fold<double>(.01,
+    (scale, panel) => math.max(scale, maxAbs((panel['values'] as List).cast<double>())));
+  for (final panel in out) { panel['scale'] = sharedVoltageScale; }
   return out;
 }
 
@@ -1024,7 +1027,7 @@ class ErpWorkbenchTopoPainter extends CustomPainter {
       v,
       vmin: -scale,
       vmax: scale,
-      cmap: 'RdBu_r',
+      cmap: ErpPlotStyle.topoColormap,
       highlight: highlightList,
       fittedHead: true,
       contours: true,
@@ -1050,7 +1053,7 @@ class ErpWorkbenchTopoPainter extends CustomPainter {
       9,
       size.height * .52,
     );
-    paintColorbar(c, bar, cmap: 'RdBu_r');
+    paintColorbar(c, bar, cmap: ErpPlotStyle.topoColormap);
     erpText(
       c,
       scale.toStringAsFixed(2),

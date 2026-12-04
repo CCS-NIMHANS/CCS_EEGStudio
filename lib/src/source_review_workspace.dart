@@ -299,7 +299,7 @@ class _SourceReviewWorkspaceState extends State<SourceReviewWorkspace> {
                                 title: Text(
                                   data.labels[i],
                                   style: TextStyle(
-                                    color: colors[data.labels[i]],
+                                    color: CcsTheme.resolve(colors[data.labels[i]]),
                                     fontSize: 11,
                                   ),
                                 ),
@@ -320,7 +320,7 @@ class _SourceReviewWorkspaceState extends State<SourceReviewWorkspace> {
                                 title: Text(
                                   data.labels[i],
                                   style: TextStyle(
-                                    color: colors[data.labels[i]],
+                                    color: CcsTheme.resolve(colors[data.labels[i]]),
                                     fontSize: 11,
                                   ),
                                 ),
@@ -339,17 +339,17 @@ class _SourceReviewWorkspaceState extends State<SourceReviewWorkspace> {
                       : sourceMode
                       ? 'Source values are inverse-model amplitudes, not scalp voltages. Use standardized patterns to compare channel/source distributions.'
                       : 'Scalp amplitudes in µV. The colour range stays fixed while navigating this recording/trial.',
-                  style: const TextStyle(
+                  style:  TextStyle(
                     fontSize: 10,
-                    color: Color(0xFF475569),
+                    color: CcsTheme.resolve(Color(0xFF475569)),
                   ),
                 ),
                 if (sourceMode)
-                  const Padding(
+                   Padding(
                     padding: EdgeInsets.only(top: 6),
                     child: Text(
                       'fsaverage/aparc template. Orthogonal projected ROI boundaries; outline/trace = ROI identity, fill = amplitude. Not an individual MRI.',
-                      style: TextStyle(fontSize: 10, color: Color(0xFF475569)),
+                      style: TextStyle(fontSize: 10, color: CcsTheme.resolve(Color(0xFF475569))),
                     ),
                   ),
               ],
@@ -395,7 +395,7 @@ class _SourceReviewWorkspaceState extends State<SourceReviewWorkspace> {
                 key: const ValueKey('source-spatial-side-panel'),
                 width: 320,
                 child: Material(
-                  color: CcsTheme.panel,
+                  color: CcsTheme.resolve(CcsTheme.panel, background: true),
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(10, 6, 10, 12),
                     children: [
@@ -530,13 +530,13 @@ class _SourceReviewWorkspaceState extends State<SourceReviewWorkspace> {
                             ),
                           ],
                         ),
-                      const Padding(
+                       Padding(
                         padding: EdgeInsets.symmetric(vertical: 6),
                         child: Text(
                           'Use the waveform overview to navigate; click a trace to set the cursor.',
                           style: TextStyle(
                             fontSize: 10,
-                            color: Color(0xFF94A3B8),
+                            color: CcsTheme.resolve(Color(0xFF94A3B8)),
                           ),
                         ),
                       ),
@@ -555,7 +555,7 @@ class _SourceReviewWorkspaceState extends State<SourceReviewWorkspace> {
                   ),
                 ),
               ),
-              const VerticalDivider(width: 1, color: CcsTheme.border),
+               VerticalDivider(width: 1, color: CcsTheme.resolve(CcsTheme.border, border: true)),
             ],
             Expanded(
               key: const ValueKey('source-full-height-waveform'),
@@ -603,9 +603,9 @@ class _AmplitudeLegend extends StatelessWidget {
             style: const TextStyle(fontSize: 10),
           ),
           if (!rms)
-            const Text(
+             Text(
               '0',
-              style: TextStyle(fontSize: 10, color: CcsTheme.textSecondary),
+              style: TextStyle(fontSize: 10, color: CcsTheme.resolve(CcsTheme.textSecondary)),
             ),
           Text(
             '${limit.toStringAsPrecision(3)} $unit',
@@ -643,7 +643,7 @@ class _ScalpMap extends StatelessWidget {
         ),
       );
     try {
-      return CustomPaint(
+      return ScientificPlotSurface(child: CustomPaint(
         painter: _ScalpPainter(
           TopoInterpolator.forChannels([for (final i in ids) labels[i]]),
           [for (final i in ids) values[i]],
@@ -652,7 +652,7 @@ class _ScalpMap extends StatelessWidget {
           unit,
         ),
         child: const SizedBox.expand(),
-      );
+      ));
     } catch (e) {
       return Center(child: Text('Scalp geometry unavailable: $e'));
     }
@@ -728,7 +728,7 @@ class _GlassBrainState extends State<_GlassBrain> {
           children: [
             Text(
               'Threshold: ${(_thresholdFrac * 100).round()}%',
-              style: const TextStyle(fontSize: 10, color: CcsTheme.textSecondary),
+              style:  TextStyle(fontSize: 10, color: CcsTheme.resolve(CcsTheme.textSecondary)),
             ),
             Expanded(
               child: SliderTheme(
@@ -782,7 +782,7 @@ class _GlassBrainState extends State<_GlassBrain> {
                             widget.onSelect(nearest);
                           }
                         },
-                        child: CustomPaint(
+                        child: ScientificPlotSurface(child: CustomPaint(
                           painter: _BrainPainter(
                             widget.atlas,
                             view,
@@ -795,7 +795,7 @@ class _GlassBrainState extends State<_GlassBrain> {
                             _thresholdFrac,
                           ),
                           child: const SizedBox.expand(),
-                        ),
+                        )),
                       ),
                     ),
                   ),

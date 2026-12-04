@@ -29,8 +29,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.gridspec import GridSpec
-import matplotlib.cm as cm
-from matplotlib.colors import Normalize
+from matplotlib.patches import Arc
 import matplotlib.patheffects as path_effects
 import numpy as np
 import pandas as pd
@@ -1556,11 +1555,12 @@ def generate_topoplot(
     posthoc_contrasts: list[dict[str, Any]],
     output_png_path: Path,
     etfce_result: dict[str, Any] | None = None,
+    smooth: bool = False,
 ) -> Path | None:
     """Renders 2D EEG topographic scalp distribution map (Topoplot) across channels for each group and differences.
 
     Uses dedicated GridSpec colorbar axes to completely eliminate overlap:
-      Row 1: Group Means for each cohort (standard EEG Spectral_r colormap, shared range [vmin, vmax]).
+      Row 1: Group Means for each cohort (RdBu_r colormap, shared range [vmin, vmax]).
       Row 2: Pairwise Differences with robust eTFCE significance overlays (symmetric RdBu_r divergent colormap).
     """
     needed = [metric, group_col, channel_col]
@@ -1604,13 +1604,26 @@ def generate_topoplot(
         g_max += 0.1
 
     def draw_head_outline(ax):
-        circle = plt.Circle((0, 0), r, color="black", fill=False, linewidth=1.8, zorder=4)
-        ax.add_patch(circle)
-        # Nose
-        ax.plot([-0.05, 0.0, 0.05], [0.49, 0.54, 0.49], color="black", linewidth=1.8, zorder=4)
-        # Ears
-        ax.plot([-0.505, -0.525, -0.505], [0.05, 0.0, -0.05], color="black", linewidth=1.4, zorder=4)
-        ax.plot([0.505, 0.525, 0.505], [0.05, 0.0, -0.05], color="black", linewidth=1.4, zorder=4)
+        ink = "#0F172A"
+        ax.add_patch(plt.Circle((0, 0), r, color=ink, fill=False,
+                                linewidth=1.35, zorder=8))
+        ax.plot(np.array([-.085, 0, .085]) * r,
+                np.array([.995, 1.13, .995]) * r, color=ink,
+                linewidth=1.35, zorder=8)
+        for side, start in [(-1, 90), (1, -90)]:
+            ax.add_patch(Arc((side * .99 * r, 0), .15 * r, .28 * r,
+                             theta1=start, theta2=start + 180, color=ink,
+                             linewidth=1.25, zorder=8))
+
+    def draw_field(ax, zi, low, high):
+        levels = np.linspace(low, high, 257 if smooth else 13)
+        filled = ax.contourf(xi, yi, zi, levels=levels, cmap="RdBu_r",
+                             extend="both")
+        if not smooth:
+            ax.contour(xi, yi, zi, levels=levels[1:-1], colors="white",
+                       linestyles=":", linewidths=.7, alpha=.85)
+        draw_head_outline(ax)
+        return filled
 
     # Extract pairwise comparisons
     pairwise_info = etfce_result.get("pairwise", {}) if etfce_result else {}
@@ -1658,17 +1671,9 @@ def generate_topoplot(
                 zi = scipy.interpolate.griddata(pts, vals, (xi, yi), method="nearest")
             zi[~mask] = np.nan
 
-            cf_means = ax.contourf(xi, yi, zi, levels=35, cmap="Spectral_r", vmin=g_min, vmax=g_max)
-            ax.contour(xi, yi, zi, levels=7, colors="k", linewidths=0.35, alpha=0.3)
-            draw_head_outline(ax)
-
-            # Electrodes
-            ax.scatter(pts[:, 0], pts[:, 1], color="#37474F", s=20, zorder=6)
-            for ch in ch_list:
-                x, y = matched[ch]
-                norm_ch = normalize_channel_name(ch)
-                txt = ax.text(x, y + 0.042, norm_ch, fontsize=7.5, ha="center", va="bottom", color="#263238", fontweight="bold", zorder=7)
-                txt.set_path_effects([path_effects.withStroke(linewidth=2.0, foreground="white")])
+            cf_means = draw_field(ax, zi, g_min, g_max)
+            ax.scatter(pts[:, 0], pts[:, 1], facecolors="white",
+                       edgecolors="#0F172A", linewidths=.65, s=10, zorder=9)
 
             ax.set_title(f"{g} (Mean)", fontsize=11.5, fontweight="bold", pad=8)
             ax.set_xlim(-0.6, 0.6)
@@ -1683,8 +1688,7 @@ def generate_topoplot(
 
     # ── Row 2: Pairwise Differences with eTFCE ──────────────────────────────
     if len(pairs) > 0 and cax_diffs is not None:
-        diff_norm = Normalize(vmin=-max_abs_diff, vmax=max_abs_diff)
-        diff_sm = cm.ScalarMappable(norm=diff_norm, cmap="RdBu_r")
+        cf_diffs = None
 
         for col_idx in range(n_cols):
             ax = fig.add_subplot(gs[1, col_idx])
@@ -1702,9 +1706,7 @@ def generate_topoplot(
                     zi = scipy.interpolate.griddata(pts, diff_vals, (xi, yi), method="nearest")
                 zi[~mask] = np.nan
 
-                ax.contourf(xi, yi, zi, levels=35, cmap="RdBu_r", norm=diff_norm)
-                ax.contour(xi, yi, zi, levels=7, colors="k", linewidths=0.35, alpha=0.3)
-                draw_head_outline(ax)
+                cf_diffs = draw_field(ax, zi, -max_abs_diff, max_abs_diff)
 
                 for ch in ch_list:
                     x, y = matched[ch]
@@ -1716,9 +1718,8 @@ def generate_topoplot(
                         txt = ax.text(x, y + 0.042, f"{norm_ch}*", fontsize=8.5, ha="center", va="bottom", fontweight="bold", color="#b71c1c", zorder=11)
                         txt.set_path_effects([path_effects.withStroke(linewidth=2.5, foreground="white")])
                     else:
-                        ax.scatter(x, y, s=18, facecolor="#37474F", edgecolor="#212121", linewidths=0.5, zorder=6)
-                        txt = ax.text(x, y + 0.042, norm_ch, fontsize=7.5, ha="center", va="bottom", color="#263238", zorder=7)
-                        txt.set_path_effects([path_effects.withStroke(linewidth=2.0, foreground="white")])
+                        ax.scatter(x, y, s=10, facecolor="white",
+                                   edgecolor="#0F172A", linewidths=.65, zorder=9)
 
                 min_p = p_res.get("min_p_etfce", 1.0)
                 if sig_channels:
@@ -1734,7 +1735,7 @@ def generate_topoplot(
                 ax.set_aspect("equal", adjustable="box")
             ax.axis("off")
 
-        cbar2 = fig.colorbar(diff_sm, cax=cax_diffs)
+        cbar2 = fig.colorbar(cf_diffs, cax=cax_diffs)
         cbar2.ax.tick_params(labelsize=8)
         cbar2.set_label("Pairwise Difference (\u0394)", fontsize=9.5, fontweight="bold")
 

@@ -1,3 +1,4 @@
+import '../theme.dart';
 // Connectivity results viewer: matrices, scalp / circular graphs coloured by Louvain community, node and overall
 // graph measures, and the ROI → ROI multivariate measures. Works for channel level and source level (ROI) outputs.
 import 'dart:io';
@@ -130,7 +131,7 @@ class _ConnectivityViewState extends State<ConnectivityView> {
           if (widget.csvPaths.length > 1)
             DropdownButton<String>(
               value: _path,
-              dropdownColor: _panel,
+              dropdownColor: CcsTheme.resolve(_panel, background: true),
               items: [
                 for (final p in widget.csvPaths)
                   DropdownMenuItem(value: p, child: Text(p.split(Platform.pathSeparator).last, style: const TextStyle(fontSize: 12))),
@@ -140,7 +141,7 @@ class _ConnectivityViewState extends State<ConnectivityView> {
           if (data.networks.isNotEmpty)
             DropdownButton<int>(
               value: _net,
-              dropdownColor: _panel,
+              dropdownColor: CcsTheme.resolve(_panel, background: true),
               items: [
                 for (var i = 0; i < data.networks.length; i++)
                   DropdownMenuItem(
@@ -164,7 +165,7 @@ class _ConnectivityViewState extends State<ConnectivityView> {
               width: 210,
               child: Row(
                 children: [
-                  const Text('Edges', style: TextStyle(fontSize: 11, color: _muted)),
+                   Text('Edges', style: TextStyle(fontSize: 11, color: CcsTheme.resolve(_muted))),
                   Expanded(
                     child: Slider(
                       value: _density,
@@ -181,7 +182,7 @@ class _ConnectivityViewState extends State<ConnectivityView> {
             ),
             DropdownButton<String>(
               value: _metric,
-              dropdownColor: _panel,
+              dropdownColor: CcsTheme.resolve(_panel, background: true),
               items: [
                 for (final m in measures)
                   DropdownMenuItem(value: m, child: Text('Node colour: ${kMeasureTitles[m] ?? m}', style: const TextStyle(fontSize: 12))),
@@ -204,7 +205,7 @@ class _ConnectivityViewState extends State<ConnectivityView> {
       case _Tab.matrix:
         return Padding(
           padding: const EdgeInsets.all(12),
-          child: CustomPaint(painter: ConnMatrixPainter(net!), child: const SizedBox.expand()),
+          child: ScientificPlotSurface(child: CustomPaint(painter: ConnMatrixPainter(net!), child: const SizedBox.expand())),
         );
       case _Tab.scalp:
       case _Tab.circle:
@@ -212,7 +213,7 @@ class _ConnectivityViewState extends State<ConnectivityView> {
         return Column(
           children: [
             Expanded(
-              child: CustomPaint(
+              child: ScientificPlotSurface(child: CustomPaint(
                 painter: ConnGraphPainter(
                   net: net!,
                   positions: scalp ? positions : null,
@@ -221,7 +222,7 @@ class _ConnectivityViewState extends State<ConnectivityView> {
                   showLabels: _labels,
                 ),
                 child: const SizedBox.expand(),
-              ),
+              )),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
@@ -229,7 +230,7 @@ class _ConnectivityViewState extends State<ConnectivityView> {
                 net.directed
                     ? 'Arrows point source → target. Node size = strength; node colour = ${kMeasureTitles[_metric] ?? _metric}; outline = Louvain community.'
                     : 'Edge width = connection strength. Node size = strength; node colour = ${kMeasureTitles[_metric] ?? _metric}; outline = Louvain community.',
-                style: const TextStyle(fontSize: 11, color: _muted),
+                style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(_muted)),
               ),
             ),
           ],
@@ -251,7 +252,7 @@ class _ConnectivityViewState extends State<ConnectivityView> {
         Text('Overall (whole network)', style: Theme.of(context).textTheme.titleSmall),
         const SizedBox(height: 6),
         if (net.globalMeasures.isEmpty)
-          const Text('No overall graph measures in this file. Enable “Graph measures + Louvain communities”.', style: TextStyle(color: _muted))
+           Text('No overall graph measures in this file. Enable “Graph measures + Louvain communities”.', style: TextStyle(color: CcsTheme.resolve(_muted)))
         else
           Wrap(
             spacing: 8,
@@ -262,11 +263,11 @@ class _ConnectivityViewState extends State<ConnectivityView> {
                   Container(
                     width: 170,
                     padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(8)),
+                    decoration: BoxDecoration(color: CcsTheme.resolve(_panel, background: true), borderRadius: BorderRadius.circular(8)),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(kMeasureTitles[k] ?? k, style: const TextStyle(fontSize: 11, color: _muted)),
+                        Text(kMeasureTitles[k] ?? k, style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(_muted))),
                         const SizedBox(height: 2),
                         Text(f(net.globalMeasures[k]!), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
                       ],
@@ -278,7 +279,7 @@ class _ConnectivityViewState extends State<ConnectivityView> {
         Text('Per channel / ROI', style: Theme.of(context).textTheme.titleSmall),
         const SizedBox(height: 6),
         if (cols.isEmpty)
-          const Text('No per-node graph measures in this file.', style: TextStyle(color: _muted))
+           Text('No per-node graph measures in this file.', style: TextStyle(color: CcsTheme.resolve(_muted)))
         else
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -293,7 +294,7 @@ class _ConnectivityViewState extends State<ConnectivityView> {
               rows: [
                 for (var i = 0; i < net.labels.length; i++)
                   DataRow(cells: [
-                    DataCell(Text(net.labels[i], style: TextStyle(fontSize: 12, color: comm == null ? null : communityColor(comm[i])))),
+                    DataCell(Text(net.labels[i], style: TextStyle(fontSize: 12, color: CcsTheme.resolve(comm == null ? null : communityColor(comm[i]))))),
                     for (final m in cols)
                       DataCell(Text(m == 'community' ? (net.nodeMeasures[m]![i].isNaN ? '–' : '${net.nodeMeasures[m]![i].round() + 1}') : f(net.nodeMeasures[m]![i]),
                           style: const TextStyle(fontSize: 12))),
@@ -329,10 +330,10 @@ class _ConnectivityViewState extends State<ConnectivityView> {
       children: [
         Container(
           padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(8)),
+          decoration: BoxDecoration(color: CcsTheme.resolve(_panel, background: true), borderRadius: BorderRadius.circular(8)),
           child: roi == null
-              ? const Text('ROI definition not stored in this file (older run). The built-in default was frontal → parieto-occipital.',
-                  style: TextStyle(color: _muted))
+              ?  Text('ROI definition not stored in this file (older run). The built-in default was frontal → parieto-occipital.',
+                  style: TextStyle(color: CcsTheme.resolve(_muted)))
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -341,8 +342,8 @@ class _ConnectivityViewState extends State<ConnectivityView> {
                       style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 6),
-                    Text('Seed (${roi.seed.length}): ${roi.seed.join(", ")}', style: const TextStyle(fontSize: 12, color: Color(0xFF0284C7))),
-                    Text('Target (${roi.target.length}): ${roi.target.join(", ")}', style: const TextStyle(fontSize: 12, color: Color(0xFFB45309))),
+                    Text('Seed (${roi.seed.length}): ${roi.seed.join(", ")}', style:  TextStyle(fontSize: 12, color: CcsTheme.resolve(Color(0xFF0284C7)))),
+                    Text('Target (${roi.target.length}): ${roi.target.join(", ")}', style:  TextStyle(fontSize: 12, color: CcsTheme.resolve(Color(0xFFB45309)))),
                   ],
                 ),
         ),
@@ -386,7 +387,7 @@ class _ConnectivityViewState extends State<ConnectivityView> {
                             width: (signed ? frac * w / 2 : frac * w).clamp(0.0, w).toDouble(),
                             top: 0,
                             bottom: 0,
-                            child: Container(color: e.value < 0 ? const Color(0xFFEF4444) : const Color(0xFF3B82F6)),
+                            child: Container(color: CcsTheme.resolve(e.value < 0 ? const Color(0xFFEF4444) : const Color(0xFF3B82F6), background: true)),
                           ),
                         ]),
                       );

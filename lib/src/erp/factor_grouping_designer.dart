@@ -1,3 +1,4 @@
+import '../theme.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -823,9 +824,9 @@ class _FactorGroupingDesignerDialogState
     final cropped = sampleName.substring(safeStart, safeEnd);
     return ListView(
       children: [
-        const Text(
+         Text(
           'Highlight/crop the part of a sample filename representing a factor (e.g., Subject or Session). Logic is inferred automatically for all files.',
-          style: TextStyle(fontSize: 11.5, color: Color(0xFF475569)),
+          style: TextStyle(fontSize: 11.5, color: CcsTheme.resolve(Color(0xFF475569))),
         ),
         const SizedBox(height: 8),
         Row(
@@ -856,7 +857,7 @@ class _FactorGroupingDesignerDialogState
         Container(
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            color: const Color(0xFFF8F9FB),
+            color: CcsTheme.resolve(const Color(0xFFF8F9FB), background: true),
             borderRadius: BorderRadius.circular(8),
             border: Border.all(color: const Color(0xFFCBD5E1)),
           ),
@@ -872,19 +873,19 @@ class _FactorGroupingDesignerDialogState
                   children: [
                     TextSpan(
                       text: sampleName.substring(0, safeStart),
-                      style: const TextStyle(color: Color(0xFF64748B)),
+                      style:  TextStyle(color: CcsTheme.resolve(Color(0xFF64748B))),
                     ),
                     TextSpan(
                       text: cropped,
-                      style: const TextStyle(
-                        color: Colors.black,
-                        backgroundColor: Color(0xFFFBBF24),
+                      style:  TextStyle(
+                        color: CcsTheme.resolve(Colors.black),
+                        backgroundColor: CcsTheme.resolve(Color(0xFFFBBF24), background: true),
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                     TextSpan(
                       text: sampleName.substring(safeEnd),
-                      style: const TextStyle(color: Color(0xFF64748B)),
+                      style:  TextStyle(color: CcsTheme.resolve(Color(0xFF64748B))),
                     ),
                   ],
                 ),
@@ -904,7 +905,7 @@ class _FactorGroupingDesignerDialogState
               ),
               Text(
                 'Cropped: "$cropped" (chars $safeStart..$safeEnd)',
-                style: const TextStyle(fontSize: 11.5, color: Color(0xFFD97706)),
+                style:  TextStyle(fontSize: 11.5, color: CcsTheme.resolve(Color(0xFFD97706))),
               ),
             ],
           ),
@@ -963,9 +964,9 @@ class _FactorGroupingDesignerDialogState
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
-                            color: val.isEmpty
+                            color: CcsTheme.resolve(val.isEmpty
                                 ? Color(0xFFDC2626)
-                                : Color(0xFF16A34A),
+                                : Color(0xFF16A34A)),
                           ),
                         ),
                       ],
@@ -989,9 +990,9 @@ class _FactorGroupingDesignerDialogState
   Widget _buildSheetTab() {
     return ListView(
       children: [
-        const Text(
+         Text(
           'Load an Excel (.xlsx) or CSV/TSV mapping sheet (e.g. Groups.xlsx) and map columns onto recordings.',
-          style: TextStyle(fontSize: 11.5, color: Color(0xFF475569)),
+          style: TextStyle(fontSize: 11.5, color: CcsTheme.resolve(Color(0xFF475569))),
         ),
         const SizedBox(height: 8),
         Row(
@@ -1019,7 +1020,7 @@ class _FactorGroupingDesignerDialogState
           const SizedBox(height: 6),
           Text(
             _sheetStatus,
-            style: const TextStyle(fontSize: 11.5, color: Color(0xFF3B6EA5)),
+            style:  TextStyle(fontSize: 11.5, color: CcsTheme.resolve(Color(0xFF3B6EA5))),
           ),
         ],
         if (_sheetHeaders.isNotEmpty) ...[
@@ -1153,16 +1154,16 @@ class _FactorGroupingDesignerDialogState
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
-              color: Colors.amber.withValues(alpha: 0.10),
+              color: CcsTheme.resolve(Colors.amber.withValues(alpha: 0.10), background: true),
               borderRadius: BorderRadius.circular(8),
               border: Border.all(color: Colors.amber.withValues(alpha: 0.35)),
             ),
             child: Row(
               children: [
-                const Icon(
+                 Icon(
                   Icons.filter_alt_outlined,
                   size: 16,
-                  color: Color(0xFFB45309),
+                  color: CcsTheme.resolve(Color(0xFFB45309)),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -1259,9 +1260,9 @@ class _FactorGroupingDesignerDialogState
                                       '$lvl ($activeCount/${lvlFiles.length})',
                                       style: TextStyle(
                                         fontSize: 11,
-                                        color: isUnknown && isIncluded
+                                        color: CcsTheme.resolve(isUnknown && isIncluded
                                             ? const Color(0xFFB45309)
-                                            : null,
+                                            : null),
                                       ),
                                     ),
                                     onSelected: (selected) => setState(() {
@@ -1316,9 +1317,9 @@ class _FactorGroupingDesignerDialogState
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
-            color: hasUnknown
+            color: CcsTheme.resolve(hasUnknown
                 ? Colors.amber.withValues(alpha: 0.14)
-                : const Color(0xFFF0F4F8),
+                : const Color(0xFFF0F4F8), background: true),
             borderRadius: BorderRadius.circular(6),
             border: Border.all(
               color: hasUnknown
@@ -1330,7 +1331,7 @@ class _FactorGroupingDesignerDialogState
             '$factor (${sorted.length}): $preview$extra',
             style: TextStyle(
               fontSize: 11,
-              color: hasUnknown ? Color(0xFFD97706) : Color(0xFF0284C7),
+              color: CcsTheme.resolve(hasUnknown ? Color(0xFFD97706) : Color(0xFF0284C7)),
             ),
           ),
         ),
@@ -1340,7 +1341,7 @@ class _FactorGroupingDesignerDialogState
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: const Color(0xFFF0F4F8),
+        color: CcsTheme.resolve(const Color(0xFFF0F4F8), background: true),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: const Color(0xFFCBD5E1)),
       ),
@@ -1349,14 +1350,14 @@ class _FactorGroupingDesignerDialogState
           Icon(
             _factorNames.isEmpty ? Icons.info_outline : Icons.check_circle_outline,
             size: 16,
-            color: _factorNames.isEmpty ? const Color(0xFFB45309) : const Color(0xFF16A34A),
+            color: CcsTheme.resolve(_factorNames.isEmpty ? const Color(0xFFB45309) : const Color(0xFF16A34A)),
           ),
           const SizedBox(width: 8),
           Expanded(
             child: _factorNames.isEmpty
-                ? const Text(
+                ?  Text(
                     'No factors detected yet — load a sheet (Tab 2) or extract from filenames (Tab 3).',
-                    style: TextStyle(fontSize: 11.5, color: Color(0xFFD97706)),
+                    style: TextStyle(fontSize: 11.5, color: CcsTheme.resolve(Color(0xFFD97706))),
                   )
                 : Wrap(
                     spacing: 6,
@@ -1393,7 +1394,7 @@ class _FactorGroupingDesignerDialogState
                 onPressed: _excludeAllUnknown,
                 child: Text(
                   'Exclude Unknown (${activeUnknown.length})',
-                  style: const TextStyle(fontSize: 11, color: Color(0xFFB45309)),
+                  style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFFB45309))),
                 ),
               ),
             TextButton(

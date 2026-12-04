@@ -86,6 +86,16 @@ jobs:
       - run: flutter pub get
       - name: Verify cancellation closes files and epochs use data-only workers
         run: flutter test test/xdf_loader_test.dart test/epoch_worker_compact_test.dart test/recording_file_identity_test.dart
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install scientific plotting dependencies
+        run: python -m pip install -r assets/requirements-group-stats.txt
+      - name: Verify ERP condition and difference plotting on Windows
+        env:
+          PYTHONUTF8: '1'
+          PYTHONIOENCODING: utf-8
+        run: python -m unittest discover -s tests -p test_erp_combined_figures.py
 
   # ──────────────────────────────────────────────────────────────────────────
   # macOS build job

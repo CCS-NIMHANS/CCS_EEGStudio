@@ -1,3 +1,4 @@
+import 'theme.dart';
 import 'linux_user_install.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -508,7 +509,7 @@ fi
         children: [
           Icon(
             info.hasUpdate ? Icons.system_update_alt : Icons.verified_outlined,
-            color: updateColor,
+            color: CcsTheme.resolve(updateColor),
           ),
           const SizedBox(width: 10),
           Text(info.hasUpdate ? 'CCS EEG Studio update' : 'You are up to date'),
@@ -535,7 +536,7 @@ fi
                 width: double.infinity,
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF8F9FB),
+                  color: CcsTheme.resolve(const Color(0xFFF8F9FB), background: true),
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(color: const Color(0xFFCBD5E1)),
                 ),
@@ -670,7 +671,7 @@ class FormattedReleaseNotes extends StatelessWidget {
       }
       lastWasBlank = false;
       if (trimmed == '---' || trimmed == '***' || trimmed == '___') {
-        children.add(const Divider(height: 16, color: Color(0xFFCBD5E1)));
+        children.add( Divider(height: 16, color: CcsTheme.resolve(Color(0xFFCBD5E1), border: true)));
         continue;
       }
       if (trimmed.startsWith('#### ')) {
@@ -679,11 +680,11 @@ class FormattedReleaseNotes extends StatelessWidget {
             padding: const EdgeInsets.only(top: 6, bottom: 2),
             child: _richInline(
               trimmed.substring(5),
-              baseStyle: const TextStyle(
+              baseStyle:  TextStyle(
                 fontSize: 12.5,
                 height: 1.35,
                 fontWeight: FontWeight.w700,
-                color: Color(0xFF334155),
+                color: CcsTheme.resolve(Color(0xFF334155)),
               ),
             ),
           ),
@@ -696,11 +697,11 @@ class FormattedReleaseNotes extends StatelessWidget {
             padding: const EdgeInsets.only(top: 8, bottom: 3),
             child: _richInline(
               trimmed.substring(4),
-              baseStyle: const TextStyle(
+              baseStyle:  TextStyle(
                 fontSize: 13.5,
                 height: 1.35,
                 fontWeight: FontWeight.w700,
-                color: Color(0xFF3B6EA5),
+                color: CcsTheme.resolve(Color(0xFF3B6EA5)),
               ),
             ),
           ),
@@ -713,11 +714,11 @@ class FormattedReleaseNotes extends StatelessWidget {
             padding: const EdgeInsets.only(top: 10, bottom: 4),
             child: _richInline(
               trimmed.substring(3),
-              baseStyle: const TextStyle(
+              baseStyle:  TextStyle(
                 fontSize: 14.5,
                 height: 1.35,
                 fontWeight: FontWeight.w700,
-                color: Color(0xFF0F172A),
+                color: CcsTheme.resolve(Color(0xFF0F172A)),
               ),
             ),
           ),
@@ -730,11 +731,11 @@ class FormattedReleaseNotes extends StatelessWidget {
             padding: const EdgeInsets.only(top: 10, bottom: 4),
             child: _richInline(
               trimmed.substring(2),
-              baseStyle: const TextStyle(
+              baseStyle:  TextStyle(
                 fontSize: 16,
                 height: 1.35,
                 fontWeight: FontWeight.bold,
-                color: Color(0xFF0F172A),
+                color: CcsTheme.resolve(Color(0xFF0F172A)),
               ),
             ),
           ),
@@ -747,18 +748,18 @@ class FormattedReleaseNotes extends StatelessWidget {
           Container(
             margin: const EdgeInsets.symmetric(vertical: 4),
             padding: const EdgeInsets.only(left: 10, top: 3, bottom: 3),
-            decoration: const BoxDecoration(
+            decoration:  BoxDecoration(
               border: Border(
-                left: BorderSide(color: Color(0xFF3B6EA5), width: 2.5),
+                left: BorderSide(color: CcsTheme.resolve(Color(0xFF3B6EA5), border: true), width: 2.5),
               ),
             ),
             child: _richInline(
               quoteBody,
-              baseStyle: const TextStyle(
+              baseStyle:  TextStyle(
                 fontSize: 12,
                 height: 1.45,
                 fontStyle: FontStyle.italic,
-                color: Color(0xFF475569),
+                color: CcsTheme.resolve(Color(0xFF475569)),
               ),
             ),
           ),
@@ -786,9 +787,9 @@ class FormattedReleaseNotes extends StatelessWidget {
                     bulletSymbol,
                     style: TextStyle(
                       fontSize: 12.5,
-                      color: leadingSpaces >= 2
+                      color: CcsTheme.resolve(leadingSpaces >= 2
                           ? const Color(0xFF3B6EA5)
-                          : const Color(0xFF1E88E5),
+                          : const Color(0xFF1E88E5)),
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -862,8 +863,8 @@ class FormattedReleaseNotes extends StatelessWidget {
             style: TextStyle(
               fontFamily: 'monospace',
               fontSize: ((baseStyle.fontSize ?? 12.5) - 1.0).clamp(9.5, 16.0),
-              backgroundColor: const Color(0xFFE2E8F0),
-              color: const Color(0xFF1E3A8A),
+              backgroundColor: CcsTheme.resolve(const Color(0xFFE2E8F0), background: true),
+              color: CcsTheme.resolve(const Color(0xFF1E3A8A)),
             ),
           ),
         );

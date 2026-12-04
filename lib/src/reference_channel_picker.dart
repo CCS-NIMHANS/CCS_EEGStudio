@@ -1,3 +1,4 @@
+import 'theme.dart';
 import 'package:flutter/material.dart';
 
 /// Select retained recording channels without entering electrode names manually.
@@ -48,9 +49,9 @@ class ReferenceChannelPicker extends StatelessWidget {
         style: TextStyle(fontSize: 11),
       ),
       if (selected.any((s) => !channels.contains(s)))
-        const Text(
+         Text(
           'Some selected electrodes are not retained in this recording.',
-          style: TextStyle(color: Colors.orange),
+          style: TextStyle(color: CcsTheme.resolve(Colors.orange)),
         ),
     ],
   );

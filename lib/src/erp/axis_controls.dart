@@ -1,3 +1,4 @@
+import '../theme.dart';
 import 'package:flutter/material.dart';
 
 /// Display-only limits. Epoch data, baselines and measurement windows are unchanged.
@@ -84,7 +85,7 @@ class _ErpAxisControlsState extends State<ErpAxisControls> {
         ],
       ),
       if (_error != null)
-        Text(_error!, style: const TextStyle(color: Colors.red)),
+        Text(_error!, style:  TextStyle(color: CcsTheme.resolve(Colors.red))),
       Wrap(
         children: [
           TextButton(onPressed: _apply, child: const Text('Apply limits')),

@@ -1,3 +1,4 @@
+import 'theme.dart';
 // lib/src/plot_dialog.dart
 //
 // Full-screen dialog for configuring and running the Dart-native
@@ -206,14 +207,14 @@ class _PlotDialogState extends State<PlotDialog> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _bg,
+      backgroundColor: CcsTheme.resolve(_bg, background: true),
       appBar: AppBar(
-        backgroundColor: const Color(0xFFF0F4F8),
-        foregroundColor: const Color(0xFF1E293B),
+        backgroundColor: CcsTheme.resolve(const Color(0xFFF0F4F8), background: true),
+        foregroundColor: CcsTheme.resolve(const Color(0xFF1E293B)),
         elevation: 0,
-        title: const Row(
+        title:  Row(
           children: [
-            Icon(Icons.stacked_line_chart, color: _blue, size: 18),
+            Icon(Icons.stacked_line_chart, color: CcsTheme.resolve(_blue), size: 18),
             SizedBox(width: 8),
             Text(
               'Generate Feature Plots',
@@ -226,7 +227,7 @@ class _PlotDialogState extends State<PlotDialog> {
             TextButton.icon(
               icon: const Icon(Icons.folder_open, size: 14),
               label: const Text('Open folder'),
-              style: TextButton.styleFrom(foregroundColor: _green),
+              style: TextButton.styleFrom(foregroundColor: CcsTheme.resolve(_green)),
               onPressed: () => _openFolder(_outputDir ?? ''),
             ),
         ],
@@ -246,7 +247,7 @@ class _PlotDialogState extends State<PlotDialog> {
         SizedBox(
           width: 300,
           child: Container(
-            color: const Color(0xFFF0F4F8),
+            color: CcsTheme.resolve(const Color(0xFFF0F4F8), background: true),
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
@@ -325,7 +326,7 @@ class _PlotDialogState extends State<PlotDialog> {
           ),
         ),
 
-        const VerticalDivider(width: 1, color: _border),
+         VerticalDivider(width: 1, color: CcsTheme.resolve(_border, border: true)),
 
         // ── Right panel: feature selector + generate ───────────────────────
         Expanded(
@@ -334,15 +335,15 @@ class _PlotDialogState extends State<PlotDialog> {
               // Feature selector header.
               Container(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                color: const Color(0xFFF0F4F8),
+                color: CcsTheme.resolve(const Color(0xFFF0F4F8), background: true),
                 child: Row(
                   children: [
-                    const Icon(Icons.analytics, size: 14, color: _purple),
+                     Icon(Icons.analytics, size: 14, color: CcsTheme.resolve(_purple)),
                     const SizedBox(width: 6),
                     Text(
                       'FEATURES TO PLOT (${_selectedFeatures.length}/${_allFeatures.length})',
-                      style: const TextStyle(
-                        color: _purple,
+                      style:  TextStyle(
+                        color: CcsTheme.resolve(_purple),
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
                         letterSpacing: 0.7,
@@ -355,34 +356,34 @@ class _PlotDialogState extends State<PlotDialog> {
                           : () => setState(
                               () => _selectedFeatures = Set.from(_allFeatures),
                             ),
-                      child: const Text(
+                      child:  Text(
                         'All',
-                        style: TextStyle(fontSize: 11, color: _muted),
+                        style: TextStyle(fontSize: 11, color: CcsTheme.resolve(_muted)),
                       ),
                     ),
                     TextButton(
                       onPressed: _running
                           ? null
                           : () => setState(() => _selectedFeatures = {}),
-                      child: const Text(
+                      child:  Text(
                         'None',
-                        style: TextStyle(fontSize: 11, color: _muted),
+                        style: TextStyle(fontSize: 11, color: CcsTheme.resolve(_muted)),
                       ),
                     ),
                   ],
                 ),
               ),
-              const Divider(color: _border, height: 1),
+               Divider(color: CcsTheme.resolve(_border, border: true), height: 1),
 
               // Feature checkboxes.
               Expanded(
                 child: !_featuresLoaded
                     ? const Center(child: CircularProgressIndicator())
                     : _allFeatures.isEmpty
-                    ? const Center(
+                    ?  Center(
                         child: Text(
                           'No features found. Add CSV files.',
-                          style: TextStyle(color: _muted, fontSize: 13),
+                          style: TextStyle(color: CcsTheme.resolve(_muted), fontSize: 13),
                         ),
                       )
                     : ListView.builder(
@@ -409,13 +410,13 @@ class _PlotDialogState extends State<PlotDialog> {
                                   ),
                             title: Text(
                               feat,
-                              style: const TextStyle(
-                                color: Color(0xFF1E293B),
+                              style:  TextStyle(
+                                color: CcsTheme.resolve(Color(0xFF1E293B)),
                                 fontSize: 12,
                               ),
                             ),
                             activeColor: _blue,
-                            side: const BorderSide(color: _muted),
+                            side:  BorderSide(color: CcsTheme.resolve(_muted, border: true)),
                           );
                         },
                       ),
@@ -424,9 +425,9 @@ class _PlotDialogState extends State<PlotDialog> {
               // Progress + generate button.
               Container(
                 padding: const EdgeInsets.all(16),
-                decoration: const BoxDecoration(
-                  color: Color(0xFFF0F4F8),
-                  border: Border(top: BorderSide(color: _border)),
+                decoration:  BoxDecoration(
+                  color: CcsTheme.resolve(Color(0xFFF0F4F8), background: true),
+                  border: Border(top: BorderSide(color: CcsTheme.resolve(_border, border: true))),
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -436,11 +437,11 @@ class _PlotDialogState extends State<PlotDialog> {
                       Text(
                         _statusMsg,
                         style: TextStyle(
-                          color: _statusMsg.startsWith('✗')
+                          color: CcsTheme.resolve(_statusMsg.startsWith('✗')
                               ? const Color(0xFFDC2626)
                               : _statusMsg.startsWith('✓')
                               ? _green
-                              : _muted,
+                              : _muted),
                           fontSize: 12,
                         ),
                       ),
@@ -449,8 +450,8 @@ class _PlotDialogState extends State<PlotDialog> {
                         borderRadius: BorderRadius.circular(4),
                         child: LinearProgressIndicator(
                           value: _running ? _progress : null,
-                          backgroundColor: const Color(0xFFF0F4F8),
-                          color: _green,
+                          backgroundColor: CcsTheme.resolve(const Color(0xFFF0F4F8), background: true),
+                          color: CcsTheme.resolve(_green),
                           minHeight: 4,
                         ),
                       ),
@@ -466,12 +467,12 @@ class _PlotDialogState extends State<PlotDialog> {
                             ? null
                             : _generate,
                         icon: _running
-                            ? const SizedBox(
+                            ?  SizedBox(
                                 width: 14,
                                 height: 14,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  color: Color(0xFF1E293B),
+                                  color: CcsTheme.resolve(Color(0xFF1E293B)),
                                 ),
                               )
                             : const Icon(Icons.play_arrow, size: 16),
@@ -486,10 +487,10 @@ class _PlotDialogState extends State<PlotDialog> {
                         ),
                         style: FilledButton.styleFrom(
                           backgroundColor:
-                              (_csvPaths.isEmpty || _selectedFeatures.isEmpty)
+                              CcsTheme.resolve((_csvPaths.isEmpty || _selectedFeatures.isEmpty)
                               ? const Color(0xFFF0F4F8)
-                              : _green,
-                          foregroundColor: Colors.black,
+                              : _green, background: true),
+                          foregroundColor: CcsTheme.resolve(Colors.black),
                           padding: const EdgeInsets.symmetric(vertical: 14),
                         ),
                       ),
@@ -512,15 +513,15 @@ class _PlotDialogState extends State<PlotDialog> {
         // Header bar.
         Container(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-          color: const Color(0xFFF0F4F8),
+          color: CcsTheme.resolve(const Color(0xFFF0F4F8), background: true),
           child: Row(
             children: [
-              const Icon(Icons.check_circle, color: _green, size: 15),
+               Icon(Icons.check_circle, color: CcsTheme.resolve(_green), size: 15),
               const SizedBox(width: 6),
               Text(
                 '${_savedPaths.length} plots saved',
-                style: const TextStyle(
-                  color: _green,
+                style:  TextStyle(
+                  color: CcsTheme.resolve(_green),
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
@@ -532,7 +533,7 @@ class _PlotDialogState extends State<PlotDialog> {
                   'Configure again',
                   style: TextStyle(fontSize: 12),
                 ),
-                style: TextButton.styleFrom(foregroundColor: _muted),
+                style: TextButton.styleFrom(foregroundColor: CcsTheme.resolve(_muted)),
                 onPressed: () => setState(() {
                   _savedPaths = [];
                   _statusMsg = '';
@@ -541,7 +542,7 @@ class _PlotDialogState extends State<PlotDialog> {
             ],
           ),
         ),
-        const Divider(color: _border, height: 1),
+         Divider(color: CcsTheme.resolve(_border, border: true), height: 1),
 
         // Thumbnail grid.
         Expanded(
@@ -561,7 +562,7 @@ class _PlotDialogState extends State<PlotDialog> {
                 onTap: () => _openFile(path),
                 child: Container(
                   decoration: BoxDecoration(
-                    color: _card,
+                    color: CcsTheme.resolve(_card, background: true),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(color: _border),
                   ),
@@ -584,24 +585,24 @@ class _PlotDialogState extends State<PlotDialog> {
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.image, size: 12, color: _muted),
+                             Icon(Icons.image, size: 12, color: CcsTheme.resolve(_muted)),
                             const SizedBox(width: 4),
                             Expanded(
                               child: Text(
                                 name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Color(0xFF1E293B),
+                                style:  TextStyle(
+                                  color: CcsTheme.resolve(Color(0xFF1E293B)),
                                   fontSize: 11,
                                 ),
                               ),
                             ),
                             const SizedBox(width: 4),
-                            const Icon(
+                             Icon(
                               Icons.open_in_new,
                               size: 11,
-                              color: _muted,
+                              color: CcsTheme.resolve(_muted),
                             ),
                           ],
                         ),
@@ -623,8 +624,8 @@ class _PlotDialogState extends State<PlotDialog> {
     padding: const EdgeInsets.only(bottom: 2),
     child: Text(
       text,
-      style: const TextStyle(
-        color: _muted,
+      style:  TextStyle(
+        color: CcsTheme.resolve(_muted),
         fontSize: 10,
         fontWeight: FontWeight.bold,
         letterSpacing: 0.7,
@@ -639,21 +640,21 @@ class _PlotDialogState extends State<PlotDialog> {
   }) => TextField(
     controller: ctrl,
     enabled: !_running,
-    style: const TextStyle(color: Color(0xFF1E293B), fontSize: 12),
+    style:  TextStyle(color: CcsTheme.resolve(Color(0xFF1E293B)), fontSize: 12),
     decoration: InputDecoration(
       labelText: label,
       hintText: hint,
       isDense: true,
       filled: true,
-      fillColor: _bg,
-      border: const OutlineInputBorder(borderSide: BorderSide(color: _border)),
-      enabledBorder: const OutlineInputBorder(
-        borderSide: BorderSide(color: _border),
+      fillColor: CcsTheme.resolve(_bg, background: true),
+      border:  OutlineInputBorder(borderSide: BorderSide(color: CcsTheme.resolve(_border, border: true))),
+      enabledBorder:  OutlineInputBorder(
+        borderSide: BorderSide(color: CcsTheme.resolve(_border, border: true)),
       ),
-      focusedBorder: const OutlineInputBorder(
-        borderSide: BorderSide(color: _blue),
+      focusedBorder:  OutlineInputBorder(
+        borderSide: BorderSide(color: CcsTheme.resolve(_blue, border: true)),
       ),
-      labelStyle: const TextStyle(color: _muted),
+      labelStyle:  TextStyle(color: CcsTheme.resolve(_muted)),
     ),
   );
 
@@ -661,7 +662,7 @@ class _PlotDialogState extends State<PlotDialog> {
     width: double.infinity,
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
     decoration: BoxDecoration(
-      color: _bg,
+      color: CcsTheme.resolve(_bg, background: true),
       borderRadius: BorderRadius.circular(4),
       border: Border.all(color: _border),
     ),
@@ -669,7 +670,7 @@ class _PlotDialogState extends State<PlotDialog> {
       text,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(color: _muted, fontSize: 11),
+      style:  TextStyle(color: CcsTheme.resolve(_muted), fontSize: 11),
     ),
   );
 
@@ -682,10 +683,10 @@ class _PlotDialogState extends State<PlotDialog> {
     width: double.infinity,
     child: OutlinedButton.icon(
       onPressed: onPressed,
-      icon: Icon(icon, size: 13, color: color),
-      label: Text(label, style: TextStyle(color: color, fontSize: 12)),
+      icon: Icon(icon, size: 13, color: CcsTheme.resolve(color)),
+      label: Text(label, style: TextStyle(color: CcsTheme.resolve(color), fontSize: 12)),
       style: OutlinedButton.styleFrom(
-        side: BorderSide(color: color.withOpacity(0.5)),
+        side: BorderSide(color: CcsTheme.resolve(color.withOpacity(0.5), border: true)),
         padding: const EdgeInsets.symmetric(vertical: 9),
       ),
     ),
@@ -695,24 +696,24 @@ class _PlotDialogState extends State<PlotDialog> {
     margin: const EdgeInsets.only(bottom: 4),
     padding: const EdgeInsets.fromLTRB(8, 4, 4, 4),
     decoration: BoxDecoration(
-      color: _card,
+      color: CcsTheme.resolve(_card, background: true),
       borderRadius: BorderRadius.circular(4),
       border: Border.all(color: _border),
     ),
     child: Row(
       children: [
-        const Icon(Icons.description, size: 12, color: _muted),
+         Icon(Icons.description, size: 12, color: CcsTheme.resolve(_muted)),
         const SizedBox(width: 4),
         Expanded(
           child: Text(
             name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Color(0xFF1E293B), fontSize: 11),
+            style:  TextStyle(color: CcsTheme.resolve(Color(0xFF1E293B)), fontSize: 11),
           ),
         ),
         IconButton(
-          icon: const Icon(Icons.close, size: 12, color: _muted),
+          icon:  Icon(Icons.close, size: 12, color: CcsTheme.resolve(_muted)),
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
           onPressed: onRemove,
@@ -732,7 +733,7 @@ class _PlotDialogState extends State<PlotDialog> {
     contentPadding: EdgeInsets.zero,
     title: Text(
       label,
-      style: const TextStyle(color: Color(0xFF1E293B), fontSize: 12),
+      style:  TextStyle(color: CcsTheme.resolve(Color(0xFF1E293B)), fontSize: 12),
     ),
     value: value,
     groupValue: groupValue,

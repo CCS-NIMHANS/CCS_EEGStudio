@@ -4,6 +4,59 @@ import 'package:ccs_eeg_app/src/batch_channels.dart';
 import 'package:ccs_eeg_app/src/models.dart';
 
 void main() {
+  EegRecording recording(
+    List<String> labels, {
+    List<String> stages = const [],
+  }) => EegRecording(
+    path: 'input.ccseeg',
+    format: 'ccseeg',
+    sampleRate: 200,
+    labels: labels,
+    preview: [
+      for (var i = 0; i < labels.length; i++)
+        Float32List.fromList([i.toDouble()]),
+    ],
+    sampleCount: 1,
+    completedStages: stages,
+  );
+
+  test('numbered channels use their number rather than their row position', () {
+    final mapping = BatchChannels(
+      {},
+      byIndex: {1: 'Fp1', 2: 'Fp2', 3: 'C3', 4: 'C4'},
+    );
+    final result = mapping.apply(
+      recording(['Ch99', 'Ch4', 'Ch2', 'Ch1', 'Ch3', 'ECG']),
+    );
+    expect(result.labels, ['C4', 'Fp2', 'Fp1', 'C3']);
+    expect(result.preview.map((v) => v.single), [1, 2, 3, 4]);
+  });
+
+  test(
+    'named channels retain identity when a numbered montage is reordered',
+    () {
+      final mapping = BatchChannels(
+        {'Ch1': 'Fp1', 'Ch2': 'Fp2', 'Ch3': 'C3', 'Ch4': 'C4'},
+        byIndex: {1: 'Fp1', 2: 'Fp2', 3: 'C3', 4: 'C4'},
+      );
+      final result = mapping.apply(
+        recording(['C4', 'EEG C3-Ref', 'Fp2', 'Fp1', 'ECG']),
+      );
+      expect(result.labels, ['C4', 'C3', 'Fp2', 'Fp1']);
+    },
+  );
+
+  test('scalp mapping preserves custom source atlas regions', () {
+    final source = recording(
+      ['Custom ROI 1', 'Custom ROI 2'],
+      stages: ['source'],
+    );
+    expect(
+      identical(BatchChannels({'Fp1': 'Fp1'}).apply(source), source),
+      isTrue,
+    );
+  });
+
   test('batch mapping renames and selects matching samples', () {
     final labels = [
       'EEG Fp1-Ref',

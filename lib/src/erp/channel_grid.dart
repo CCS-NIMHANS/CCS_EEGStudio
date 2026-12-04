@@ -1,3 +1,4 @@
+import '../theme.dart';
 import 'package:flutter/material.dart';
 import 'topo_channel_selector.dart';
 import 'workbench_figures.dart';
@@ -128,7 +129,7 @@ class ErpChannelGrid extends StatefulWidget {
     super.key,
     required this.files,
     required this.profile,
-    this.negativeUp = true,
+    this.negativeUp = false,
     this.smoothingMs = 0,
     this.axisLimits = const {},
     this.selectedChannels,
@@ -228,7 +229,7 @@ class _ErpChannelGridState extends State<ErpChannelGrid> {
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(8),
-        side: const BorderSide(color: Color(0xFFCBD5E1)),
+        side:  BorderSide(color: CcsTheme.resolve(Color(0xFFCBD5E1), border: true)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -237,7 +238,7 @@ class _ErpChannelGridState extends State<ErpChannelGrid> {
           children: [
             Row(
               children: [
-                const Icon(Icons.grid_view_rounded, size: 16, color: Color(0xFF0284C7)),
+                 Icon(Icons.grid_view_rounded, size: 16, color: CcsTheme.resolve(Color(0xFF0284C7))),
                 const SizedBox(width: 8),
                 Text(
                   'Multi-Channel Waveform Grid (${selected.length}/${labels.length} channels)',
@@ -282,9 +283,9 @@ class _ErpChannelGridState extends State<ErpChannelGrid> {
               runSpacing: 4,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                const Text(
+                 Text(
                   'Presets:',
-                  style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                  style: TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF64748B))),
                 ),
                 if (roi.isNotEmpty)
                   ActionChip(
@@ -409,7 +410,7 @@ class _ErpChannelGridState extends State<ErpChannelGrid> {
                                       ),
                                 child: Container(
                                   decoration: BoxDecoration(
-                                    color: Colors.white,
+                                    color: CcsTheme.resolve(Colors.white, background: true),
                                     borderRadius: BorderRadius.circular(6),
                                     border: Border.all(
                                       color: isFocused
@@ -431,11 +432,11 @@ class _ErpChannelGridState extends State<ErpChannelGrid> {
                                           vertical: 3,
                                         ),
                                         decoration: BoxDecoration(
-                                          color: isFocused
+                                          color: CcsTheme.resolve(isFocused
                                               ? const Color(0xFFFEF3C7)
                                               : (isRoi
                                                     ? const Color(0xFFE0F2FE)
-                                                    : const Color(0xFFF1F5F9)),
+                                                    : const Color(0xFFF1F5F9)), background: true),
                                           borderRadius:
                                               const BorderRadius.vertical(
                                             top: Radius.circular(5),
@@ -451,10 +452,10 @@ class _ErpChannelGridState extends State<ErpChannelGrid> {
                                                           ? '$l (ROI)'
                                                           : l),
                                                 overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
+                                                style:  TextStyle(
                                                   fontSize: 11,
                                                   fontWeight: FontWeight.bold,
-                                                  color: Color(0xFF0F172A),
+                                                  color: CcsTheme.resolve(Color(0xFF0F172A)),
                                                 ),
                                               ),
                                             ),
@@ -468,9 +469,9 @@ class _ErpChannelGridState extends State<ErpChannelGrid> {
                                                       ? Icons.zoom_in_map
                                                       : Icons.open_in_full,
                                                   size: 13,
-                                                  color: isFocused
+                                                  color: CcsTheme.resolve(isFocused
                                                       ? const Color(0xFFB45309)
-                                                      : const Color(0xFF64748B),
+                                                      : const Color(0xFF64748B)),
                                                 ),
                                               ),
                                             const SizedBox(width: 4),
@@ -485,10 +486,10 @@ class _ErpChannelGridState extends State<ErpChannelGrid> {
                                                   ..remove(l);
                                                 _updateSelected(next);
                                               },
-                                              child: const Icon(
+                                              child:  Icon(
                                                 Icons.close,
                                                 size: 13,
-                                                color: Color(0xFF64748B),
+                                                color: CcsTheme.resolve(Color(0xFF64748B)),
                                               ),
                                             ),
                                           ],
@@ -501,7 +502,7 @@ class _ErpChannelGridState extends State<ErpChannelGrid> {
                                               const BorderRadius.vertical(
                                             bottom: Radius.circular(5),
                                           ),
-                                          child: CustomPaint(
+                                          child: ScientificPlotSurface(child: CustomPaint(
                                             size: const Size(
                                               double.infinity,
                                               185,
@@ -516,7 +517,7 @@ class _ErpChannelGridState extends State<ErpChannelGrid> {
                                               ),
                                               negativeUp: widget.negativeUp,
                                             ),
-                                          ),
+                                          )),
                                         ),
                                       ),
                                     ],
@@ -531,11 +532,11 @@ class _ErpChannelGridState extends State<ErpChannelGrid> {
                 },
               ),
             ] else
-              const Padding(
+               Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
                 child: Text(
                   'Select one or more electrode chips above to compare individual channel waveforms.',
-                  style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                  style: TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF64748B))),
                 ),
               ),
           ],

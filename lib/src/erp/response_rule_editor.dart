@@ -1,3 +1,4 @@
+import '../theme.dart';
 import 'package:flutter/material.dart';
 
 /// Explicit behavioral inclusion rules; stimulus codes never imply correctness.
@@ -109,7 +110,7 @@ class ResponseRuleEditor extends StatelessWidget {
                     onChanged: (v) => hi = v,
                   ),
                   if (error != null)
-                    Text(error!, style: const TextStyle(color: Colors.red)),
+                    Text(error!, style:  TextStyle(color: CcsTheme.resolve(Colors.red))),
                 ],
               ),
             ),

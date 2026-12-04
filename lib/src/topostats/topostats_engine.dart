@@ -19,6 +19,7 @@ import '../feature_events.dart' show readFeatureEvents;
 //   * BH-FDR over 'feature' | 'session' | 'none'
 //   * colour limit = max |t_obs| (auto, >= 1) unless fixed
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -109,6 +110,7 @@ const Set<String> kTopoMetaColumns = {
   'epoch_start_s',
   'epoch_end_s',
   'dfa_fei_window_s',
+  'Analysis_Window_s',
   'dfa_fei_context_start_s',
   'dfa_fei_context_end_s',
 };
@@ -119,6 +121,7 @@ class TopoStatsSettings {
     this.recId = '',
     this.feature = 'Gamma1_Irasa',
     this.epochSize = 2.0,
+    this.analysisWindowSeconds,
     this.windowSize = 25,
     this.channels = kDefault32Channels,
     this.reprChan = 'Fz',
@@ -151,6 +154,7 @@ class TopoStatsSettings {
   final String recId;
   final String feature;
   final double epochSize;
+  final double? analysisWindowSeconds;
   final int windowSize;
   final List<String> channels;
   final String? reprChan; // null => none
@@ -183,6 +187,7 @@ class TopoStatsSettings {
     String? recId,
     String? feature,
     double? epochSize,
+    Object? analysisWindowSeconds = _keep,
     int? windowSize,
     List<String>? channels,
     Object? reprChan = _keep,
@@ -213,6 +218,9 @@ class TopoStatsSettings {
       recId: recId ?? this.recId,
       feature: feature ?? this.feature,
       epochSize: epochSize ?? this.epochSize,
+      analysisWindowSeconds: identical(analysisWindowSeconds, _keep)
+          ? this.analysisWindowSeconds
+          : analysisWindowSeconds as double?,
       windowSize: windowSize ?? this.windowSize,
       channels: channels ?? this.channels,
       reprChan: identical(reprChan, _keep)
@@ -255,6 +263,7 @@ class TopoStatsSettings {
     recId,
     feature,
     epochSize,
+    analysisWindowSeconds,
     windowSize,
     channels.join(','),
     reprChan,
@@ -441,15 +450,20 @@ class TopoStatsResult {
   /// fig.suptitle(...) text, character for character.
   String get suptitle {
     final s = settings;
-    return '${s.recId} | ${s.feature} | mean across ${s.channels.length} channels | '
+    final seconds = s.analysisWindowSeconds;
+    final extraction = seconds == null ? '' : '${pyFloat(seconds)} s extraction | ';
+    return '${s.recId} | ${s.feature} | ${extraction}mean across ${s.channels.length} channels | '
         '${pyFloat(s.segmentDurationMin)}-min windows | baseline: $baselineName '
         '[${pyFloat(baselineTmin)}-${pyFloat(baselineTmax)} min] | '
         'e-TFCE + BH-FDR (${s.fdrScope}), n_perm=${s.nPermutations}, '
         'α=${pyFloat(s.alpha)}';
   }
 
-  String get outputFileName =>
-      '${settings.recId}_${settings.feature}_meanChan_TopoStats';
+  String get outputFileName {
+    final seconds = settings.analysisWindowSeconds;
+    final window = seconds == null ? '' : '_${seconds}s';
+    return '${settings.recId}_${settings.feature}${window}_meanChan_TopoStats';
+  }
 
   /// Tidy per-(session, window, channel) stats table.
   String toCsv() {
@@ -631,6 +645,41 @@ double _toNumeric(String s) {
   return double.nan;
 }
 
+/// Reads extraction window sizes without parsing the feature values.
+List<double> featureAnalysisWindowLengths(String path) {
+  final column = readCsvHeader(path).indexOf('Analysis_Window_s');
+  if (column < 0) return const [];
+  final sidecar = File('$path.ccsanalysis');
+  if (sidecar.existsSync()) {
+    try {
+      final saved = jsonDecode(sidecar.readAsStringSync()) as Map;
+      final values = (saved['analysis_window_lengths_seconds'] as List? ?? [])
+          .whereType<num>().map((v) => v.toDouble())
+          .where((v) => v.isFinite && v > 0).toSet().toList()..sort();
+      if (values.isNotEmpty) return values;
+    } on FormatException {
+      // Copied CSVs and older exports can recover the durations from their rows.
+    } on TypeError {
+      // Ignore metadata from older schemas.
+    }
+  }
+  final values = <double>{};
+  final bytes = File(path).readAsBytesSync();
+  var start = 0;
+  for (var end = 0; end <= bytes.length; end++) {
+    if (end < bytes.length && bytes[end] != 10) continue;
+    if (end > start) {
+      final row = splitFeatureCsvLine(String.fromCharCodes(bytes, start, end));
+      if (column < row.length) {
+        final value = double.tryParse(row[column].trim());
+        if (value != null && value.isFinite && value > 0) values.add(value);
+      }
+    }
+    start = end + 1;
+  }
+  return values.toList()..sort();
+}
+
 /// One session parsed for a set of features: epochs sorted, per feature a
 /// (nEpochs x nCh) matrix aligned to [channels].
 class ParsedSession {
@@ -655,8 +704,9 @@ class ParsedSession {
 ParsedSession parseFeatureCsv(
   String path,
   List<String> features,
-  List<String> channels,
-) {
+  List<String> channels, {
+  double? analysisWindowSeconds,
+}) {
   final bytes = File(path).readAsBytesSync();
   final n = bytes.length;
   var pos = 0;
@@ -683,6 +733,13 @@ ParsedSession parseFeatureCsv(
   final iChan = header.indexOf('Chan');
   final iEpoch = header.indexOf('Epoch');
   final iTime = header.indexOf('epoch_end_s');
+  final iWindow = header.indexOf('Analysis_Window_s');
+  final selectedWindow = iWindow < 0
+      ? null
+      : analysisWindowSeconds ?? featureAnalysisWindowLengths(path).firstOrNull;
+  if (iWindow >= 0 && selectedWindow == null) {
+    throw FormatException('No valid extraction window lengths in $path');
+  }
   final epochEndSeconds = <int, double>{};
   if (iChan < 0 || iEpoch < 0) {
     throw FormatException('CSV missing Chan/Epoch columns: $path');
@@ -696,7 +753,7 @@ ParsedSession parseFeatureCsv(
   final nCh = channels.length;
   final featNames = featIdx.keys.toList();
   final featCols = [for (final f in featNames) featIdx[f]!];
-  var maxCol = math.max(math.max(iChan, iEpoch), iTime);
+  var maxCol = math.max(math.max(iChan, iEpoch), math.max(iTime, iWindow));
   for (final c in featCols) {
     maxCol = math.max(maxCol, c);
   }
@@ -746,6 +803,10 @@ ParsedSession parseFeatureCsv(
         ? (c < q.length ? q[c] : '')
         : String.fromCharCodes(bytes, starts[c], ends[c]);
     if (nFields <= iChan || nFields <= iEpoch) continue;
+    if (iWindow >= 0 &&
+        (iWindow >= nFields || double.tryParse(field(iWindow).trim()) != selectedWindow)) {
+      continue;
+    }
     final ci = chIndex[field(iChan).trim()];
     if (ci == null) continue;
     final ev = double.tryParse(field(iEpoch).trim());
@@ -924,7 +985,10 @@ TopoStatsResult computeTopoStats({
   for (var i = 0; i < files.length; i++) {
     onProgress?.call(0.02 + 0.08 * i / files.length, 'Reading ${segNames[i]}…');
     final p =
-        parsed?[files[i]] ?? parseFeatureCsv(files[i], [s.feature], chans);
+        parsed?[files[i]] ?? parseFeatureCsv(
+          files[i], [s.feature], chans,
+          analysisWindowSeconds: s.analysisWindowSeconds,
+        );
     final ep = p.epochs[s.feature];
     final m = p.values[s.feature];
     if (ep == null || m == null) {

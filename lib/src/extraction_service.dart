@@ -1,3 +1,7 @@
+import 'dart:ui' as ui;
+import 'topostats/mne_constants.dart' show kStandard1020Topo;
+import 'topostats/topo_interp.dart';
+import 'topostats/topo_paint.dart';
 import 'dart:async';
 import 'processing_workspace.dart';
 import 'feature_events.dart';
@@ -114,6 +118,7 @@ class ExtractionService {
     required String outputPath,
     required ExtractionOptions options,
     required double epochSeconds,
+    List<double> windowLengths = const [],
     double epochOverlapSeconds = 0,
     bool subepochExisting = false,
     ViewerSelection selection = const ViewerSelection.empty(),
@@ -122,6 +127,75 @@ class ExtractionService {
     required ProgressCallback onProgress,
   }) async {
     _cancelled = false;
+    if (windowLengths.isNotEmpty) {
+      if (!writeCombined || perFilePaths != null) {
+        throw ArgumentError('Multiple windows require a combined output for this run.');
+      }
+      for (final recording in recordings) {
+        if (recording.isEpoched && !subepochExisting) {
+          throw StateError('Enable subdivision to use multiple windows with saved epochs.');
+        }
+        final samples = recording.pointsPerEpoch ?? recording.sampleCount;
+        final maxSeconds = samples / recording.sampleRate;
+        if (windowLengths.any((s) =>
+            !s.isFinite || s <= 0 || s <= epochOverlapSeconds || s > maxSeconds)) {
+          throw StateError('Each window must fit inside the recording or parent epoch and exceed the overlap (maximum ${maxSeconds.toStringAsFixed(3)} s).');
+        }
+      }
+      final staging = await Directory.systemTemp.createTemp('ccs_feature_windows_');
+      try {
+        final combined = File('${staging.path}/combined.csv');
+        final sink = combined.openWrite();
+        String? header;
+        try {
+          for (var i = 0; i < windowLengths.length; i++) {
+            if (_cancelled) throw StateError('Operation cancelled by user.');
+            final seconds = windowLengths[i];
+            final path = '${staging.path}/window_$i.csv';
+            await run(
+              recordings: recordings, outputPath: path, options: options,
+              epochSeconds: seconds, epochOverlapSeconds: epochOverlapSeconds,
+              subepochExisting: subepochExisting, selection: selection,
+              onProgress: (p, message) => onProgress(
+                (i + p) / windowLengths.length, '${seconds}s window · $message',
+              ),
+            );
+            var first = true;
+            await for (final line in File(path).openRead()
+                .transform(utf8.decoder).transform(const LineSplitter())) {
+              if (first) {
+                first = false;
+                if (header == null) {
+                  header = line;
+                  sink.writeln('$line,Analysis_Window_s');
+                } else if (header != line) {
+                  throw StateError('Window lengths produced different feature columns.');
+                }
+              } else if (line.isNotEmpty) {
+                sink.writeln('$line,$seconds');
+              }
+            }
+            if (first) throw StateError('No output for the ${seconds}s window.');
+          }
+        } finally {
+          await sink.close();
+        }
+        if (_cancelled) throw StateError('Operation cancelled by user.');
+        await combined.copy(outputPath);
+        await File('$outputPath.ccsanalysis').writeAsString(jsonEncode({
+          'options': options.toJson(),
+          'analysis_window_lengths_seconds': windowLengths,
+          'recordings': [
+            for (final recording in recordings)
+              {'source_path': recording.path, 'epoch_overlap_seconds': epochOverlapSeconds},
+          ],
+        }));
+        onProgress(1, 'Saved $outputPath');
+        return ExtractionOutputs(combinedCsv: outputPath, perFileCsvs: const []);
+      } finally {
+        await staging.delete(recursive: true);
+      }
+    }
     onProgress(0, 'Preparing input…');
     final executable = _enginePath ?? ExtractionService.findEngine();
     final temp = await Directory.systemTemp.createTemp('ccs_eeg_');
@@ -919,7 +993,7 @@ class ExtractionService {
   /// Pages produced:
   ///  1. Cover — file metadata, pipeline summary, feature-family pills
   ///  2. Preprocessing signal traces — raw vs cleaned 30-second EEG panel
-  ///  3. Scalp topography — MNE-style per-band jet-colourmap topomaps
+  ///  3. Scalp topography — per-band scalp maps
   ///  4. Source ROI map (only when [ctx.sourceLocalized] is true)
   ///  5+. Per-family statistics tables (zebra-striped, styled)
   Future<void> writePdfReport({
@@ -1021,7 +1095,7 @@ class ExtractionService {
       final spectralCols = familyCols[spectralFamily] ?? [];
       if (spectralCols.isNotEmpty) {
         renderer.addPage(
-          _buildTopoPage(
+          await _buildTopoPage(
             headers: headers,
             rows: rows,
             chanCol: chanCol,
@@ -1549,14 +1623,14 @@ class ExtractionService {
   }
 
   /// Page 3 — MNE-style per-band scalp topomaps in a grid.
-  _PdfPage _buildTopoPage({
+  Future<_PdfPage> _buildTopoPage({
     required List<String> headers,
     required List<List<String>> rows,
     required int chanCol,
     required List<int> spectralCols,
     required List<String> channelLabels,
     required String family,
-  }) {
+  }) async {
     final p = _PdfPage();
 
     // Banner
@@ -1621,7 +1695,7 @@ class ExtractionService {
     // Layout: 4 columns × 2 rows (7 maps + 1 empty)
     const cols = 4, rows2 = 2;
     const topoR = 62.0; // radius of scalp circle
-    const topoW = 150.0; // cell width
+    const topoW = 135.0; // cell width
     const topoH = 175.0; // cell height
     const startX = 36.0;
     const startY = 720.0;
@@ -1635,7 +1709,7 @@ class ExtractionService {
       final ci = bandCols[bi];
       final means = ci != null ? chanMeans(ci) : <String, double>{};
 
-      _drawTopomap(
+      await _drawTopomap(
         p,
         cx: cx,
         cy: cy,
@@ -1648,7 +1722,7 @@ class ExtractionService {
 
     // Legend note
     p.text(
-      'Jet colormap: blue = min, red = max (per-band normalised)',
+      'Scalp maps show per-band values from blue (low) to red (high).',
       x: 36,
       y: startY - rows2 * topoH - 8,
       size: 8,
@@ -1928,8 +2002,7 @@ class ExtractionService {
   // Drawing helpers
   // ──────────────────────────────────────────────────────────────────────────
 
-  /// MNE-style scalp topomap with jet colormap electrode dots and contour rings.
-  void _drawTopomap(
+  Future<void> _drawTopomap(
     _PdfPage p, {
     required double cx,
     required double cy,
@@ -1937,153 +2010,57 @@ class ExtractionService {
     required Map<String, double> channelMeans,
     required String title,
     required String hzLabel,
-  }) {
-    // Scalp circle
-    p.circle(cx, cy, radius, fill: _Rgb(0.07, 0.12, 0.22));
-    p.circleStroke(cx, cy, radius, stroke: _Rgb(0.28, 0.38, 0.58), lw: 1.0);
-
-    // Ear markers (small arcs left/right)
-    p.raw(
-      '0.28 0.38 0.58 RG 1.0 w '
-      '${(cx - radius - 6).toStringAsFixed(1)} ${(cy - 8).toStringAsFixed(1)} m '
-      '${(cx - radius - 2).toStringAsFixed(1)} ${(cy - 8).toStringAsFixed(1)} l '
-      '${(cx - radius - 2).toStringAsFixed(1)} ${(cy + 8).toStringAsFixed(1)} l '
-      '${(cx - radius - 6).toStringAsFixed(1)} ${(cy + 8).toStringAsFixed(1)} l h S\n',
-    );
-    p.raw(
-      '0.28 0.38 0.58 RG 1.0 w '
-      '${(cx + radius + 2).toStringAsFixed(1)} ${(cy - 8).toStringAsFixed(1)} m '
-      '${(cx + radius + 6).toStringAsFixed(1)} ${(cy - 8).toStringAsFixed(1)} l '
-      '${(cx + radius + 6).toStringAsFixed(1)} ${(cy + 8).toStringAsFixed(1)} l '
-      '${(cx + radius + 2).toStringAsFixed(1)} ${(cy + 8).toStringAsFixed(1)} l h S\n',
-    );
-
-    // Nose triangle
-    p.raw(
-      '0.28 0.38 0.58 RG 1.0 w '
-      '${(cx - 5).toStringAsFixed(1)} ${(cy + radius - 2).toStringAsFixed(1)} m '
-      '${cx.toStringAsFixed(1)} ${(cy + radius + 10).toStringAsFixed(1)} l '
-      '${(cx + 5).toStringAsFixed(1)} ${(cy + radius - 2).toStringAsFixed(1)} l S\n',
-    );
-
-    // Cross-hairs (faint)
-    p.raw(
-      '0.15 0.22 0.38 RG 0.3 w '
-      '${cx.toStringAsFixed(1)} ${(cy - radius + 4).toStringAsFixed(1)} m '
-      '${cx.toStringAsFixed(1)} ${(cy + radius - 4).toStringAsFixed(1)} l S\n',
-    );
-    p.raw(
-      '0.15 0.22 0.38 RG 0.3 w '
-      '${(cx - radius + 4).toStringAsFixed(1)} ${cy.toStringAsFixed(1)} m '
-      '${(cx + radius - 4).toStringAsFixed(1)} ${cy.toStringAsFixed(1)} l S\n',
-    );
-
-    // 10-20 electrode positions (normalised [-1,1] relative to scalp circle)
-    // Format: label → [normX, normY] (Y+ = anterior)
-    const pos10_20 = <String, List<double>>{
-      'Fp1': [-0.31, 0.78],
-      'Fpz': [0.00, 0.82],
-      'Fp2': [0.31, 0.78],
-      'F7': [-0.77, 0.44],
-      'F3': [-0.41, 0.44],
-      'Fz': [0.00, 0.44],
-      'F4': [0.41, 0.44],
-      'F8': [0.77, 0.44],
-      'T3': [-0.88, 0.00],
-      'T7': [-0.88, 0.00],
-      'C3': [-0.46, 0.00],
-      'Cz': [0.00, 0.00],
-      'C4': [0.46, 0.00],
-      'T4': [0.88, 0.00],
-      'T8': [0.88, 0.00],
-      'T5': [-0.77, -0.44],
-      'P7': [-0.77, -0.44],
-      'P3': [-0.41, -0.44],
-      'Pz': [0.00, -0.44],
-      'P4': [0.41, -0.44],
-      'T6': [0.77, -0.44],
-      'P8': [0.77, -0.44],
-      'O1': [-0.31, -0.78],
-      'Oz': [0.00, -0.82],
-      'O2': [0.31, -0.78],
-      'AF3': [-0.22, 0.63],
-      'AF4': [0.22, 0.63],
-      'FC1': [-0.22, 0.22],
-      'FC2': [0.22, 0.22],
-      'FC5': [-0.64, 0.22],
-      'FC6': [0.64, 0.22],
-      'CP1': [-0.22, -0.22],
-      'CP2': [0.22, -0.22],
-      'CP5': [-0.64, -0.22],
-      'CP6': [0.64, -0.22],
-      'PO3': [-0.22, -0.63],
-      'PO4': [0.22, -0.63],
-    };
-
-    if (channelMeans.isEmpty) {
-      // Draw faint dots for all standard electrodes
-      for (final e in pos10_20.entries) {
-        final ex = cx + e.value[0] * radius * 0.92;
-        final ey = cy + e.value[1] * radius * 0.92;
-        p.circle(ex, ey, 3.5, fill: _Rgb(0.20, 0.30, 0.48));
-      }
-    } else {
-      // Normalise
-      final vals = channelMeans.values.toList();
-      final vmin = vals.reduce(math.min);
-      final vmax = vals.reduce(math.max);
-      final vrange = (vmax - vmin).abs().clamp(1e-9, double.infinity);
-
-      // Draw contour rings (3 iso-rings from centre outward)
-      for (var ring = 1; ring <= 3; ring++) {
-        final r = radius * ring / 4;
-        p.circleStroke(cx, cy, r, stroke: _Rgb(0.14, 0.22, 0.40), lw: 0.3);
-      }
-
-      // Draw electrode dots sized by value
-      for (final entry in channelMeans.entries) {
-        final ch = entry.key;
-        final v = entry.value;
-        // Match key case-insensitively
-        List<double>? xy;
-        for (final e in pos10_20.entries) {
-          if (e.key.toLowerCase() == ch.toLowerCase()) {
-            xy = e.value;
-            break;
+  }) async {
+    final names = {for (final name in kStandard1020Topo.keys) name.toUpperCase(): name};
+    final matched = <String, double>{};
+    for (final e in channelMeans.entries) {
+      final name = names[e.key.toUpperCase()];
+      if (name != null && e.value.isFinite) matched[name] = e.value;
+    }
+    if (matched.length >= 4) {
+      const width = 280, height = 260;
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder);
+      canvas.drawColor(const ui.Color(0xFFFFFFFF), ui.BlendMode.src);
+      final values = matched.values.toList();
+      final low = values.reduce(math.min);
+      final high = values.reduce(math.max);
+      paintTopomap(canvas, ui.Rect.fromLTWH(0, 0, 244, height.toDouble()),
+          TopoInterpolator.forChannels(matched.keys.toList()), values,
+          vmin: low, vmax: high);
+      paintColorbar(canvas, const ui.Rect.fromLTWH(251, 59, 10, 142));
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(width, height);
+      picture.dispose();
+      try {
+        final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+        if (data != null) {
+          final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+          final hex = StringBuffer();
+          const digits = '0123456789ABCDEF';
+          for (var i = 0; i < bytes.length; i += 4) {
+            for (var c = i; c < i + 3; c++) {
+              hex.write(digits[bytes[c] >> 4]);
+              hex.write(digits[bytes[c] & 15]);
+            }
+            if (i % 256 == 0) hex.writeln();
+          }
+          final w = radius * 2.35;
+          final h = w * height / width;
+          p.raw('q $w 0 0 $h ${cx - w / 2} ${cy - h / 2} cm\n'
+              'BI /W $width /H $height /CS /RGB /BPC 8 /F /AHx ID\n'
+              '$hex>\nEI Q\n');
+          for (final (value, fraction) in [(low, .23), (high, .77)]) {
+            p.text(value.toStringAsPrecision(3), x: cx + w * .46,
+                y: cy + h * (fraction - .5), size: 5.5, rgb: _Rgb.white);
           }
         }
-        if (xy == null) continue;
-
-        final ex = cx + xy[0] * radius * 0.90;
-        final ey = cy + xy[1] * radius * 0.90;
-        final t = ((v - vmin) / vrange).clamp(0.0, 1.0);
-        final col = _jetColor(t);
-
-        // Outer glow ring
-        p.circle(ex, ey, 7.0, fill: col.scaled(0.35));
-        // Electrode dot
-        p.circle(ex, ey, 5.0, fill: col);
-        p.circleStroke(ex, ey, 5.0, stroke: _Rgb(0.08, 0.10, 0.18), lw: 0.5);
-
-        // Channel label
-        p.text(
-          ch,
-          x: ex - ch.length * 2.2,
-          y: ey - 13,
-          size: 5.5,
-          rgb: _Rgb(0.85, 0.90, 1.0),
-        );
+      } finally {
+        image.dispose();
       }
-
-      // Vertical colorbar to the right of map
-      _drawColorbar(
-        p,
-        x: cx + radius + 8,
-        y: cy - radius * 0.7,
-        h: radius * 1.4,
-        vmin: vmin,
-        vmax: vmax,
-      );
+    } else {
+      p.text('Insufficient positioned channels', x: cx - radius,
+          y: cy, size: 8, rgb: _Rgb.white);
     }
 
     // Band title below map

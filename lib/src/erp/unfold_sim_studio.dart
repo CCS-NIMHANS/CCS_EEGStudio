@@ -1,3 +1,5 @@
+import '../topostats/topo_interp.dart';
+import '../topostats/topo_paint.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -31,7 +33,7 @@ class _UnfoldSimStudioState extends State<UnfoldSimStudio>
   List<SubjectSimData> _subjects = const [];
   int _previewSubjectIdx = 0;
   String _previewChannel = 'Pz';
-  bool _negativeUp = true;
+  bool _negativeUp = false;
   bool _busyExport = false;
   String _status = '';
 
@@ -477,7 +479,7 @@ class _UnfoldSimStudioState extends State<UnfoldSimStudio>
     return Theme(
       data: buildCcsLightTheme(),
       child: Scaffold(
-        backgroundColor: CcsTheme.panel,
+        backgroundColor: CcsTheme.resolve(CcsTheme.panel, background: true),
         appBar: AppBar(
           title: const Text('UnfoldSim EEG / ERP Simulator'),
           actions: [
@@ -545,12 +547,12 @@ class _UnfoldSimStudioState extends State<UnfoldSimStudio>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                   Text(
                     'Simulation Preset (UnfoldSim.jl)',
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
-                      color: CcsTheme.text,
+                      color: CcsTheme.resolve(CcsTheme.text),
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -575,9 +577,9 @@ class _UnfoldSimStudioState extends State<UnfoldSimStudio>
                           orElse: () => presets.first,
                         )
                         .description,
-                    style: const TextStyle(
+                    style:  TextStyle(
                       fontSize: 11.5,
-                      color: CcsTheme.textSecondary,
+                      color: CcsTheme.resolve(CcsTheme.textSecondary),
                     ),
                   ),
                 ],
@@ -592,12 +594,12 @@ class _UnfoldSimStudioState extends State<UnfoldSimStudio>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                   Text(
                     '1. Design (Conditions, Subjects & Covariates)',
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
-                      color: CcsTheme.text,
+                      color: CcsTheme.resolve(CcsTheme.text),
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -739,13 +741,13 @@ class _UnfoldSimStudioState extends State<UnfoldSimStudio>
                 children: [
                   Row(
                     children: [
-                      const Expanded(
+                       Expanded(
                         child: Text(
                           '2. ERP Components & Topography',
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.bold,
-                            color: CcsTheme.text,
+                            color: CcsTheme.resolve(CcsTheme.text),
                           ),
                         ),
                       ),
@@ -769,9 +771,9 @@ class _UnfoldSimStudioState extends State<UnfoldSimStudio>
                       ),
                       subtitle: Text(
                         '${_components[i].onsetMs.round()}–${(_components[i].onsetMs + _components[i].widthMs).round()} ms (${_components[i].basisShape.name})${_components[i].covariateQuad != 0 ? " · non-linear" : ""}',
-                        style: const TextStyle(
+                        style:  TextStyle(
                           fontSize: 11,
-                          color: CcsTheme.textSecondary,
+                          color: CcsTheme.resolve(CcsTheme.textSecondary),
                         ),
                       ),
                       trailing: Row(
@@ -807,12 +809,12 @@ class _UnfoldSimStudioState extends State<UnfoldSimStudio>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                   Text(
                     '3. Onset Distribution (Event Overlap)',
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
-                      color: CcsTheme.text,
+                      color: CcsTheme.resolve(CcsTheme.text),
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -906,12 +908,12 @@ class _UnfoldSimStudioState extends State<UnfoldSimStudio>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                   Text(
                     '4. Noise & Artifacts',
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
-                      color: CcsTheme.text,
+                      color: CcsTheme.resolve(CcsTheme.text),
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -1044,10 +1046,10 @@ class _UnfoldSimStudioState extends State<UnfoldSimStudio>
                 children: [
                   Text(
                     '${_subjects.length} subject(s) · ${subj.labels.length} ch · ${subj.durationSeconds.toStringAsFixed(1)} s @ ${subj.sampleRate.round()} Hz',
-                    style: const TextStyle(
+                    style:  TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 12.5,
-                      color: CcsTheme.text,
+                      color: CcsTheme.resolve(CcsTheme.text),
                     ),
                   ),
                   Container(
@@ -1056,9 +1058,9 @@ class _UnfoldSimStudioState extends State<UnfoldSimStudio>
                       vertical: 3,
                     ),
                     decoration: BoxDecoration(
-                      color: subj.overlapFraction > 0.25
+                      color: CcsTheme.resolve(subj.overlapFraction > 0.25
                           ? const Color(0xFFFEF3C7)
-                          : const Color(0xFFDCFCE7),
+                          : const Color(0xFFDCFCE7), background: true),
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(
@@ -1066,9 +1068,9 @@ class _UnfoldSimStudioState extends State<UnfoldSimStudio>
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w600,
-                        color: subj.overlapFraction > 0.25
+                        color: CcsTheme.resolve(subj.overlapFraction > 0.25
                             ? const Color(0xFF92400E)
-                            : const Color(0xFF166534),
+                            : const Color(0xFF166534)),
                       ),
                     ),
                   ),
@@ -1123,7 +1125,7 @@ class _UnfoldSimStudioState extends State<UnfoldSimStudio>
             const SizedBox(height: 6),
             SelectableText(
               _status,
-              style: const TextStyle(fontSize: 11.5, color: CcsTheme.text),
+              style:  TextStyle(fontSize: 11.5, color: CcsTheme.resolve(CcsTheme.text)),
             ),
           ],
           const SizedBox(height: 8),
@@ -1167,9 +1169,9 @@ class _UnfoldSimStudioState extends State<UnfoldSimStudio>
               runSpacing: 6,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                const Text(
+                 Text(
                   'Solid = Ground-truth ERP  |  Dashed = Conventional epoched average (shows overlap distortion)',
-                  style: TextStyle(fontSize: 11.5, color: CcsTheme.textSecondary),
+                  style: TextStyle(fontSize: 11.5, color: CcsTheme.resolve(CcsTheme.textSecondary)),
                 ),
                 for (var i = 0; i < _design.conditions.length; i++)
                   Row(
@@ -1178,7 +1180,7 @@ class _UnfoldSimStudioState extends State<UnfoldSimStudio>
                       Container(
                         width: 14,
                         height: 3,
-                        color: _palette[i % _palette.length],
+                        color: CcsTheme.resolve(_palette[i % _palette.length], background: true),
                       ),
                       const SizedBox(width: 4),
                       Text(
@@ -1195,7 +1197,7 @@ class _UnfoldSimStudioState extends State<UnfoldSimStudio>
             const SizedBox(height: 8),
             Expanded(
               flex: 3,
-              child: CustomPaint(
+              child: ScientificPlotSurface(child: CustomPaint(
                 painter: _SimErpPainter(
                   timesMs: subj.timesMs,
                   conditions: _design.conditions,
@@ -1210,15 +1212,15 @@ class _UnfoldSimStudioState extends State<UnfoldSimStudio>
                   palette: _palette,
                   negativeUp: _negativeUp,
                 ),
-              ),
+              )),
             ),
             const SizedBox(height: 10),
-            const Text(
+             Text(
               'Component Spatial Topographies (normalized projection):',
               style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
-                color: CcsTheme.textSecondary,
+                color: CcsTheme.resolve(CcsTheme.textSecondary),
               ),
             ),
             const SizedBox(height: 6),
@@ -1241,13 +1243,13 @@ class _UnfoldSimStudioState extends State<UnfoldSimStudio>
                     child: Column(
                       children: [
                         Expanded(
-                          child: CustomPaint(
+                          child: ScientificPlotSurface(child: CustomPaint(
                             size: const Size(92, 92),
                             painter: _SimMiniTopoPainter(
                               labels: subj.labels,
                               values: [for (final v in w) v * sign],
                             ),
-                          ),
+                          )),
                         ),
                         Text(
                           '${comp.name} (${comp.targetChannel})',
@@ -1280,41 +1282,41 @@ class _UnfoldSimStudioState extends State<UnfoldSimStudio>
           children: [
             Text(
               'First 8 seconds of continuous EEG (${subj.labels[chIdx]}) with stimulus onsets',
-              style: const TextStyle(
+              style:  TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: CcsTheme.text,
+                color: CcsTheme.resolve(CcsTheme.text),
               ),
             ),
             const SizedBox(height: 8),
             Expanded(
               flex: 2,
-              child: CustomPaint(
+              child: ScientificPlotSurface(child: CustomPaint(
                 painter: _ContinuousTracePainter(
                   samples: subj.channels[chIdx],
                   sampleRate: subj.sampleRate,
                   markers: subj.markers,
                   windowSeconds: 8.0,
                 ),
-              ),
+              )),
             ),
             const SizedBox(height: 10),
-            const Text(
+             Text(
               'Inter-Stimulus Interval (ISI) distribution across trials:',
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: CcsTheme.text,
+                color: CcsTheme.resolve(CcsTheme.text),
               ),
             ),
             const SizedBox(height: 6),
             Expanded(
-              child: CustomPaint(
+              child: ScientificPlotSurface(child: CustomPaint(
                 painter: _IsiHistogramPainter(
                   isisMs: [for (final e in subj.events) e.isiMs],
                   overlapFlags: [for (final e in subj.events) e.overlapping],
                 ),
-              ),
+              )),
             ),
           ],
         ),
@@ -1482,72 +1484,18 @@ class _SimMiniTopoPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final r = math.min(size.width, size.height) * 0.40;
-    final c = Offset(size.width / 2, size.height / 2 + 2);
-    final coords = <Offset>[];
-    final vals = <double>[];
-    for (var i = 0; i < labels.length; i++) {
-      final xy = kStandard1020Topo[labels[i]];
-      if (xy == null) continue;
-      coords.add(Offset(c.dx + xy[0] * r / 0.105, c.dy - xy[1] * r / 0.105));
-      vals.add(values[i]);
+    final channels = <String>[];
+    final amplitudes = <double>[];
+    for (var i = 0; i < math.min(labels.length, values.length); i++) {
+      if (!kStandard1020Topo.containsKey(labels[i])) continue;
+      channels.add(labels[i]);
+      amplitudes.add(values[i]);
     }
-    canvas.save();
-    canvas.clipPath(Path()..addOval(Rect.fromCircle(center: c, radius: r)));
-    const n = 22;
-    final step = (2 * r) / n;
-    for (var gy = 0; gy < n; gy++) {
-      for (var gx = 0; gx < n; gx++) {
-        final pt = Offset(c.dx - r + (gx + 0.5) * step, c.dy - r + (gy + 0.5) * step);
-        if ((pt - c).distance > r) continue;
-        var wSum = 0.0, vSum = 0.0;
-        for (var i = 0; i < coords.length; i++) {
-          final d2 = (pt - coords[i]).distanceSquared + 16.0;
-          final w = 1.0 / (d2 * d2);
-          wSum += w;
-          vSum += w * vals[i];
-        }
-        final v = (vSum / math.max(1e-9, wSum)).clamp(-1.0, 1.0);
-        final col = v >= 0
-            ? Color.lerp(Colors.white, const Color(0xFFB91C1C), v)!
-            : Color.lerp(Colors.white, const Color(0xFF1D4ED8), -v)!;
-        canvas.drawRect(
-          Rect.fromCenter(center: pt, width: step + 0.8, height: step + 0.8),
-          Paint()..color = col,
-        );
-      }
-    }
-    canvas.restore();
-    canvas.drawCircle(
-      c,
-      r,
-      Paint()
-        ..color = const Color(0xFF0F172A)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2,
-    );
-    final nose = Path()
-      ..moveTo(c.dx - r * 0.1, c.dy - r)
-      ..lineTo(c.dx, c.dy - r * 1.13)
-      ..lineTo(c.dx + r * 0.1, c.dy - r);
-    canvas.drawPath(
-      nose,
-      Paint()
-        ..color = const Color(0xFF0F172A)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2,
-    );
-    for (final pt in coords) {
-      canvas.drawCircle(pt, 1.8, Paint()..color = Colors.white);
-      canvas.drawCircle(
-        pt,
-        1.8,
-        Paint()
-          ..color = const Color(0xFF1E293B)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.6,
-      );
-    }
+    if (channels.length < 4) return;
+    paintTopomap(canvas, Offset.zero & size,
+        TopoInterpolator.forChannels(channels), amplitudes,
+        vmin: -1, vmax: 1);
+
   }
 
   @override

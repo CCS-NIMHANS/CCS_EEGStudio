@@ -1,4 +1,6 @@
+import 'ui_settings.dart';
 import 'erp/group_figure_studio.dart';
+import 'erp/analysis_output.dart';
 import 'extraction_service.dart';
 import 'topostats/topostats_batch.dart' show preferSessionFeatureCsvs;
 import 'filename_metadata.dart';
@@ -169,6 +171,7 @@ class GroupStatisticsWorkbench extends StatefulWidget {
   const GroupStatisticsWorkbench({
     super.key,
     this.initialCsvPath,
+    this.fromErpReview = false,
     this.initialMetadataPath,
   });
 
@@ -176,6 +179,7 @@ class GroupStatisticsWorkbench extends StatefulWidget {
       {};
 
   final String? initialCsvPath;
+  final bool fromErpReview;
   final String? initialMetadataPath;
 
   @override
@@ -321,7 +325,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
     final csv = _csvPathController.text.trim();
     if (csv.isEmpty) return '';
     final parent = File(csv).parent;
-    return parent.path.endsWith('Group_Statistics') ? parent.parent.path : csv;
+    return parent.path.endsWith('Group_Statistics') ? erpAnalysisFolderForTable(csv) : csv;
   }
 
   void _saveWorkbenchArrangement() {
@@ -439,9 +443,21 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
       .createTemp('ccs-stats-$pid-');
 
   static Future<String?> _findPythonExecutable() async {
+    String? launcherPython;
+    if (Platform.isWindows) {
+      try {
+        final launch = await Process.run('py.exe', ['-3', '-c', 'import sys; print(sys.executable)'],
+          environment: {'PYTHONUTF8': '1', 'PYTHONIOENCODING': 'utf-8'}).timeout(const Duration(seconds: 8));
+        if (launch.exitCode == 0) launcherPython = '${launch.stdout}'.trim();
+      } catch (_) {}
+    }
     final candidates = [
       if (Platform.environment['CCS_EEG_PYTHON'] != null)
         Platform.environment['CCS_EEG_PYTHON']!,
+      if (launcherPython != null && launcherPython.isNotEmpty) launcherPython,
+      if (Platform.isWindows && Platform.environment['LOCALAPPDATA'] != null)
+        for (final version in ['314', '313', '312', '311', '310'])
+          '${Platform.environment['LOCALAPPDATA']}\\Programs\\Python\\Python$version\\python.exe',
       if (Platform.isWindows) 'python.exe',
       if (Platform.isWindows) r'C:\Python312\python.exe',
       if (Platform.isWindows) r'C:\Python311\python.exe',
@@ -457,9 +473,11 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
           cand,
           [
             '-c',
-            'import numpy, pandas, scipy, statsmodels, matplotlib; print("ready")',
+            'import numpy, pandas, scipy, statsmodels, matplotlib; from scipy.interpolate import RBFInterpolator; print("ready")',
           ],
           environment: {
+            'PYTHONUTF8': '1',
+            'PYTHONIOENCODING': 'utf-8',
             'MPLCONFIGDIR': '${(await _runtimeDirectory).path}/mpl',
           },
         );
@@ -1023,7 +1041,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFF8F9FB),
+                        color: CcsTheme.resolve(const Color(0xFFF8F9FB), background: true),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: const Color(0xFFCBD5E1)),
                       ),
@@ -1039,19 +1057,19 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                               children: [
                                 TextSpan(
                                   text: sampleName.substring(0, safeStart),
-                                  style: const TextStyle(color: Color(0xFF64748B)),
+                                  style:  TextStyle(color: CcsTheme.resolve(Color(0xFF64748B))),
                                 ),
                                 TextSpan(
                                   text: sampleName.substring(safeStart, safeEnd),
-                                  style: const TextStyle(
-                                    color: Colors.black,
-                                    backgroundColor: Color(0xFFFBBF24),
+                                  style:  TextStyle(
+                                    color: CcsTheme.resolve(Colors.black),
+                                    backgroundColor: CcsTheme.resolve(Color(0xFFFBBF24), background: true),
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
                                 TextSpan(
                                   text: sampleName.substring(safeEnd),
-                                  style: const TextStyle(color: Color(0xFF64748B)),
+                                  style:  TextStyle(color: CcsTheme.resolve(Color(0xFF64748B))),
                                 ),
                               ],
                             ),
@@ -1194,9 +1212,9 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.bold,
-                                    color: val.isEmpty
+                                    color: CcsTheme.resolve(val.isEmpty
                                         ? const Color(0xFFDC2626)
-                                        : const Color(0xFF16A34A),
+                                        : const Color(0xFF16A34A)),
                                   ),
                                 ),
                               ],
@@ -1483,7 +1501,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
     });
   }
 
-  Future<void> _openGroupedFigures({bool difference = false}) async {
+  Future<void> _openGroupedFigures({bool difference = false, bool includeConditions = false}) async {
     final inspection = _dartInspection;
     if (inspection == null) return;
     final condCol = _detectConditionFactorCol(inspection);
@@ -1500,6 +1518,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
           excludedLevels: _dartExcludedLevels,
           findPython: _findPythonExecutable,
           differenceOnly: difference,
+          initialIncludeConditions: includeConditions,
           initialPlotDifferences: !difference && _erpDiffMode,
           initialDifferencePairs: [
             for (final p in activePairs) [p.condB, p.condA],
@@ -1684,11 +1703,11 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text(
+                   Text(
                     'Select specific level pairs to test (or click a "vs Level" button to compare one reference level against all others). Leaving all unchecked includes every pair for that factor.',
                     style: TextStyle(
                       fontSize: 12,
-                      color: CcsTheme.textSecondary,
+                      color: CcsTheme.resolve(CcsTheme.textSecondary),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -1715,10 +1734,10 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                                   children: [
                                     Text(
                                       _plotConfig.factorLabel(f),
-                                      style: const TextStyle(
+                                      style:  TextStyle(
                                         fontSize: 13.5,
                                         fontWeight: FontWeight.bold,
-                                        color: CcsTheme.text,
+                                        color: CcsTheme.resolve(CcsTheme.text),
                                       ),
                                     ),
                                     ActionChip(
@@ -1849,12 +1868,12 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
           runSpacing: 6,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            const Text(
+             Text(
               'Comparisons:',
               style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
-                color: CcsTheme.text,
+                color: CcsTheme.resolve(CcsTheme.text),
               ),
             ),
             for (final f in availableFactors)
@@ -1944,7 +1963,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
         const SizedBox(height: 4),
         Text(
           'Active comparison family (${_posthocMethod.toUpperCase()}): ${_describeContrastSelection(availableFactors)}',
-          style: const TextStyle(fontSize: 11, color: CcsTheme.textSecondary),
+          style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(CcsTheme.textSecondary)),
         ),
       ],
     );
@@ -2136,6 +2155,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
           'series_colors': _plotConfig.seriesColors,
           'factor_levels': levelsMap,
           'cell_descriptives': active['cell_descriptives'] ?? {},
+           'smooth_scalp_maps': UiSettings.instance.smoothScalpMaps,
           'brackets_by_panel': bracketsByPanel,
           'bracket_factor_filter': _plotBracketFactorFilter,
         },
@@ -2644,7 +2664,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: CcsTheme.resolve(Colors.white, background: true),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: CcsTheme.border),
       ),
@@ -2666,9 +2686,9 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                         vertical: 6,
                       ),
                       decoration: BoxDecoration(
-                        color: _workflowStep == i
+                        color: CcsTheme.resolve(_workflowStep == i
                             ? const Color(0xFFDBEAFE)
-                            : Colors.transparent,
+                            : Colors.transparent, background: true),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
                           color: _workflowStep == i
@@ -2680,21 +2700,21 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                         children: [
                           CircleAvatar(
                             radius: 11,
-                            backgroundColor: done[i]
+                            backgroundColor: CcsTheme.resolve(done[i]
                                 ? const Color(0xFF16A34A)
                                 : _workflowStep == i
                                 ? const Color(0xFF2563EB)
-                                : const Color(0xFF94A3B8),
+                                : const Color(0xFF94A3B8), background: true),
                             child: done[i] && _workflowStep != i
-                                ? const Icon(
+                                ?  Icon(
                                     Icons.check,
                                     size: 13,
-                                    color: Colors.white,
+                                    color: CcsTheme.resolve(Colors.white),
                                   )
                                 : Text(
                                     '${i + 1}',
-                                    style: const TextStyle(
-                                      color: Colors.white,
+                                    style:  TextStyle(
+                                      color: CcsTheme.resolve(Colors.white),
                                       fontSize: 11,
                                       fontWeight: FontWeight.bold,
                                     ),
@@ -2711,9 +2731,9 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                                 fontWeight: _workflowStep == i
                                     ? FontWeight.bold
                                     : FontWeight.w600,
-                                color: enabled[i]
+                                color: CcsTheme.resolve(enabled[i]
                                     ? CcsTheme.text
-                                    : CcsTheme.textSecondary,
+                                    : CcsTheme.textSecondary),
                               ),
                             ),
                           ),
@@ -2723,12 +2743,12 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                   ),
                 ),
                 if (i < titles.length - 1)
-                  const Padding(
+                   Padding(
                     padding: EdgeInsets.symmetric(horizontal: 2),
                     child: Icon(
                       Icons.chevron_right,
                       size: 16,
-                      color: Color(0xFF94A3B8),
+                      color: CcsTheme.resolve(Color(0xFF94A3B8)),
                     ),
                   ),
               ],
@@ -2743,18 +2763,18 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                   child: LinearProgressIndicator(
                     value: completed / titles.length,
                     minHeight: 5,
-                    backgroundColor: const Color(0xFFE2E8F0),
-                    color: const Color(0xFF16A34A),
+                    backgroundColor: CcsTheme.resolve(const Color(0xFFE2E8F0), background: true),
+                    color: CcsTheme.resolve(const Color(0xFF16A34A)),
                   ),
                 ),
               ),
               const SizedBox(width: 10),
               Text(
                 'Step ${_workflowStep + 1} of ${titles.length}',
-                style: const TextStyle(
+                style:  TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
-                  color: CcsTheme.textSecondary,
+                  color: CcsTheme.resolve(CcsTheme.textSecondary),
                 ),
               ),
             ],
@@ -2762,7 +2782,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
           const SizedBox(height: 4),
           Text(
             guides[_workflowStep.clamp(0, titles.length - 1)],
-            style: const TextStyle(fontSize: 11.5, color: CcsTheme.textSecondary),
+            style:  TextStyle(fontSize: 11.5, color: CcsTheme.resolve(CcsTheme.textSecondary)),
           ),
         ],
       ),
@@ -2774,30 +2794,49 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
     return Theme(
       data: buildCcsLightTheme(),
       child: Container(
-        color: CcsTheme.panel,
+        color: CcsTheme.resolve(CcsTheme.panel, background: true),
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _buildHeaderCard(),
-              const SizedBox(height: 12),
+              if (!widget.fromErpReview) ...[
+                _buildHeaderCard(),
+                const SizedBox(height: 12),
+              ],
               _buildGroupStatsStepStrip(),
               const SizedBox(height: 12),
               if (_workflowStep == 0) ...[
-                _buildDataSourceCard(),
-                if (_dartInspection != null) _buildDataReview(),
-                const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: FilledButton.icon(
-                    onPressed: _inspectionData == null || _isInspecting
-                        ? null
-                        : () => setState(() => _workflowStep = 1),
-                    icon: const Icon(Icons.arrow_forward),
-                    label: const Text('Continue to analysis design'),
+                if (widget.fromErpReview && _inspectionData != null) ...[
+                  ListTile(
+                    title: const Text('Measurements carried forward from ERP review'),
+                    subtitle: Text('${_inspectionData!['total_rows']} measurements · '
+                        '${_inspectionData!['unique_subjects']} participants'),
+                    trailing: FilledButton.icon(
+                      onPressed: _isInspecting ? null : () => setState(() => _workflowStep = 1),
+                      icon: const Icon(Icons.arrow_forward),
+                      label: const Text('Choose comparisons'),
+                    ),
                   ),
-                ),
+                  ExpansionTile(
+                    title: const Text('Data and participant groups'),
+                    children: [_buildDataSourceCard(), if (_dartInspection != null) _buildDataReview()],
+                  ),
+                ] else ...[
+                  _buildDataSourceCard(),
+                  if (_dartInspection != null) _buildDataReview(),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton.icon(
+                      onPressed: _inspectionData == null || _isInspecting
+                          ? null
+                          : () => setState(() => _workflowStep = 1),
+                      icon: const Icon(Icons.arrow_forward),
+                      label: const Text('Continue to analysis design'),
+                    ),
+                  ),
+                ],
               ],
               const SizedBox(height: 12),
               if (_inspectionData != null && _workflowStep == 1) ...[
@@ -2815,11 +2854,11 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                   const SizedBox(height: 12),
                 ],
                 if (_selectedMetrics.isEmpty)
-                  const Padding(
+                   Padding(
                     padding: EdgeInsets.only(bottom: 6),
                     child: Text(
                       'Select at least one measurement above to enable Run.',
-                      style: TextStyle(color: CcsTheme.textSecondary),
+                      style: TextStyle(color: CcsTheme.resolve(CcsTheme.textSecondary)),
                     ),
                   ),
                 _buildActionRunCard(),
@@ -2915,10 +2954,10 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
     }
 
     return Card(
-      color: const Color(0xFFFFFFFF),
+      color: CcsTheme.resolve(const Color(0xFFFFFFFF), background: true),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: Color(0xFFCBD5E1)),
+        side:  BorderSide(color: CcsTheme.resolve(Color(0xFFCBD5E1), border: true)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -2949,7 +2988,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                     ),
                     Text(
                       'Source: ${sources[f] ?? "Measurement table · $f"}',
-                      style: const TextStyle(fontSize: 12, color: Color(0xFF475569)),
+                      style:  TextStyle(fontSize: 12, color: CcsTheme.resolve(Color(0xFF475569))),
                     ),
                   ],
                 ),
@@ -3041,10 +3080,10 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
   Widget _buildHeaderCard() {
     return Card(
       elevation: 0,
-      color: const Color(0xFFFFFFFF),
+      color: CcsTheme.resolve(const Color(0xFFFFFFFF), background: true),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: const Color(0xFFCBD5E1)),
+        side: BorderSide(color: CcsTheme.resolve(const Color(0xFFCBD5E1), border: true)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -3054,12 +3093,12 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
               width: 44,
               height: 44,
               decoration: BoxDecoration(
-                color: const Color(0xFF38BDF8).withOpacity(0.1),
+                color: CcsTheme.resolve(const Color(0xFF38BDF8).withOpacity(0.1), background: true),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Icon(
+              child:  Icon(
                 Icons.analytics_outlined,
-                color: Color(0xFF38BDF8),
+                color: CcsTheme.resolve(Color(0xFF38BDF8)),
                 size: 26,
               ),
             ),
@@ -3068,18 +3107,18 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                   Text(
                     'Group analysis · choose data, define groups, run',
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
-                      color: Color(0xFF38BDF8),
+                      color: CcsTheme.resolve(Color(0xFF38BDF8)),
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     '1. Check recordings, participants and group labels. 2. Choose your comparison and measurements, then run. 3. Read results and open saved reports.',
-                    style: TextStyle(fontSize: 12, color: Color(0xFF475569)),
+                    style: TextStyle(fontSize: 12, color: CcsTheme.resolve(Color(0xFF475569))),
                   ),
                 ],
               ),
@@ -3093,10 +3132,10 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
   Widget _buildDataSourceCard() {
     return Card(
       elevation: 0,
-      color: const Color(0xFFFFFFFF),
+      color: CcsTheme.resolve(const Color(0xFFFFFFFF), background: true),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: const Color(0xFFCBD5E1)),
+        side: BorderSide(color: CcsTheme.resolve(const Color(0xFFCBD5E1), border: true)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -3105,10 +3144,10 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
           children: [
             Row(
               children: [
-                const Icon(
+                 Icon(
                   Icons.table_chart_outlined,
                   size: 20,
-                  color: Color(0xFF38BDF8),
+                  color: CcsTheme.resolve(Color(0xFF38BDF8)),
                 ),
                 const SizedBox(width: 8),
                 const Text(
@@ -3123,7 +3162,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.green.shade50,
+                      color: CcsTheme.resolve(Colors.green.shade50, background: true),
                       borderRadius: BorderRadius.circular(20),
                       border: Border.all(color: Colors.green.shade200),
                     ),
@@ -3131,7 +3170,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                       '${_inspectionData!['recording_count'] ?? _inspectionData!['total_rows']} recordings · ${_inspectionData!['unique_subjects']} participants',
                       style: TextStyle(
                         fontSize: 12,
-                        color: Colors.green.shade800,
+                        color: CcsTheme.resolve(Colors.green.shade800),
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -3189,18 +3228,18 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                 FilledButton.icon(
                   onPressed: _isInspecting ? null : _inspectCsv,
                   icon: _isInspecting
-                      ? const SizedBox(
+                      ?  SizedBox(
                           width: 16,
                           height: 16,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: Color(0xFF1E293B),
+                            color: CcsTheme.resolve(Color(0xFF1E293B)),
                           ),
                         )
                       : const Icon(Icons.sync, size: 18),
                   label: Text(_isInspecting ? 'Loading…' : 'Review data'),
                   style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF1F4E79),
+                    backgroundColor: CcsTheme.resolve(const Color(0xFF1F4E79), background: true),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 16,
                       vertical: 14,
@@ -3217,9 +3256,9 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
             ),
             const SizedBox(height: 4),
-            const Text(
+             Text(
               'Combine any number of factor sources without overwriting each other: crop factors from filenames (e.g. Session), extract from folder hierarchy, or attach one or more Excel/CSV sheets (e.g. Groups.xlsx).',
-              style: TextStyle(fontSize: 11.5, color: Color(0xFF475569)),
+              style: TextStyle(fontSize: 11.5, color: CcsTheme.resolve(Color(0xFF475569))),
             ),
             const SizedBox(height: 10),
             Wrap(
@@ -3332,7 +3371,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
             if ((_inspectionData?['excluded_unqualified_fei'] as num? ?? 0) > 0)
               Text(
                 '${_inspectionData!['excluded_unqualified_fei']} stored fE:I values lacked qualifying DFA and were excluded. Re-extract old short-window files for corrected/context-aware estimates.',
-                style: const TextStyle(color: Color(0xFF9A3412)),
+                style:  TextStyle(color: CcsTheme.resolve(Color(0xFF9A3412))),
               ),
             if (_statusMessage.isNotEmpty) ...[
               const SizedBox(height: 10),
@@ -3340,7 +3379,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                 _statusMessage,
                 style: TextStyle(
                   fontSize: 12,
-                  color: Color(0xFF475569),
+                  color: CcsTheme.resolve(Color(0xFF475569)),
                   fontStyle: FontStyle.italic,
                 ),
               ),
@@ -3358,10 +3397,10 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
 
     return Card(
       elevation: 0,
-      color: const Color(0xFFFFFFFF),
+      color: CcsTheme.resolve(const Color(0xFFFFFFFF), background: true),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: const Color(0xFFCBD5E1)),
+        side: BorderSide(color: CcsTheme.resolve(const Color(0xFFCBD5E1), border: true)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -3370,10 +3409,10 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
           children: [
             Row(
               children: [
-                const Icon(
+                 Icon(
                   Icons.check_box_outlined,
                   size: 20,
-                  color: Color(0xFF38BDF8),
+                  color: CcsTheme.resolve(Color(0xFF38BDF8)),
                 ),
                 const SizedBox(width: 8),
                 Text(
@@ -3406,7 +3445,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                           ? Icons.check_circle
                           : Icons.add_circle_outline,
                       size: 16,
-                      color: const Color(0xFF38BDF8),
+                      color: CcsTheme.resolve(const Color(0xFF38BDF8)),
                     ),
                     label: Text('${entry.key} (${entry.value.length})'),
                     onPressed: () {
@@ -3430,7 +3469,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
               decoration: BoxDecoration(
                 border: Border.all(color: const Color(0xFF334155)),
                 borderRadius: BorderRadius.circular(8),
-                color: const Color(0xFFF8F9FB),
+                color: CcsTheme.resolve(const Color(0xFFF8F9FB), background: true),
               ),
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(8),
@@ -3556,10 +3595,10 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
 
     return Card(
       elevation: 0,
-      color: const Color(0xFFFFFFFF),
+      color: CcsTheme.resolve(const Color(0xFFFFFFFF), background: true),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: const Color(0xFFCBD5E1)),
+        side: BorderSide(color: CcsTheme.resolve(const Color(0xFFCBD5E1), border: true)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -3568,15 +3607,15 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
           children: [
             Row(
               children: [
-                const Icon(Icons.tune, size: 20, color: Color(0xFF0D9488)),
+                 Icon(Icons.tune, size: 20, color: CcsTheme.resolve(Color(0xFF0D9488))),
                 const SizedBox(width: 8),
-                const Expanded(
+                 Expanded(
                   child: Text(
                     'Statistical Model & Factors',
                     style: TextStyle(
                       fontSize: 14.5,
                       fontWeight: FontWeight.bold,
-                      color: Color(0xFF1E293B),
+                      color: CcsTheme.resolve(Color(0xFF1E293B)),
                     ),
                   ),
                 ),
@@ -3601,7 +3640,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
               _fittedFactorial
                   ? 'Uses Linear Mixed Model (with subject random intercepts for repeated measures) or General Linear Model across the selected factors.'
                   : 'Runs permutation testing (${_permCountCtrl.text} permutations) across the selected factors.',
-              style: const TextStyle(fontSize: 11.5, color: Color(0xFF475569)),
+              style:  TextStyle(fontSize: 11.5, color: CcsTheme.resolve(Color(0xFF475569))),
             ),
             const SizedBox(height: 10),
             const Text(
@@ -3635,7 +3674,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
             for (final f in _dartFactors)
               Text(
                 '$f ← ${(_dartInspection?['column_sources'] as Map? ?? {})[f] ?? "measurement table"}',
-                style: const TextStyle(fontSize: 11.5, color: Color(0xFF475569)),
+                style:  TextStyle(fontSize: 11.5, color: CcsTheme.resolve(Color(0xFF475569))),
               ),
             if (_dartFactors.isNotEmpty) ...[
               const SizedBox(height: 10),
@@ -3869,6 +3908,12 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                                               }
                                             }),
                                     ),
+                                    if (_erpDiffMode)
+                                      OutlinedButton(
+                                        onPressed: _isAnalyzing ? null : () =>
+                                            _openGroupedFigures(includeConditions: true),
+                                        child: const Text('Plot conditions + differences'),
+                                      ),
                                     if (_erpDiffMode) ...[
                                       SizedBox(
                                         width: 120,
@@ -3997,11 +4042,11 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                                     crossAxisAlignment:
                                         WrapCrossAlignment.center,
                                     children: [
-                                      const Text(
+                                       Text(
                                         'Active differences:',
                                         style: TextStyle(
                                           fontSize: 11,
-                                          color: Color(0xFF475569),
+                                          color: CcsTheme.resolve(Color(0xFF475569)),
                                         ),
                                       ),
                                       for (final p in pairs)
@@ -4047,13 +4092,13 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                                   ),
                                 ],
                                 if (_erpDiffMode && pairs.length >= 2)
-                                  const Padding(
+                                   Padding(
                                     padding: EdgeInsets.only(top: 4),
                                     child: Text(
                                       'Keep Condition selected above to compare differences in one model & plot, or uncheck it to fit separate models per difference.',
                                       style: TextStyle(
                                         fontSize: 11,
-                                        color: Color(0xFF64748B),
+                                        color: CcsTheme.resolve(Color(0xFF64748B)),
                                       ),
                                     ),
                                   ),
@@ -4373,10 +4418,10 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
 
     return Card(
       elevation: 0,
-      color: CcsTheme.surface,
+      color: CcsTheme.resolve(CcsTheme.surface, background: true),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: Colors.teal.shade300),
+        side: BorderSide(color: CcsTheme.resolve(Colors.teal.shade300, border: true)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -4385,19 +4430,19 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
           children: [
             Row(
               children: [
-                const Icon(
+                 Icon(
                   Icons.auto_graph,
                   size: 20,
-                  color: Color(0xFF0D9488),
+                  color: CcsTheme.resolve(Color(0xFF0D9488)),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     '${active['model_type']} · N=${active['n_obs']}, participants=${active['n_subjects']}',
-                    style: const TextStyle(
+                    style:  TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.bold,
-                      color: CcsTheme.text,
+                      color: CcsTheme.resolve(CcsTheme.text),
                     ),
                   ),
                 ),
@@ -4432,7 +4477,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: CcsTheme.panel,
+                color: CcsTheme.resolve(CcsTheme.panel, background: true),
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: CcsTheme.border),
               ),
@@ -4445,12 +4490,12 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       if (canToggleDiff) ...[
-                        const Text(
+                         Text(
                           'Data:',
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w600,
-                            color: CcsTheme.text,
+                            color: CcsTheme.resolve(CcsTheme.text),
                           ),
                         ),
                         SegmentedButton<bool>(
@@ -4609,36 +4654,36 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
             const SizedBox(height: 10),
             Text(
               '${groupMetricLabel("${active['metric']}")} · ${active['n_subjects']} participants · ${active['n_obs']} measurement rows',
-              style: const TextStyle(
+              style:  TextStyle(
                 fontWeight: FontWeight.w600,
-                color: CcsTheme.text,
+                color: CcsTheme.resolve(CcsTheme.text),
               ),
             ),
             const SizedBox(height: 2),
             Text(
               'Test statistic: ${active['test_statistic'] ?? 'F'}. $contrastSummary.',
-              style: const TextStyle(
+              style:  TextStyle(
                 fontSize: 12,
-                color: CcsTheme.textSecondary,
+                color: CcsTheme.resolve(CcsTheme.textSecondary),
               ),
             ),
             if (active['inference_note'] != null)
               Text(
                 '${active['inference_note']}',
-                style: const TextStyle(
+                style:  TextStyle(
                   fontSize: 11,
-                  color: CcsTheme.textSecondary,
+                  color: CcsTheme.resolve(CcsTheme.textSecondary),
                 ),
               ),
             for (final warning in (active['warnings'] as List? ?? []))
               Text(
                 'Model warning: $warning',
-                style: const TextStyle(color: Color(0xFFB45309), fontSize: 11),
+                style:  TextStyle(color: CcsTheme.resolve(Color(0xFFB45309)), fontSize: 11),
               ),
             const SizedBox(height: 6),
-            const Text(
+             Text(
               'Plot shows the included groups. Effects tested asks whether each factor or interaction differs; Pairwise comparisons shows which levels differ.',
-              style: TextStyle(fontSize: 12, color: CcsTheme.textSecondary),
+              style: TextStyle(fontSize: 12, color: CcsTheme.resolve(CcsTheme.textSecondary)),
             ),
             const SizedBox(height: 10),
             SegmentedButton<int>(
@@ -4710,9 +4755,9 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                               _formatP(eff['p_perm'] as num?),
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
-                                color: ((eff['p_perm'] as num?) ?? 1.0) < 0.05
+                                color: CcsTheme.resolve(((eff['p_perm'] as num?) ?? 1.0) < 0.05
                                     ? Colors.teal.shade700
-                                    : null,
+                                    : null),
                               ),
                             ),
                           ),
@@ -4732,7 +4777,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                 padding: const EdgeInsets.all(10),
                 margin: const EdgeInsets.only(bottom: 10),
                 decoration: BoxDecoration(
-                  color: CcsTheme.panel,
+                  color: CcsTheme.resolve(CcsTheme.panel, background: true),
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(color: CcsTheme.border),
                 ),
@@ -4741,10 +4786,10 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                   children: [
                     Text(
                       'Showing ${filteredPosthocs.length} of ${posthocs.length} contrasts (${posthocs.where((c) => c['significant'] == true).length} significant at adjusted p < .05) · Correction: ${_posthocMethod.toUpperCase()} · Diff = level B − level A',
-                      style: const TextStyle(
+                      style:  TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w600,
-                        color: CcsTheme.text,
+                        color: CcsTheme.resolve(CcsTheme.text),
                       ),
                     ),
                     const SizedBox(height: 6),
@@ -4812,11 +4857,11 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                 ),
               ),
               if (filteredPosthocs.isEmpty)
-                const Padding(
+                 Padding(
                   padding: EdgeInsets.all(12),
                   child: Text(
                     'No contrasts match the current filter. Clear "Significant only" or switch factor scope above.',
-                    style: TextStyle(color: CcsTheme.textSecondary),
+                    style: TextStyle(color: CcsTheme.resolve(CcsTheme.textSecondary)),
                   ),
                 )
               else
@@ -4868,9 +4913,9 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                                 _formatP(c['p_adj'] as num?),
                                 style: TextStyle(
                                   fontWeight: FontWeight.bold,
-                                  color: c['significant'] == true
+                                  color: CcsTheme.resolve(c['significant'] == true
                                       ? Colors.teal.shade700
-                                      : null,
+                                      : null),
                                 ),
                               ),
                             ),
@@ -4889,10 +4934,10 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
   Widget _buildActionRunCard() {
     return Card(
       elevation: 0,
-      color: const Color(0xFFFFFFFF),
+      color: CcsTheme.resolve(const Color(0xFFFFFFFF), background: true),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: const Color(0xFFCBD5E1)),
+        side: BorderSide(color: CcsTheme.resolve(const Color(0xFFCBD5E1), border: true)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -4911,12 +4956,12 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                         ? null
                         : _runDartPermutationAnalysis,
                     icon: _isAnalyzing
-                        ? const SizedBox(
+                        ?  SizedBox(
                             width: 18,
                             height: 18,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: Color(0xFF1E293B),
+                              color: CcsTheme.resolve(Color(0xFF1E293B)),
                             ),
                           )
                         : const Icon(Icons.auto_graph),
@@ -4924,7 +4969,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                       _isAnalyzing ? 'Running Analysis…' : 'Run Analysis',
                     ),
                     style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF0D9488),
+                      backgroundColor: CcsTheme.resolve(const Color(0xFF0D9488), background: true),
                       padding: const EdgeInsets.symmetric(vertical: 16),
                       textStyle: const TextStyle(
                         fontSize: 14,
@@ -4942,7 +4987,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                 child: LinearProgressIndicator(
                   value: _analysisProgress > 0 ? _analysisProgress : null,
                   minHeight: 8,
-                  backgroundColor: const Color(0xFFF0F4F8),
+                  backgroundColor: CcsTheme.resolve(const Color(0xFFF0F4F8), background: true),
                   valueColor: const AlwaysStoppedAnimation<Color>(
                     Color(0xFF1F4E79),
                   ),
@@ -4960,7 +5005,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: Colors.blueGrey.shade800,
+                        color: CcsTheme.resolve(Colors.blueGrey.shade800),
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -4971,7 +5016,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
-                        color: Colors.blueGrey.shade800,
+                        color: CcsTheme.resolve(Colors.blueGrey.shade800),
                       ),
                     ),
                 ],
@@ -4984,17 +5029,17 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF0F4F8),
+                  color: CcsTheme.resolve(const Color(0xFFF0F4F8), background: true),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: ListView.builder(
                   itemCount: _consoleLogs.length,
                   itemBuilder: (ctx, i) => Text(
                     _consoleLogs[i],
-                    style: const TextStyle(
+                    style:  TextStyle(
                       fontFamily: 'monospace',
                       fontSize: 11,
-                      color: Color(0xFF4AF626),
+                      color: CcsTheme.resolve(Color(0xFF4AF626)),
                     ),
                   ),
                 ),
@@ -5020,10 +5065,10 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
 
     return Card(
       elevation: 0,
-      color: const Color(0xFFFFFFFF),
+      color: CcsTheme.resolve(const Color(0xFFFFFFFF), background: true),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: const Color(0xFFCBD5E1)),
+        side: BorderSide(color: CcsTheme.resolve(const Color(0xFFCBD5E1), border: true)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -5041,9 +5086,9 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
             // Top action bar
             Row(
               children: [
-                const Icon(
+                 Icon(
                   Icons.folder_special_outlined,
-                  color: Color(0xFF38BDF8),
+                  color: CcsTheme.resolve(Color(0xFF38BDF8)),
                   size: 24,
                 ),
                 const SizedBox(width: 8),
@@ -5060,7 +5105,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                       ),
                       Text(
                         'Saved to: $outputDir',
-                        style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                        style: TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF64748B))),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ],
@@ -5078,7 +5123,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                     icon: const Icon(Icons.description, size: 16),
                     label: const Text('Word (.docx)'),
                     style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF1F4E79),
+                      backgroundColor: CcsTheme.resolve(const Color(0xFF1F4E79), background: true),
                     ),
                   ),
                 const SizedBox(width: 8),
@@ -5088,7 +5133,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                     icon: const Icon(Icons.picture_as_pdf, size: 16),
                     label: const Text('PDF Report'),
                     style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFFD32F2F),
+                      backgroundColor: CcsTheme.resolve(const Color(0xFFD32F2F), background: true),
                     ),
                   ),
               ],
@@ -5179,7 +5224,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: CcsTheme.resolve(Colors.white, background: true),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: const Color(0xFFCBD5E1)),
       ),
@@ -5197,10 +5242,10 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                   children: [
                     Text(
                       '${res['metric']} · Model: ${res['model_type']} · N=${res['n_obs']}',
-                      style: const TextStyle(
+                      style:  TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 13,
-                        color: Color(0xFF38BDF8),
+                        color: CcsTheme.resolve(Color(0xFF38BDF8)),
                       ),
                     ),
                     if (isMacro)
@@ -5210,7 +5255,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.amber.shade100,
+                          color: CcsTheme.resolve(Colors.amber.shade100, background: true),
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(color: Colors.amber.shade400),
                         ),
@@ -5219,7 +5264,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                           style: TextStyle(
                             fontSize: 10.5,
                             fontWeight: FontWeight.bold,
-                            color: Colors.amber.shade900,
+                            color: CcsTheme.resolve(Colors.amber.shade900),
                           ),
                         ),
                       ),
@@ -5508,7 +5553,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: isSig ? Colors.green.shade50 : const Color(0xFFF8F9FB),
+        color: CcsTheme.resolve(isSig ? Colors.green.shade50 : const Color(0xFFF8F9FB), background: true),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: isSig ? Colors.green.shade400 : const Color(0xFF334155),
@@ -5519,7 +5564,7 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
         style: TextStyle(
           fontSize: 11,
           fontWeight: FontWeight.bold,
-          color: isSig ? Colors.green.shade800 : const Color(0xFF64748B),
+          color: CcsTheme.resolve(isSig ? Colors.green.shade800 : const Color(0xFF64748B)),
         ),
       ),
     );

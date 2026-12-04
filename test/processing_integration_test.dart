@@ -12,6 +12,45 @@ void main() {
   final engine = File(
     '${Directory.current.path}/bridge/target/release/ccs-eeg-engine${Platform.isWindows ? '.exe' : ''}',
   );
+  test('collates features for two window lengths with separate row labels', () async {
+    final dir = Directory.systemTemp.createTempSync('feature_windows_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final recording = EegRecording(
+      path: '${dir.path}/input.ccseeg.json',
+      sampleRate: 128,
+      labels: const ['Fz', 'Cz'],
+      preview: [
+        for (final frequency in [8, 10])
+          Float32List.fromList(List.generate(512,
+              (i) => math.sin(2 * math.pi * frequency * i / 128) * 1e-5)),
+      ],
+      sampleCount: 512,
+      format: 'ccseeg',
+    );
+    final config = AnalysisConfig()
+      ..fooof = false
+      ..irasa = false
+      ..nonlinear = false
+      ..acw = false
+      ..mic = false
+      ..coh = false;
+    final output = '${dir.path}/features.csv';
+    await ExtractionService(enginePath: engine.path).run(
+      recordings: [recording],
+      outputPath: output,
+      options: config.toExtractionOptions(),
+      epochSeconds: 2,
+      windowLengths: const [1, 2],
+      onProgress: (_, _) {},
+    );
+    final rows = File(output).readAsLinesSync().map(splitFeatureCsvLine).toList();
+    final lengthColumn = rows.first.indexOf('Analysis_Window_s');
+    expect(lengthColumn, greaterThanOrEqualTo(0));
+    final data = rows.skip(1);
+    expect(data.where((row) => row[lengthColumn] == '1.0').length, greaterThan(0));
+    expect(data.where((row) => row[lengthColumn] == '2.0').length, greaterThan(0));
+  }, skip: !engine.existsSync());
+
   test(
     'CSV pooling aligns different column orders and missing outcomes',
     () async {

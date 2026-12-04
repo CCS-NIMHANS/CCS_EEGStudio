@@ -1,3 +1,4 @@
+import 'theme.dart';
 import 'ica_review.dart';
 import 'package:flutter/material.dart';
 import 'models.dart';
@@ -198,9 +199,9 @@ Future<void> showRecordingDetails(BuildContext context, EegRecording r) =>
                   ),
                 if (recordingWarnings(r).isNotEmpty) ...[
                   const Divider(),
-                  const Text(
+                   Text(
                     'Warnings',
-                    style: TextStyle(color: Color(0xFFD97706)),
+                    style: TextStyle(color: CcsTheme.resolve(Color(0xFFD97706), background: false, border: false)),
                   ),
                   for (final warning in recordingWarnings(r))
                     Padding(

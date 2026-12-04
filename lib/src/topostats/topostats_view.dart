@@ -78,6 +78,7 @@ class TopoPlotGroup {
 class TopoStatsView extends StatefulWidget {
   const TopoStatsView({
     super.key,
+    this.showSidePanel = true,
     required this.featureFilePaths,
     this.runLabel = 'Run Plot Generation',
     this.title = 'Plots & Report',
@@ -89,6 +90,7 @@ class TopoStatsView extends StatefulWidget {
 
   /// Seed files. A single file is expanded to all sibling sessions of the
   /// same recording (`*_{rec_ID}_*.features.csv`), like the script's glob.
+  final bool showSidePanel;
   final List<String> featureFilePaths;
   final String runLabel;
   final String title;
@@ -112,6 +114,27 @@ class _TopoStatsViewState extends State<TopoStatsView> {
   Directory? _sessionScratch;
   String? _sourceDir;
   List<String> _features = [];
+
+  final Map<String, List<double>> _fileWindowLengths = {};
+  List<double> _availableWindows = const [];
+
+  void _syncAnalysisWindows(Iterable<String> paths) {
+    Set<double>? common;
+    for (final path in paths) {
+      if (!File(path).existsSync()) continue;
+      final durations = _fileWindowLengths.putIfAbsent(
+        path, () => featureAnalysisWindowLengths(path),
+      );
+      if (durations.isEmpty) continue;
+      common = common == null ? durations.toSet() : common.intersection(durations.toSet());
+    }
+    _availableWindows = (common?.toList() ?? <double>[])..sort();
+    final selected = _availableWindows.contains(_s.analysisWindowSeconds)
+        ? _s.analysisWindowSeconds
+        : _availableWindows.firstOrNull;
+    _s = _s.copyWith(analysisWindowSeconds: selected, epochSize: selected);
+    if (selected != null) _epoch.text = selected.toString();
+  }
 
   final Map<String, TopoStatsResult> _cache = {};
 
@@ -285,7 +308,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
       baselineTmin: d(_bTmin, _s.baselineTmin),
       baselineDurationMin: math.max(1e-6, d(_bDur, _s.baselineDurationMin)),
       segmentDurationMin: math.max(0.05, d(_seg, _s.segmentDurationMin)),
-      epochSize: math.max(1e-6, d(_epoch, _s.epochSize)),
+      epochSize: _s.analysisWindowSeconds ?? math.max(1e-6, d(_epoch, _s.epochSize)),
       windowSize: math.max(1, i(_smooth, _s.windowSize)),
       nPermutations: math.max(2, i(_nPerm, _s.nPermutations)),
       randomSeed: i(_seed, _s.randomSeed),
@@ -322,6 +345,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
       _sourceDir = seed.isEmpty ? null : _dir(seed.first);
       _groups.clear();
       _cache.clear();
+      _fileWindowLengths.clear();
     }
     var prep = prepareSessionFeatureCsvs(seed, _sessionScratch!.path);
 
@@ -451,6 +475,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
       _hoverHit = null;
       _hoverGroup = null;
     });
+    _syncAnalysisWindows(_groups.expand((g) => g.activeFiles));
     _syncControllers();
     if (autoRun && _groups.any((g) => g.activeFiles.isNotEmpty)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -580,7 +605,9 @@ class _TopoStatsViewState extends State<TopoStatsView> {
       _trackingDetails.clear();
       _trackingMsg = null;
       _recId.clear();
-      _s = _s.copyWith(recId: '', baselineSession: '');
+      _s = _s.copyWith(recId: '', baselineSession: '', analysisWindowSeconds: null);
+      _availableWindows = const [];
+      _fileWindowLengths.clear();
       _features = [];
       _stateDynamicsResult = null;
       _selectedStateLabel = null;
@@ -777,6 +804,13 @@ class _TopoStatsViewState extends State<TopoStatsView> {
       return;
     }
 
+    final activePaths = runnableTargets.expand((g) => g.activeFiles).toList();
+    _syncAnalysisWindows(activePaths);
+    if (_availableWindows.isEmpty &&
+        activePaths.any((p) => _fileWindowLengths[p]?.isNotEmpty ?? false)) {
+      setState(() => _error = 'These recordings share no extraction window length.');
+      return;
+    }
     var baseSettings = _readSettings();
     if (_features.isNotEmpty && !_features.contains(baseSettings.feature)) {
       baseSettings = baseSettings.copyWith(feature: _features.first);
@@ -1156,14 +1190,17 @@ class _TopoStatsViewState extends State<TopoStatsView> {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        SizedBox(
+        Offstage(
+          offstage: !widget.showSidePanel,
+          child: SizedBox(
           width: 300,
-          child: Material(color: _panel, child: _buildSettings()),
+          child: Material(color: CcsTheme.resolve(_panel, background: true), child: _buildSettings()),
         ),
-        const VerticalDivider(width: 1, color: _border),
+        ),
+        if (widget.showSidePanel) VerticalDivider(width: 1, color: CcsTheme.resolve(_border, border: true)),
         Expanded(
           child: Material(
-            color: _bg,
+            color: CcsTheme.resolve(_bg, background: true),
             child: Column(
               children: [
                 _buildToolbar(),
@@ -1171,8 +1208,8 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                   LinearProgressIndicator(
                     value: _progress <= 0 ? null : _progress,
                     minHeight: 3,
-                    color: _amber,
-                    backgroundColor: _card,
+                    color: CcsTheme.resolve(_amber),
+                    backgroundColor: CcsTheme.resolve(_card, background: true),
                   ),
                 Expanded(child: _buildCanvas()),
                 _buildStatusBar(),
@@ -1193,15 +1230,15 @@ class _TopoStatsViewState extends State<TopoStatsView> {
           Row(
             children: [
               if (icon != null) ...[
-                Icon(icon, size: 13, color: _amber),
+                Icon(icon, size: 13, color: CcsTheme.resolve(_amber)),
                 const SizedBox(width: 5),
               ],
               Flexible(
                 child: Text(
                   title,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: _amber,
+                  style:  TextStyle(
+                    color: CcsTheme.resolve(_amber),
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
                     letterSpacing: 0.8,
@@ -1223,16 +1260,16 @@ class _TopoStatsViewState extends State<TopoStatsView> {
         hintText: hint,
         suffixText: suffix,
         isDense: true,
-        labelStyle: const TextStyle(color: _muted, fontSize: 11),
-        hintStyle: TextStyle(color: _muted.withValues(alpha: 0.65), fontSize: 11),
-        suffixStyle: const TextStyle(color: _muted, fontSize: 10),
+        labelStyle:  TextStyle(color: CcsTheme.resolve(_muted), fontSize: 11),
+        hintStyle: TextStyle(color: CcsTheme.resolve(_muted.withValues(alpha: 0.65)), fontSize: 11),
+        suffixStyle:  TextStyle(color: CcsTheme.resolve(_muted), fontSize: 10),
         contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
         enabledBorder: OutlineInputBorder(
-          borderSide: const BorderSide(color: _border),
+          borderSide:  BorderSide(color: CcsTheme.resolve(_border, border: true)),
           borderRadius: BorderRadius.circular(6),
         ),
         focusedBorder: OutlineInputBorder(
-          borderSide: const BorderSide(color: _amber),
+          borderSide:  BorderSide(color: CcsTheme.resolve(_amber, border: true)),
           borderRadius: BorderRadius.circular(6),
         ),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
@@ -1249,7 +1286,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
   }) {
     final f = TextField(
       controller: c,
-      style: const TextStyle(color: _text, fontSize: 12),
+      style:  TextStyle(color: CcsTheme.resolve(_text), fontSize: 12),
       decoration: _dec(label, suffix: suffix, hint: hint),
       onSubmitted: onSubmitted ?? (_) => _run(),
       onChanged: onChanged,
@@ -1267,7 +1304,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
     if (items.isEmpty) {
       return InputDecorator(
         decoration: _dec(label),
-        child: const Text('—', style: TextStyle(color: _muted, fontSize: 12)),
+        child:  Text('—', style: TextStyle(color: CcsTheme.resolve(_muted), fontSize: 12)),
       );
     }
     final w = InputDecorator(
@@ -1277,8 +1314,8 @@ class _TopoStatsViewState extends State<TopoStatsView> {
           value: items.containsKey(value) ? value : items.keys.first,
           isDense: true,
           isExpanded: true,
-          dropdownColor: _card,
-          style: const TextStyle(color: _text, fontSize: 12),
+          dropdownColor: CcsTheme.resolve(_card, background: true),
+          style:  TextStyle(color: CcsTheme.resolve(_text), fontSize: 12),
           items: [
             for (final e in items.entries)
               DropdownMenuItem<T>(
@@ -1371,16 +1408,16 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                   child: Checkbox(
                     value: _showAllGroups,
                     visualDensity: VisualDensity.compact,
-                    activeColor: _amber,
+                    activeColor: CcsTheme.resolve(_amber),
                     onChanged: (v) =>
                         setState(() => _showAllGroups = v ?? true),
                   ),
                 ),
                 const SizedBox(width: 6),
-                const Expanded(
+                 Expanded(
                   child: Text(
                     'Display all groups stacked',
-                    style: TextStyle(color: _text, fontSize: 12),
+                    style: TextStyle(color: CcsTheme.resolve(_text), fontSize: 12),
                   ),
                 ),
               ],
@@ -1444,14 +1481,14 @@ class _TopoStatsViewState extends State<TopoStatsView> {
               width: double.infinity,
               child: OutlinedButton.icon(
                 onPressed: _running || _trackingRunning || widget.mediaController?.busy == true || widget.mediaController?.trackingBusy == true ? null : _startFresh,
-                icon: const Icon(
+                icon:  Icon(
                   Icons.delete_sweep_outlined,
                   size: 14,
-                  color: Colors.redAccent,
+                  color: CcsTheme.resolve(Colors.redAccent),
                 ),
-                label: const Text(
+                label:  Text(
                   'Clear all files',
-                  style: TextStyle(fontSize: 11, color: Colors.redAccent),
+                  style: TextStyle(fontSize: 11, color: CcsTheme.resolve(Colors.redAccent)),
                 ),
               ),
             ),
@@ -1461,8 +1498,8 @@ class _TopoStatsViewState extends State<TopoStatsView> {
           Text(
             '${_activeFiles.length} selected / ${_files.length} available'
             '${_currentGroup != null && _currentGroup!.recId.isNotEmpty ? " (${_currentGroup!.recId})" : ""}',
-            style: const TextStyle(
-              color: _text,
+            style:  TextStyle(
+              color: CcsTheme.resolve(_text),
               fontSize: 11,
               fontWeight: FontWeight.w600,
             ),
@@ -1471,7 +1508,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
           TextField(
             controller: _sessionSearch,
             onChanged: (_) => setState(() {}),
-            style: const TextStyle(color: _text, fontSize: 12),
+            style:  TextStyle(color: CcsTheme.resolve(_text), fontSize: 12),
             decoration: _dec('Search session in active group'),
           ),
           Wrap(
@@ -1524,17 +1561,17 @@ class _TopoStatsViewState extends State<TopoStatsView> {
             ],
           ),
           if (_files.length > 8)
-            const Text(
+             Text(
               'Initially select up to 8 recordings for readability. Search and compare matching to change the subset.',
-              style: TextStyle(color: _muted, fontSize: 11),
+              style: TextStyle(color: CcsTheme.resolve(_muted), fontSize: 11),
             ),
           if (_files.isNotEmpty)
-            const Padding(
+             Padding(
               padding: EdgeInsets.only(bottom: 8),
               child: Text(
                 'Select recordings to compare. Plots update automatically; '
                 'the baseline stays within your selection.',
-                style: TextStyle(color: _muted, fontSize: 11),
+                style: TextStyle(color: CcsTheme.resolve(_muted), fontSize: 11),
               ),
             ),
           if (_files.isEmpty)
@@ -1544,14 +1581,14 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                 border: Border.all(color: _border),
                 borderRadius: BorderRadius.circular(6),
               ),
-              child: const Row(
+              child:  Row(
                 children: [
-                  Icon(Icons.warning_amber, size: 14, color: _muted),
+                  Icon(Icons.warning_amber, size: 14, color: CcsTheme.resolve(_muted)),
                   SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       'No feature CSV yet — run Feature Extraction or pick files',
-                      style: TextStyle(color: _muted, fontSize: 11),
+                      style: TextStyle(color: CcsTheme.resolve(_muted), fontSize: 11),
                     ),
                   ),
                 ],
@@ -1590,7 +1627,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                             child: Checkbox(
                               value: !_disabled.contains(f),
                               visualDensity: VisualDensity.compact,
-                              activeColor: _amber,
+                              activeColor: CcsTheme.resolve(_amber),
                               onChanged: _running
                                   ? null
                                   : (v) => _toggleSession(f, v == true),
@@ -1607,7 +1644,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                                 ),
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  color: _disabled.contains(f) ? _muted : _text,
+                                  color: CcsTheme.resolve(_disabled.contains(f) ? _muted : _text),
                                   fontSize: 12,
                                 ),
                               ),
@@ -1635,7 +1672,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                             icon: Icon(
                               Icons.circle,
                               size: 14,
-                              color: Color(_s.sessionColors[f] ?? 0xFFD62728),
+                              color: CcsTheme.resolve(Color(_s.sessionColors[f] ?? 0xFFD62728)),
                             ),
                             onPressed: _running
                                 ? null
@@ -1667,11 +1704,27 @@ class _TopoStatsViewState extends State<TopoStatsView> {
           ),
         ]),
         _section('FEATURE', icon: Icons.analytics_outlined, [
+          if (_availableWindows.isNotEmpty)
+            _one(_drop<double>(
+              'Extraction window',
+              s.analysisWindowSeconds ?? _availableWindows.first,
+              {for (final seconds in _availableWindows) seconds: '${seconds.toStringAsFixed(seconds == seconds.roundToDouble() ? 0 : 2)} s'},
+              (seconds) {
+                setState(() => _s = _s.copyWith(
+                  analysisWindowSeconds: seconds,
+                  epochSize: seconds,
+                ));
+                _epoch.text = seconds.toString();
+                _run();
+              },
+              tip: 'Only rows extracted at this duration are used for the trace and scalp maps.',
+            )),
+
           _one(
             _features.isEmpty
                 ? Text(
                     s.feature,
-                    style: const TextStyle(color: _muted, fontSize: 12),
+                    style:  TextStyle(color: CcsTheme.resolve(_muted), fontSize: 12),
                   )
                 : _drop<String>(
                     'Feature',
@@ -1828,9 +1881,9 @@ class _TopoStatsViewState extends State<TopoStatsView> {
               runSpacing: 4,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                const Text(
+                 Text(
                   'Width:',
-                  style: TextStyle(color: _muted, fontSize: 10),
+                  style: TextStyle(color: CcsTheme.resolve(_muted), fontSize: 10),
                 ),
                 for (final (label, val) in [
                   ('Compact', 0.35),
@@ -1854,7 +1907,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: _panel,
+                        color: CcsTheme.resolve(_panel, background: true),
                         border: Border.all(
                           color: (_s.targetTopoWidthIn - val).abs() < 0.05
                               ? _amber
@@ -1865,9 +1918,9 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                       child: Text(
                         '$label ($val")',
                         style: TextStyle(
-                          color: (_s.targetTopoWidthIn - val).abs() < 0.05
+                          color: CcsTheme.resolve((_s.targetTopoWidthIn - val).abs() < 0.05
                               ? _amber
-                              : _muted,
+                              : _muted),
                           fontSize: 10,
                         ),
                       ),
@@ -1883,9 +1936,9 @@ class _TopoStatsViewState extends State<TopoStatsView> {
               children: [
                 Row(
                   children: [
-                    const Text(
+                     Text(
                       'Event markers:',
-                      style: TextStyle(color: _muted, fontSize: 10),
+                      style: TextStyle(color: CcsTheme.resolve(_muted), fontSize: 10),
                     ),
                     const Spacer(),
                     InkWell(
@@ -1905,12 +1958,12 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                                 ? Icons.check_box
                                 : Icons.check_box_outline_blank,
                             size: 13,
-                            color: _s.showEventLabels ? _amber : _muted,
+                            color: CcsTheme.resolve(_s.showEventLabels ? _amber : _muted),
                           ),
                           const SizedBox(width: 3),
-                          const Text(
+                           Text(
                             'Labels',
-                            style: TextStyle(color: _muted, fontSize: 10),
+                            style: TextStyle(color: CcsTheme.resolve(_muted), fontSize: 10),
                           ),
                         ],
                       ),
@@ -1944,7 +1997,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: _panel,
+                            color: CcsTheme.resolve(_panel, background: true),
                             border: Border.all(
                               color: (_s.eventMarkerOpacity - val).abs() < 0.03
                                   ? _amber
@@ -1955,9 +2008,9 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                           child: Text(
                             label,
                             style: TextStyle(
-                              color: (_s.eventMarkerOpacity - val).abs() < 0.03
+                              color: CcsTheme.resolve((_s.eventMarkerOpacity - val).abs() < 0.03
                                   ? _amber
-                                  : _muted,
+                                  : _muted),
                               fontSize: 10,
                             ),
                           ),
@@ -1980,8 +2033,8 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                   icon: const Icon(Icons.stacked_line_chart, size: 16),
                   label: Text(widget.runLabel),
                   style: FilledButton.styleFrom(
-                    backgroundColor: _amber,
-                    foregroundColor: Colors.black,
+                    backgroundColor: CcsTheme.resolve(_amber, background: true),
+                    foregroundColor: CcsTheme.resolve(Colors.black),
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(22),
@@ -2002,8 +2055,8 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                     style: TextStyle(fontSize: 12),
                   ),
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: _text,
-                    side: const BorderSide(color: _border),
+                    foregroundColor: CcsTheme.resolve(_text),
+                    side:  BorderSide(color: CcsTheme.resolve(_border, border: true)),
                     padding: const EdgeInsets.symmetric(vertical: 10),
                   ),
                 ),
@@ -2012,14 +2065,14 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                 const SizedBox(height: 6),
                 TextButton.icon(
                   onPressed: _cancel,
-                  icon: const Icon(
+                  icon:  Icon(
                     Icons.stop_circle_outlined,
                     size: 15,
-                    color: Colors.redAccent,
+                    color: CcsTheme.resolve(Colors.redAccent),
                   ),
-                  label: const Text(
+                  label:  Text(
                     'Cancel',
-                    style: TextStyle(color: Colors.redAccent, fontSize: 12),
+                    style: TextStyle(color: CcsTheme.resolve(Colors.redAccent), fontSize: 12),
                   ),
                 ),
               ],
@@ -2035,7 +2088,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
         tooltip: tip,
         onPressed: onTap,
         icon: Icon(icon, size: 18),
-        color: _text,
+        color: CcsTheme.resolve(_text),
         disabledColor: _muted.withValues(alpha: 0.35),
         visualDensity: VisualDensity.compact,
       );
@@ -2066,9 +2119,9 @@ class _TopoStatsViewState extends State<TopoStatsView> {
     return Container(
       constraints: const BoxConstraints(minHeight: 44),
       padding: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: const BoxDecoration(
-        color: _card,
-        border: Border(bottom: BorderSide(color: _border)),
+      decoration:  BoxDecoration(
+        color: CcsTheme.resolve(_card, background: true),
+        border: Border(bottom: BorderSide(color: CcsTheme.resolve(_border, border: true))),
       ),
       child: Wrap(
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -2081,9 +2134,9 @@ class _TopoStatsViewState extends State<TopoStatsView> {
           if (widget.onAttachMedia != null)
             TextButton.icon(onPressed: _running || _groups.isEmpty ? null : _attachPlotMedia,
               icon: const Icon(Icons.video_library_outlined, size: 17), label: const Text('Add video / audio…')),
-          const Icon(Icons.stacked_line_chart, size: 16, color: _amber),
+           Icon(Icons.stacked_line_chart, size: 16, color: CcsTheme.resolve(_amber)),
           const SizedBox(width: 6),
-          Text(widget.title, style: const TextStyle(color: _text, fontWeight: FontWeight.bold, fontSize: 13)),
+          Text(widget.title, style:  TextStyle(color: CcsTheme.resolve(_text), fontWeight: FontWeight.bold, fontSize: 13)),
           if (_groups.length > 1) ...[
             const SizedBox(width: 8),
             ActionChip(
@@ -2091,16 +2144,16 @@ class _TopoStatsViewState extends State<TopoStatsView> {
               avatar: Icon(
                 _showAllGroups ? Icons.view_agenda : Icons.crop_square,
                 size: 13,
-                color: _amber,
+                color: CcsTheme.resolve(_amber),
               ),
               label: Text(
                 _showAllGroups
                     ? 'Stacked (${_groups.length} groups)'
                     : 'Single group',
-                style: const TextStyle(color: _text, fontSize: 11),
+                style:  TextStyle(color: CcsTheme.resolve(_text), fontSize: 11),
               ),
-              backgroundColor: _panel,
-              side: const BorderSide(color: _border),
+              backgroundColor: CcsTheme.resolve(_panel, background: true),
+              side:  BorderSide(color: CcsTheme.resolve(_border, border: true)),
               onPressed: () => setState(() => _showAllGroups = !_showAllGroups),
             ),
           ],
@@ -2115,8 +2168,8 @@ class _TopoStatsViewState extends State<TopoStatsView> {
             child: Text(
               _s.feature,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: _amber,
+              style:  TextStyle(
+                color: CcsTheme.resolve(_amber),
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
               ),
@@ -2154,14 +2207,14 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                 avatar: Icon(
                   Icons.timeline,
                   size: 13,
-                  color: _trackingRunning ? _amber : const Color(0xFF0F766E),
+                  color: CcsTheme.resolve(_trackingRunning ? _amber : const Color(0xFF0F766E)),
                 ),
                 label: Text(
                   _trackingRunning ? 'Tracking…' : 'Speech Tracking',
-                  style: const TextStyle(color: _text, fontSize: 11),
+                  style:  TextStyle(color: CcsTheme.resolve(_text), fontSize: 11),
                 ),
-                backgroundColor: _panel,
-                side: BorderSide(color: const Color(0xFF0F766E).withValues(alpha: 0.6)),
+                backgroundColor: CcsTheme.resolve(_panel, background: true),
+                side: BorderSide(color: CcsTheme.resolve(const Color(0xFF0F766E).withValues(alpha: 0.6), border: true)),
                 onPressed: _trackingRunning ? null : _runTrackingForSessions,
               ),
             ),
@@ -2172,7 +2225,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
-                color: _panel,
+                color: CcsTheme.resolve(_panel, background: true),
                 borderRadius: BorderRadius.circular(6),
                 border: Border.all(color: _border),
               ),
@@ -2186,8 +2239,8 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                         : b,
                   ),
                   isDense: true,
-                  dropdownColor: _card,
-                  style: const TextStyle(color: _text, fontSize: 11),
+                  dropdownColor: CcsTheme.resolve(_card, background: true),
+                  style:  TextStyle(color: CcsTheme.resolve(_text), fontSize: 11),
                   items: const [
                     DropdownMenuItem(value: 0.0, child: Text('Events: Off')),
                     DropdownMenuItem(value: 0.15, child: Text('Events: 15%')),
@@ -2218,7 +2271,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                 : () => setState(() => _fit = true),
             child: Text(
               _fit ? 'Fit' : '${(_ppi / 72 * 100).round()}%',
-              style: TextStyle(color: _fit ? _amber : _text, fontSize: 12),
+              style: TextStyle(color: CcsTheme.resolve(_fit ? _amber : _text), fontSize: 12),
             ),
           ),
           _tbButton(
@@ -2227,7 +2280,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
             active.isEmpty ? null : () => _zoomBy(1.25),
           ),
           const SizedBox(width: 8),
-          const SizedBox(height: 24, child: VerticalDivider(color: _border)),
+           SizedBox(height: 24, child: VerticalDivider(color: CcsTheme.resolve(_border, border: true))),
           _tbButton(
             Icons.image_outlined,
             active.length > 1
@@ -2308,7 +2361,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
     return Container(
       margin: const EdgeInsets.only(bottom: 24),
       decoration: BoxDecoration(
-        color: _panel,
+        color: CcsTheme.resolve(_panel, background: true),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: _border),
         boxShadow: const [
@@ -2322,19 +2375,19 @@ class _TopoStatsViewState extends State<TopoStatsView> {
           if (showHeader)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: const BoxDecoration(
-                color: _card,
+              decoration:  BoxDecoration(
+                color: CcsTheme.resolve(_card, background: true),
                 borderRadius: BorderRadius.vertical(top: Radius.circular(8)),
-                border: Border(bottom: BorderSide(color: _border)),
+                border: Border(bottom: BorderSide(color: CcsTheme.resolve(_border, border: true))),
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.layers_outlined, size: 15, color: _amber),
+                   Icon(Icons.layers_outlined, size: 15, color: CcsTheme.resolve(_amber)),
                   const SizedBox(width: 8),
                   Text(
                     g.recId.isEmpty ? 'Plot Group' : g.recId,
-                    style: const TextStyle(
-                      color: _text,
+                    style:  TextStyle(
+                      color: CcsTheme.resolve(_text),
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
                     ),
@@ -2342,7 +2395,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                   const SizedBox(width: 12),
                   Text(
                     '${g.activeFiles.length} sessions · baseline: ${g.result?.baselineName ?? g.baselineSession ?? "first"}',
-                    style: const TextStyle(color: _muted, fontSize: 11),
+                    style:  TextStyle(color: CcsTheme.resolve(_muted), fontSize: 11),
                   ),
                   const Spacer(),
                   TextButton.icon(onPressed: _running ? null : () => _manageSessions(g), icon: const Icon(Icons.checklist, size:16), label: const Text('Sessions')),
@@ -2409,7 +2462,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                     if (widget.mediaController != null)
                       ListenableBuilder(
                         listenable: widget.mediaController!,
-                        builder: (ctx, _) => CustomPaint(
+                        builder: (ctx, _) => ScientificPlotSurface(child: CustomPaint(
                           size: Size(w, h),
                           painter: _FigurePainter(
                             fig,
@@ -2425,14 +2478,14 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                                   ]
                                 : null,
                           ),
-                        ),
+                        )),
                       )
                     else
                       RepaintBoundary(
-                        child: CustomPaint(
+                        child: ScientificPlotSurface(child: CustomPaint(
                           size: Size(w, h),
                           painter: _FigurePainter(fig, ppi),
-                        ),
+                        )),
                       ),
                     if (isHovered)
                       CustomPaint(
@@ -2464,7 +2517,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
           child: SelectableText(
             _error!,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.redAccent),
+            style:  TextStyle(color: CcsTheme.resolve(Colors.redAccent)),
           ),
         ),
       );
@@ -2500,7 +2553,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
             Icon(
               Icons.stacked_line_chart,
               size: 48,
-              color: _amber.withValues(alpha: 0.3),
+              color: CcsTheme.resolve(_amber.withValues(alpha: 0.3)),
             ),
             const SizedBox(height: 12),
             Text(
@@ -2511,7 +2564,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                               ? 'Run feature extraction first, then view results.'
                               : 'Select a recording to view its results.')
                         : 'Press "${widget.runLabel}" to compute the figure.'),
-              style: const TextStyle(color: _muted, fontSize: 13),
+              style:  TextStyle(color: CcsTheme.resolve(_muted), fontSize: 13),
             ),
           ],
         ),
@@ -2630,13 +2683,13 @@ class _TopoStatsViewState extends State<TopoStatsView> {
           width: tw,
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
-            color: const Color(0xF01E293B),
+            color: CcsTheme.resolve(const Color(0xF01E293B), background: true),
             borderRadius: BorderRadius.circular(6),
             border: Border.all(color: _amber.withValues(alpha: 0.6)),
           ),
           child: Text(
             text,
-            style: const TextStyle(color: _text, fontSize: 11, height: 1.35),
+            style:  TextStyle(color: CcsTheme.resolve(_text), fontSize: 11, height: 1.35),
           ),
         ),
       ),
@@ -2654,16 +2707,16 @@ class _TopoStatsViewState extends State<TopoStatsView> {
     return Container(
       height: 26,
       padding: const EdgeInsets.symmetric(horizontal: 12),
-      color: _panel,
+      color: CcsTheme.resolve(_panel, background: true),
       child: Row(
         children: [
           if (_error != null && active.isNotEmpty)
-            const Padding(
+             Padding(
               padding: EdgeInsets.only(right: 6),
               child: Icon(
                 Icons.error_outline,
                 size: 13,
-                color: Colors.redAccent,
+                color: CcsTheme.resolve(Colors.redAccent),
               ),
             ),
           Expanded(
@@ -2679,9 +2732,9 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                                     : '${r?.sessions.length ?? 0} sessions · ${r?.totalWindows ?? 0} windows'))),
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: _error != null && active.isNotEmpty
+                color: CcsTheme.resolve(_error != null && active.isNotEmpty
                     ? Colors.redAccent
-                    : _muted,
+                    : _muted),
                 fontSize: 11,
               ),
             ),
@@ -2692,7 +2745,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                 overflow: TextOverflow.ellipsis,
                 'baseline ${r.baselineName} [${pyFloat(r.baselineTmin)}–${pyFloat(r.baselineTmax)} min]'
                 '  ·  ${_groups.length > 1 ? '${active.length} groups' : (_figure == null ? '' : '${_figure!.widthIn.toStringAsFixed(1)} × ${_figure!.heightIn.toStringAsFixed(1)} in')}',
-                style: const TextStyle(color: _muted, fontSize: 11),
+                style:  TextStyle(color: CcsTheme.resolve(_muted), fontSize: 11),
               ),
             ),
         ],
@@ -2750,14 +2803,14 @@ class _TopoStatsViewState extends State<TopoStatsView> {
             width: 12,
             height: 2,
             decoration: BoxDecoration(
-              color: dashed ? Colors.transparent : color,
-              border: dashed ? Border(bottom: BorderSide(color: color, width: 1.5)) : null,
+              color: CcsTheme.resolve(dashed ? Colors.transparent : color, background: true),
+              border: dashed ? Border(bottom: BorderSide(color: CcsTheme.resolve(color, border: true), width: 1.5)) : null,
             ),
           ),
           const SizedBox(width: 5),
           Text(
             text,
-            style: const TextStyle(color: _muted, fontSize: 10),
+            style:  TextStyle(color: CcsTheme.resolve(_muted), fontSize: 10),
           ),
         ],
       );
@@ -2833,7 +2886,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                     for (var i = 0; i < sessions.length; i++)
                       if (ctrl.trackingFor(sessions[i].path)?.series != null)
                         Positioned.fill(
-                          child: CustomPaint(
+                          child: ScientificPlotSurface(child: CustomPaint(
                             painter: TrackingSeriesPainter(
                               series: ctrl.trackingFor(sessions[i].path)!.series!,
                               axisStartSec: 0,
@@ -2842,7 +2895,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                               right: fig.lineAxes[i].right * ppi,
                               cursorSec: ctrl.sessionLocalSec(sessions[i].path),
                             ),
-                          ),
+                          )),
                         ),
                   ],
                 ),
@@ -2856,7 +2909,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
           margin: const EdgeInsets.only(bottom: 16),
           padding: const EdgeInsets.fromLTRB(0, 8, 0, 10),
           decoration: BoxDecoration(
-            color: _panel,
+            color: CcsTheme.resolve(_panel, background: true),
             borderRadius: BorderRadius.circular(8),
             border: Border.all(color: _border),
           ),
@@ -2867,14 +2920,14 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Row(
                   children: [
-                    const Icon(Icons.graphic_eq, size: 14, color: CcsTheme.accentCyan),
+                     Icon(Icons.graphic_eq, size: 14, color: CcsTheme.resolve(CcsTheme.accentCyan)),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
                         'Synced audio & speech tracking · aligned to the plot time axis · '
                         'cursor ${_clockText(cursorWall)} (clock)',
-                        style: const TextStyle(
-                          color: _text,
+                        style:  TextStyle(
+                          color: CcsTheme.resolve(_text),
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                         ),
@@ -2891,17 +2944,17 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                             avatar: Icon(
                               Icons.swap_horiz,
                               size: 14,
-                              color: _slideAudioToSync ? _amber : _muted,
+                              color: CcsTheme.resolve(_slideAudioToSync ? _amber : _muted),
                             ),
                             label: Text(
                               _slideAudioToSync ? 'Slide to sync (ON)' : 'Slide to sync',
                               style: TextStyle(
                                 fontSize: 10,
-                                color: _slideAudioToSync ? _amber : _text,
+                                color: CcsTheme.resolve(_slideAudioToSync ? _amber : _text),
                               ),
                             ),
                             selected: _slideAudioToSync,
-                            selectedColor: _amber.withValues(alpha: 0.2),
+                            selectedColor: CcsTheme.resolve(_amber.withValues(alpha: 0.2), background: true),
                             visualDensity: VisualDensity.compact,
                             materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             onSelected: (v) => setState(() {
@@ -2915,7 +2968,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                       icon: Icon(
                         ctrl.playing ? Icons.pause : Icons.play_arrow,
                         size: 16,
-                        color: _amber,
+                        color: CcsTheme.resolve(_amber),
                       ),
                       visualDensity: VisualDensity.compact,
                       tooltip: ctrl.playing ? 'Pause media' : 'Play media',
@@ -2930,15 +2983,15 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                   child: Text(
                     'Recording start time unknown for: ${unknownClock.join(', ')} — '
                     'media cannot be placed on these plots.',
-                    style: const TextStyle(color: _amber, fontSize: 10),
+                    style:  TextStyle(color: CcsTheme.resolve(_amber), fontSize: 10),
                   ),
                 ),
               if (lanes.isEmpty && unknownClock.isEmpty)
-                const Padding(
+                 Padding(
                   padding: EdgeInsets.fromLTRB(12, 2, 12, 4),
                   child: Text(
                     'None of the loaded media overlaps the plotted recordings.',
-                    style: TextStyle(color: _amber, fontSize: 10),
+                    style: TextStyle(color: CcsTheme.resolve(_amber), fontSize: 10),
                   ),
                 ),
               if (lanes.isNotEmpty || haveSeries.isNotEmpty)
@@ -3029,7 +3082,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                             for (var i = 0; i < sessions.length; i++)
                               if (lane[i] != null)
                                 Positioned.fill(
-                                  child: CustomPaint(
+                                  child: ScientificPlotSurface(child: CustomPaint(
                                     painter: SessionAlignedAudioPainter(
                                       showWaveform: _showWaveform,
                                       showEnvelope: _showEnvelope,
@@ -3046,7 +3099,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                                           '${lane[i]!.seg.isVideo ? '🎬' : '🎧'} '
                                           '${lane[i]!.seg.label}',
                                     ),
-                                  ),
+                                  )),
                                 ),
                           ],
                         ),
@@ -3057,11 +3110,11 @@ class _TopoStatsViewState extends State<TopoStatsView> {
               ...trackingRows,
               if (haveSeries.isNotEmpty && _showTracking) const SpeechTrackingMethod(),
               if (_showTracking && haveSeries.isEmpty && lanes.isNotEmpty)
-                const Padding(
+                 Padding(
                   padding: EdgeInsets.fromLTRB(12, 2, 12, 0),
                   child: Text(
                     'Neural speech tracking time series not computed yet — click “Speech Tracking” in the toolbar.',
-                    style: TextStyle(color: _muted, fontSize: 10),
+                    style: TextStyle(color: CcsTheme.resolve(_muted), fontSize: 10),
                   ),
                 ),
               if (_trackingDetails.isNotEmpty)
@@ -3071,7 +3124,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                   padding: const EdgeInsets.fromLTRB(12, 2, 12, 0),
                   child: Text(
                     _trackingMsg!,
-                    style: const TextStyle(color: _amber, fontSize: 10),
+                    style:  TextStyle(color: CcsTheme.resolve(_amber), fontSize: 10),
                   ),
                 ),
             ],
@@ -3152,7 +3205,7 @@ class _TopoDetailDialog extends StatelessWidget {
     String f(Float64List? v, int c, [int d = 3]) =>
         v == null || v[c].isNaN ? '–' : v[c].toStringAsFixed(d);
     return Dialog(
-      backgroundColor: _card,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       child: SizedBox(
         width: 820,
         height: 560,
@@ -3165,8 +3218,8 @@ class _TopoDetailDialog extends StatelessWidget {
                 children: [
                   Text(
                     '${sess.name}  ·  ${w.tStart.toStringAsFixed(0)}–${w.tEnd.toStringAsFixed(0)} min',
-                    style: const TextStyle(
-                      color: _text,
+                    style:  TextStyle(
+                      color: CcsTheme.resolve(_text),
                       fontSize: 15,
                       fontWeight: FontWeight.bold,
                     ),
@@ -3174,14 +3227,14 @@ class _TopoDetailDialog extends StatelessWidget {
                   const Spacer(),
                   IconButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close, color: _muted),
+                    icon:  Icon(Icons.close, color: CcsTheme.resolve(_muted)),
                   ),
                 ],
               ),
               Text(
                 '${s.feature} vs ${r.baselineName} [${pyFloat(r.baselineTmin)}–${pyFloat(r.baselineTmax)} min]  ·  '
                 'n = ${w.nTest} epochs  ·  colour ±${fig.vmax.toStringAsFixed(2)}',
-                style: const TextStyle(color: _muted, fontSize: 12),
+                style:  TextStyle(color: CcsTheme.resolve(_muted), fontSize: 12),
               ),
               const SizedBox(height: 12),
               Expanded(
@@ -3191,10 +3244,10 @@ class _TopoDetailDialog extends StatelessWidget {
                     Container(
                       width: 380,
                       height: 420,
-                      color: Colors.white,
-                      child: CustomPaint(
+                      color: CcsTheme.resolve(Colors.white, background: true),
+                      child: ScientificPlotSurface(child: CustomPaint(
                         painter: _SingleTopoPainter(fig, session, window),
-                      ),
+                      )),
                     ),
                     const SizedBox(width: 16),
                     Expanded(
@@ -3205,13 +3258,13 @@ class _TopoDetailDialog extends StatelessWidget {
                                 dataRowMinHeight: 24,
                                 dataRowMaxHeight: 26,
                                 columnSpacing: 14,
-                                headingTextStyle: const TextStyle(
-                                  color: _amber,
+                                headingTextStyle:  TextStyle(
+                                  color: CcsTheme.resolve(_amber),
                                   fontSize: 11,
                                   fontWeight: FontWeight.bold,
                                 ),
-                                dataTextStyle: const TextStyle(
-                                  color: _text,
+                                dataTextStyle:  TextStyle(
+                                  color: CcsTheme.resolve(_text),
                                   fontSize: 11,
                                 ),
                                 columns: const [
@@ -3237,10 +3290,10 @@ class _TopoDetailDialog extends StatelessWidget {
                                         DataCell(
                                           w.significant != null &&
                                                   w.significant![c]
-                                              ? const Icon(
+                                              ?  Icon(
                                                   Icons.check_circle,
                                                   size: 14,
-                                                  color: _green,
+                                                  color: CcsTheme.resolve(_green),
                                                 )
                                               : const Text(''),
                                         ),
@@ -3254,7 +3307,7 @@ class _TopoDetailDialog extends StatelessWidget {
                                 w.isBaseline
                                     ? 'Baseline window'
                                     : 'Not enough data (n/a)',
-                                style: const TextStyle(color: _muted),
+                                style:  TextStyle(color: CcsTheme.resolve(_muted)),
                               ),
                             ),
                     ),

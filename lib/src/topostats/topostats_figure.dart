@@ -1,3 +1,4 @@
+import 'topo_paint.dart';
 // lib/src/topostats/topostats_figure.dart
 //
 // Renders a TopoStatsResult exactly like PlotFeaturesTopoStats_20260801.py
@@ -96,11 +97,7 @@ class TopoHit {
       Object.hash(session, window, channel, sampleIndex, isColorbar, stateLabel);
 }
 
-class _TopoCellCache {
-  _TopoCellCache(this.vertices, this.contours);
-  final ui.Vertices? vertices;
-  final Path? contours;
-}
+
 
 /// Precomputed, reusable figure (layout + interpolated topomaps).
 class TopoFigure {
@@ -134,7 +131,7 @@ class TopoFigure {
   late final double topoRowTopIn, topoRowBottomIn;
   late final ({double x0, double x1, double y0, double y1}) topoLim;
   late final List<List<Float64List?>> zGrids;
-  late final List<List<_TopoCellCache?>> _cells;
+  late final List<List<Float64List?>> _cells;
 
   double get vmax => result.vmax;
 
@@ -282,15 +279,14 @@ class TopoFigure {
     if (isSourceSpace || interp == null) {
       for (final sess in result.sessions) {
         zGrids.add(List<Float64List?>.filled(sess.windows.length, null));
-        _cells.add(List<_TopoCellCache?>.filled(sess.windows.length, null));
+        _cells.add(List<Float64List?>.filled(sess.windows.length, null));
       }
       return;
     }
     final scalper = interp!;
-    final res = scalper.res;
     for (final sess in result.sessions) {
       final zs = <Float64List?>[];
-      final cs = <_TopoCellCache?>[];
+      final cs = <Float64List?>[];
       for (final w in sess.windows) {
         final v = _values(w);
         if (w.isBaseline || v == null || !v.every((x) => x.isFinite)) {
@@ -300,79 +296,11 @@ class TopoFigure {
         }
         final z = scalper.grid(v);
         zs.add(z);
-        // contours=3 -> matplotlib auto levels
-        final path = Path();
-        for (final lev in contourLevels(z, 3)) {
-          for (final sgm in contourSegments(z, scalper.xs, scalper.ys, lev)) {
-            path.moveTo(sgm[0], sgm[1]);
-            path.lineTo(sgm[2], sgm[3]);
-          }
-        }
-        cs.add(_TopoCellCache(_mesh(z, res), path));
+        cs.add(z);
       }
       zGrids.add(zs);
       _cells.add(cs);
     }
-  }
-
-  int _colorFor(double z) {
-    if (z.isNaN) return 0x00000000;
-    final vmin = -vmax;
-    final norm = (z - vmin) / (vmax - vmin);
-    var idx = (norm * 256).floor();
-    if (idx < 0) idx = 0;
-    if (idx > 255) idx = 255;
-    return _lut[idx];
-  }
-
-  /// imshow(Zi, extent, origin='lower') as a Gouraud mesh in data coords:
-  /// nodes at pixel centres, with an edge ring so the image reaches the
-  /// extent borders (matplotlib clamps at edges).
-  ui.Vertices _mesh(Float64List z, int res) {
-    final cr = interp!.outlines.clipRadius;
-    final dx = 2 * cr / res;
-    final n = res + 2;
-    final coords = Float64List(n);
-    for (var k = 0; k < n; k++) {
-      if (k == 0) {
-        coords[k] = -cr;
-      } else if (k == n - 1) {
-        coords[k] = cr;
-      } else {
-        coords[k] = -cr + (k - 0.5) * dx;
-      }
-    }
-    final pos = Float32List(n * n * 2);
-    final col = Int32List(n * n);
-    for (var j = 0; j < n; j++) {
-      final zj = (j - 1).clamp(0, res - 1);
-      for (var i = 0; i < n; i++) {
-        final zi = (i - 1).clamp(0, res - 1);
-        final p = j * n + i;
-        pos[2 * p] = coords[i];
-        pos[2 * p + 1] = coords[j];
-        col[p] = _colorFor(z[zj * res + zi]).toSigned(32);
-      }
-    }
-    final idx = Uint16List((n - 1) * (n - 1) * 6);
-    var q = 0;
-    for (var j = 0; j < n - 1; j++) {
-      for (var i = 0; i < n - 1; i++) {
-        final a = j * n + i, b = a + 1, c = a + n, d = c + 1;
-        idx[q++] = a;
-        idx[q++] = b;
-        idx[q++] = d;
-        idx[q++] = a;
-        idx[q++] = d;
-        idx[q++] = c;
-      }
-    }
-    return ui.Vertices.raw(
-      ui.VertexMode.triangles,
-      pos,
-      colors: col,
-      indices: idx,
-    );
   }
 
   // ───────────────────────────────────────────────────────────────────────
@@ -574,6 +502,8 @@ class TopoFigure {
       final ink = Paint()
         ..color = const Color(0xFF7B1FA2).withValues(alpha: markerAlpha)
         ..strokeWidth = 0.7 * pt;
+      final denseMarkers = sess.events.length * 4 * pt > ax.width;
+      final markerSpacing = (denseMarkers ? 4.0 : 0.85) * pt;
       var lastLineX = -1e9;
       final lastLabelRight = <double>[-1e9, -1e9, -1e9];
       var labelRow = 0;
@@ -591,11 +521,11 @@ class TopoFigure {
               ),
           );
         }
-        if (xx - lastLineX >= 0.85 * pt) {
+        if (xx - lastLineX >= markerSpacing) {
           canvas.drawLine(Offset(xx, ax.top), Offset(xx, ax.bottom), ink);
           lastLineX = xx;
         }
-        if (s.showEventLabels) {
+        if (s.showEventLabels && !denseMarkers) {
           final row = labelRow % 3;
           if (xx >= lastLabelRight[row] + 4 * pt) {
             final label = TextPainter(
@@ -1150,7 +1080,7 @@ class TopoFigure {
     Canvas canvas,
     Rect ax,
     double pt,
-    _TopoCellCache? cache,
+    Float64List? cache,
     List<bool>? sig,
     HeadOutlines? o,
     double mew,
@@ -1164,63 +1094,20 @@ class TopoFigure {
     canvas.translate(ax.left - lim.x0 * k, ax.top + lim.y1 * k);
     canvas.scale(k, -k);
     final cr = outlines.clipRadius;
-    canvas.save();
-    canvas.clipPath(
-      Path()..addOval(Rect.fromCircle(center: Offset.zero, radius: cr)),
-    );
     if (baseline) {
-      canvas.drawRect(
-        Rect.fromLTRB(-cr, -cr, cr, cr),
-        Paint()..color = _baselineGray,
-      );
+      canvas.drawCircle(Offset.zero, cr, Paint()..color = _baselineGray);
     } else if (cache != null) {
-      if (cache.vertices != null) {
-        canvas.drawVertices(cache.vertices!, BlendMode.dst, Paint());
-      }
-      if (cache.contours != null) {
-        canvas.drawPath(
-          cache.contours!,
-          Paint()
-            ..color = _black
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = (mew / 2) * pt / k,
-        );
+      paintScalpField(canvas, cr, cache, interp!.res, _lut, -vmax, vmax,
+          pixel: pt / k);
+      for (var i = 0; i < interp!.pos.length; i++) {
+        final p = interp!.pos[i];
+        paintScalpSensor(canvas, Offset(p.x, p.y), cr, pt / k,
+            highlighted: sig != null && i < sig.length && sig[i],
+            highlightRadius: ms * pt / (2 * k),
+            highlightWidth: mew * pt / k);
       }
     }
-    canvas.restore();
-
-    // significant channels: marker 'o', facecolor none, edgecolor k
-    if (sig != null) {
-      final ring = Paint()
-        ..color = _black
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = mew * pt / k;
-      for (var c = 0; c < sig.length && c < interp!.pos.length; c++) {
-        if (!sig[c]) continue;
-        final p = interp!.pos[c];
-        canvas.drawCircle(Offset(p.x, p.y), ms / 2 * pt / k, ring);
-      }
-    }
-
-    // head, nose, ears (lw 1, clip_on=False)
-    final ol = Paint()
-      ..color = _black
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0 * pt / k
-      ..strokeJoin = StrokeJoin.round
-      ..strokeCap = StrokeCap.square;
-    for (final line in [
-      outlines.head,
-      outlines.nose,
-      outlines.earLeft,
-      outlines.earRight,
-    ]) {
-      final p = Path()..moveTo(line.first.x, line.first.y);
-      for (final q in line.skip(1)) {
-        p.lineTo(q.x, q.y);
-      }
-      canvas.drawPath(p, ol);
-    }
+    paintScalpOutline(canvas, cr, pt / k);
     canvas.restore();
   }
 
@@ -1230,15 +1117,7 @@ class TopoFigure {
       if (cs.any((c) => c != null)) anyTopo = true;
     }
     if (!anyTopo) return;
-    // 256 colour bands from -vmax (bottom) to +vmax (top)
-    for (var i = 0; i < 256; i++) {
-      final y0 = cb.bottom - cb.height * i / 256;
-      final y1 = cb.bottom - cb.height * (i + 1) / 256;
-      canvas.drawRect(
-        Rect.fromLTRB(cb.left, y1 - 0.25, cb.right, y0 + 0.25),
-        Paint()..color = Color(_lut[i]),
-      );
-    }
+    paintColorbar(canvas, cb, cmap: result.settings.topoCmap);
     final line = Paint()
       ..color = _black
       ..strokeWidth = 0.8 * pt

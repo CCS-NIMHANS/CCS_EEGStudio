@@ -1,3 +1,5 @@
+import '../topostats/topo_paint.dart';
+import '../theme.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -108,7 +110,7 @@ class _TopoChannelSelectorState extends State<TopoChannelSelector> {
                 widget.onSelectChannel?.call(hit);
               }
             },
-            child: CustomPaint(
+            child: ScientificPlotSurface(child: CustomPaint(
               size: sz,
               painter: _TopoSelectorPainter(
                 channels: mapped,
@@ -116,7 +118,7 @@ class _TopoChannelSelectorState extends State<TopoChannelSelector> {
                 hovered: _hovered,
                 values: widget.channelValues,
               ),
-            ),
+            )),
           ),
         ),
         Text(
@@ -130,7 +132,7 @@ class _TopoChannelSelectorState extends State<TopoChannelSelector> {
               : (widget.multiSelect
                   ? 'Click any electrode on scalp to toggle'
                   : 'Click any electrode on scalp to select'),
-          style: const TextStyle(fontSize: 10.5, color: Color(0xFF64748B)),
+          style:  TextStyle(fontSize: 10.5, color: CcsTheme.resolve(Color(0xFF64748B))),
         ),
       ],
     );
@@ -162,34 +164,11 @@ class _TopoSelectorPainter extends CustomPainter {
       r,
       Paint()..color = const Color(0xFFFFFFFF),
     );
-    final outlinePaint = Paint()
-      ..color = const Color(0xFF64748B)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6;
-    canvas.drawCircle(Offset(cx, cy), r, outlinePaint);
-
-    // Nose
-    final nose = Path()
-      ..moveTo(cx - r * 0.12, cy - r * 0.99)
-      ..lineTo(cx, cy - r * 1.13)
-      ..lineTo(cx + r * 0.12, cy - r * 0.99);
-    canvas.drawPath(nose, outlinePaint);
-
-    // Ears
-    canvas.drawArc(
-      Rect.fromCenter(center: Offset(cx - r * 1.01, cy), width: r * 0.14, height: r * 0.36),
-      math.pi * 0.5,
-      math.pi,
-      false,
-      outlinePaint,
-    );
-    canvas.drawArc(
-      Rect.fromCenter(center: Offset(cx + r * 1.01, cy), width: r * 0.14, height: r * 0.36),
-      -math.pi * 0.5,
-      math.pi,
-      false,
-      outlinePaint,
-    );
+    canvas.save();
+    canvas.translate(cx, cy);
+    canvas.scale(1, -1);
+    paintScalpOutline(canvas, r, 1.6);
+    canvas.restore();
 
     double maxAbs = 0.0;
     for (final v in values.values) {

@@ -1,3 +1,4 @@
+import 'theme.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -57,9 +58,9 @@ class RecordingNavigator extends StatelessWidget {
             child: SizedBox(
               height: 44,
               width: double.infinity,
-              child: CustomPaint(
+              child: ScientificPlotSurface(child: CustomPaint(
                 painter: _OverviewPainter(recording, markers, start, window),
-              ),
+              )),
             ),
           ),
         ),
@@ -245,13 +246,13 @@ class EventLabelLane extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF1E3A5F),
+                    color: CcsTheme.resolve(const Color(0xFF1E3A5F), background: true),
                     borderRadius: BorderRadius.circular(3),
                   ),
                   child: Text(
                     label,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 10, color: Colors.white),
+                    style:  TextStyle(fontSize: 10, color: CcsTheme.resolve(Colors.white)),
                   ),
                 ),
               ),

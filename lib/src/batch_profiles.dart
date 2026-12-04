@@ -9,15 +9,17 @@ class BatchProfilesView extends StatelessWidget {
     required this.eeg,
     required this.erp,
     required this.microstates,
+    this.hideHeader = false,
   });
   final String profile;
+  final bool hideHeader;
   final ValueChanged<String> onChanged;
   final Widget eeg, erp, microstates;
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) => Column(
       children: [
-        Padding(
+        if (!hideHeader) Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(
             children: [

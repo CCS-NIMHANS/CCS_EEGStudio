@@ -37,6 +37,7 @@ import 'media/synced_media_panel.dart';
 import 'report/methodology_report.dart';
 import 'models.dart';
 import 'theme.dart';
+import 'ui_settings.dart';
 import 'topostats/topostats_batch.dart';
 import 'report/feature_report.dart';
 import 'topostats/topostats_engine.dart'
@@ -195,39 +196,27 @@ String _moduleSubtitle(_Module m) => switch (m) {
   _Module.microstates => 'Segmentation, dynamics & complexity',
 };
 
-IconData _moduleIcon(_Module m) => switch (m) {
-  _Module.groupStatistics => Icons.groups,
-  _Module.loadRaw => Icons.file_open,
-  _Module.epochs => Icons.content_cut,
-  _Module.preprocess => Icons.cleaning_services,
-  _Module.sourceSpace => Icons.psychology,
-  _Module.featureExtraction => Icons.analytics,
-  _Module.plotsReport => Icons.stacked_line_chart,
-  _Module.erpAnalysis => Icons.show_chart,
-  _Module.topoStats => Icons.map,
-  _Module.microstates => Icons.grain,
-};
-
-Color _moduleColor(_Module m) => switch (m) {
-  _Module.groupStatistics => _accentPurple,
-  _Module.loadRaw => _accentBlue,
-  _Module.epochs => _accentGreen,
-  _Module.preprocess => _accentPurple,
-  _Module.sourceSpace => _accentBlue,
-  _Module.featureExtraction => _accentGreen,
-  _Module.plotsReport => _accentAmber,
-  _Module.erpAnalysis => const Color(0xFFDB2777),
-  _Module.topoStats => CcsTheme.accentCyan,
-  _Module.microstates => CcsTheme.accentCyan,
-};
-
 bool _isRunningUnderWidgetTest() =>
     WidgetsBinding.instance.runtimeType.toString().contains('Test');
 
 class CcsEegApp extends StatelessWidget {
   const CcsEegApp({super.key});
+  static final navigatorKey = GlobalKey<NavigatorState>();
   @override
   Widget build(BuildContext context) {
+    if (!_isRunningUnderWidgetTest()) unawaited(UiSettings.instance.loadOnce());
+    return ListenableBuilder(listenable: UiSettings.instance,
+      builder: (context, _) {
+        (context as Element).visitChildren(_refreshAppearance);
+        return _buildApp(context);
+      });
+  }
+
+  static void _refreshAppearance(Element element) {
+    if (element is ComponentElement) element.markNeedsBuild();
+    element.visitChildren(_refreshAppearance);
+  }
+  Widget _buildApp(BuildContext context) {
     final shortcuts = <ShortcutActivator, VoidCallback>{
       SingleActivator(
         LogicalKeyboardKey.keyN,
@@ -239,16 +228,20 @@ class CcsEegApp extends StatelessWidget {
     };
 
     final app = MaterialApp(
+      navigatorKey: navigatorKey,
       debugShowCheckedModeBanner: false,
       title: 'CCS EEG Studio',
-      theme: buildCcsLightTheme(),
-      builder: (context, child) => CallbackShortcuts(
+      theme: buildCcsLightTheme(accent: UiSettings.instance.accent),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(
+          MediaQuery.textScalerOf(context).scale(1) * UiSettings.instance.textScale)),
+        child: CallbackShortcuts(
         bindings: shortcuts,
         child: Focus(
           autofocus: true,
           child: child ?? const SizedBox.shrink(),
         ),
-      ),
+      )),
       home: const FeatureHome(),
     );
 
@@ -299,6 +292,10 @@ class CcsEegApp extends StatelessWidget {
           PlatformMenu(
             label: 'File',
             menus: [
+              PlatformMenuItem(label: 'UI settings…', onSelected: () {
+                final context = navigatorKey.currentContext;
+                if (context != null) showUiSettings(context);
+              }),
               PlatformMenuItem(
                 label: 'New Instance',
                 shortcut: const SingleActivator(
@@ -386,8 +383,10 @@ class _FeatureHomeState extends State<FeatureHome>
   // ── Pipeline state ──────────────────────────────────────────────────────
   String _presetKey = 'continuous';
   late List<_Module> _pipeline;
-  _Module? _selectedModule;
+  _Module _selectedModule = _Module.loadRaw;
   bool _sidebarCollapsed = false;
+  bool _chromeCollapsed = false;
+  bool get _panelsHidden => _sidebarCollapsed || _chromeCollapsed;
   bool _batchMaximized = false;
   String _batchProfile = 'EEG';
   bool _workspaceMaximized = false;
@@ -398,6 +397,7 @@ class _FeatureHomeState extends State<FeatureHome>
   final _end = TextEditingController(text: '120');
   final _bin = TextEditingController(text: '60');
   final _epoch = TextEditingController(text: '2');
+  final _featureWindows = TextEditingController();
   final _epochOverlap = TextEditingController(text: '0');
   final _dfaWindow = TextEditingController(text: '60');
   final _prepOverlap = TextEditingController(text: '0');
@@ -901,9 +901,9 @@ class _FeatureHomeState extends State<FeatureHome>
           ? RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
               side: BorderSide(
-                color: (changed || pendingToggle)
+                color: CcsTheme.resolve((changed || pendingToggle)
                     ? Colors.amber.withValues(alpha: 0.7)
-                    : _accentGreen.withValues(alpha: 0.65),
+                    : _accentGreen.withValues(alpha: 0.65), border: true),
                 width: 1.2,
               ),
             )
@@ -916,7 +916,7 @@ class _FeatureHomeState extends State<FeatureHome>
         leading: _batchMaximized
             ? Icon(
                 batchEnabled ? Icons.check_circle : Icons.remove_circle_outline,
-                color: batchEnabled ? _accentGreen : _textMuted,
+                color: CcsTheme.resolve(batchEnabled ? _accentGreen : _textMuted),
                 size: 20,
               )
             : Tooltip(
@@ -934,7 +934,7 @@ class _FeatureHomeState extends State<FeatureHome>
                             _stepSelection.remove(id);
                           }
                         }),
-                  activeColor: _accentGreen,
+                  activeColor: CcsTheme.resolve(_accentGreen),
                   materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   visualDensity: VisualDensity.compact,
                 ),
@@ -959,13 +959,13 @@ class _FeatureHomeState extends State<FeatureHome>
               : summary,
           style: TextStyle(
             fontSize: 11,
-            color: _batchMaximized
+            color: CcsTheme.resolve(_batchMaximized
                 ? (batchEnabled ? _accentGreen : _textMuted)
                 : (changed || pendingToggle)
                 ? _accentAmber
                 : applied
                 ? _accentGreen
-                : null,
+                : null),
           ),
         ),
         trailing: _batchMaximized
@@ -1451,6 +1451,7 @@ class _FeatureHomeState extends State<FeatureHome>
       _end,
       _bin,
       _epoch,
+      _featureWindows,
       _epochOverlap,
       _dfaWindow,
       _prepOverlap,
@@ -1525,9 +1526,9 @@ class _FeatureHomeState extends State<FeatureHome>
       await showDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: const Row(
+          title:  Row(
             children: [
-              Icon(Icons.cloud_off, color: _accentAmber),
+              Icon(Icons.cloud_off, color: CcsTheme.resolve(_accentAmber)),
               SizedBox(width: 10),
               Text('Could not check for updates'),
             ],
@@ -1659,10 +1660,10 @@ class _FeatureHomeState extends State<FeatureHome>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          backgroundColor: _cardColor,
-          title: const Row(
+          backgroundColor: Theme.of(ctx).colorScheme.surface,
+          title:  Row(
             children: [
-              Icon(Icons.build_circle_outlined, color: _accentAmber),
+              Icon(Icons.build_circle_outlined, color: CcsTheme.resolve(_accentAmber)),
               SizedBox(width: 8),
               Expanded(child: Text('BrainVision Header Mapping Repair')),
             ],
@@ -1673,18 +1674,18 @@ class _FeatureHomeState extends State<FeatureHome>
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                 Text(
                   'BrainVision .vhdr headers store internal DataFile= and MarkerFile= filenames. '
                   'When files are renamed on disk without updating inside the header, other tools fail to open them. '
                   'CCS EEG Studio auto-resolved these files in memory; optionally repair the header files below so they match:',
-                  style: TextStyle(fontSize: 12.5, color: _textSecondary),
+                  style: TextStyle(fontSize: 12.5, color: CcsTheme.resolve(_textSecondary)),
                 ),
                 const SizedBox(height: 12),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxHeight: 280),
                   child: Container(
                     decoration: BoxDecoration(
-                      color: _bgColor,
+                      color: CcsTheme.resolve(_bgColor, background: true),
                       borderRadius: BorderRadius.circular(6),
                       border: Border.all(color: _borderColor),
                     ),
@@ -1692,7 +1693,7 @@ class _FeatureHomeState extends State<FeatureHome>
                       shrinkWrap: true,
                       itemCount: repairable.length,
                       separatorBuilder: (_, _) =>
-                          const Divider(height: 1, color: _borderColor),
+                           Divider(height: 1, color: CcsTheme.resolve(_borderColor, border: true)),
                       itemBuilder: (_, idx) {
                         final issue = repairable[idx];
                         return CheckboxListTile(
@@ -1709,9 +1710,9 @@ class _FeatureHomeState extends State<FeatureHome>
                           ),
                           subtitle: Text(
                             '"${issue.declaredName}"  →  "${issue.resolvedFileName ?? ""}"',
-                            style: const TextStyle(
+                            style:  TextStyle(
                               fontSize: 11,
-                              color: _accentAmber,
+                              color: CcsTheme.resolve(_accentAmber),
                             ),
                           ),
                         );
@@ -1940,9 +1941,9 @@ class _FeatureHomeState extends State<FeatureHome>
     final action = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Row(
+        title:  Row(
           children: [
-            Icon(Icons.warning_amber_rounded, color: _accentAmber),
+            Icon(Icons.warning_amber_rounded, color: CcsTheme.resolve(_accentAmber)),
             SizedBox(width: 8),
             Expanded(child: Text('Non-EEG / Unlocated Channels Detected')),
           ],
@@ -2098,6 +2099,11 @@ class _FeatureHomeState extends State<FeatureHome>
         path,
         xdfStreamId: streamId,
         onProgress: (p, message) {
+          if (mounted && _batchProgressActive) {
+            // Loading is the first tenth of a file's work. Never report the
+            // file complete merely because its input has finished loading.
+            _updateBatchFile(path, 'Loading: $message', progress: (p ?? 0) * 0.1);
+          }
           if (mounted)
             setState(() {
               _progress = p ?? 0;
@@ -2458,6 +2464,23 @@ class _FeatureHomeState extends State<FeatureHome>
   /// This now has its own Run button in the Stage 3 card, matching Stages 1
   /// and 2, instead of being reachable only from a global button at the bottom
   /// of the sidebar.
+  List<double> _selectedFeatureWindows() {
+    final text = _featureWindows.text.trim();
+    if (text.isEmpty) return const [];
+    final windows = <double>{};
+    for (final token in text.split(',')) {
+      final value = double.tryParse(token.trim());
+      if (value == null || !value.isFinite ||
+          value <= _cfg.epochOverlapSeconds || value <= 0) {
+        throw const FormatException(
+          'Enter comma-separated window lengths in seconds, each greater than the overlap.',
+        );
+      }
+      windows.add(value);
+    }
+    return windows.toList();
+  }
+
   Future<void> _runFeatureExtraction() async {
     if (!await _ensureFinalizedInput() || !mounted) return;
     final input = _activeRecording;
@@ -2467,6 +2490,13 @@ class _FeatureHomeState extends State<FeatureHome>
     }
     if (!_cfg.anyFeature) {
       _log('Select at least one feature family.');
+      return;
+    }
+    List<double> windows;
+    try {
+      windows = _selectedFeatureWindows();
+    } on FormatException catch (error) {
+      _log(error.message);
       return;
     }
     if (!await _confirmFeatureWindows(input)) return;
@@ -2486,9 +2516,7 @@ class _FeatureHomeState extends State<FeatureHome>
     });
     try {
       final isSource =
-          identical(input, _source) ||
-          (input.labels.isNotEmpty &&
-              input.labels.every((l) => l.endsWith('-lh') || l.endsWith('-rh')));
+          identical(input, _source) || input.isSourceSpace;
       final options = _cfg.toExtractionOptions(
         nonEegChannels: isSource ? const [] : _channels.nonEegChannels,
         // Filename exclusions filter a batch queue; they make no sense when
@@ -2501,6 +2529,7 @@ class _FeatureHomeState extends State<FeatureHome>
         outputPath: path,
         options: options,
         epochSeconds: _cfg.epochSeconds,
+        windowLengths: windows,
         epochOverlapSeconds: _cfg.epochOverlapSeconds,
         subepochExisting: _cfg.subepochExisting,
         selection: _selection,
@@ -2523,7 +2552,7 @@ class _FeatureHomeState extends State<FeatureHome>
         _log('⚠ Parameter log skipped: $e');
       }
 
-      if (_cfg.generatePdfReport) {
+      if (windows.isEmpty && _cfg.generatePdfReport) {
         await _writeReport(
           path,
           input,
@@ -2532,9 +2561,10 @@ class _FeatureHomeState extends State<FeatureHome>
           excludedChannels: _channels.nonEegChannels,
         );
       }
-      if (_cfg.generatePlots) {
+      if (windows.isEmpty && _cfg.generatePlots) {
         await _runPlotting(csvPaths: [path], announce: false);
       }
+      if (windows.isNotEmpty) _log('Filter the combined table by Analysis_Window_s before plotting or summarising a window length.');
     } catch (e) {
       _log('✗ ERROR: $e');
     } finally {
@@ -2715,10 +2745,10 @@ class _FeatureHomeState extends State<FeatureHome>
       MaterialPageRoute(
         fullscreenDialog: true,
         builder: (ctx) => Scaffold(
-          backgroundColor: _bgColor,
+          backgroundColor: CcsTheme.resolve(_bgColor, background: true),
           appBar: AppBar(
-            backgroundColor: _panelColor,
-            foregroundColor: _textColor,
+            backgroundColor: CcsTheme.resolve(_panelColor, background: true),
+            foregroundColor: CcsTheme.resolve(_textColor),
             title: const Text('Connectivity', style: TextStyle(fontSize: 16)),
           ),
           body: ConnectivityView(csvPaths: candidates),
@@ -2739,13 +2769,14 @@ class _FeatureHomeState extends State<FeatureHome>
       MaterialPageRoute(
         fullscreenDialog: true,
         builder: (ctx) => Scaffold(
-          backgroundColor: _bgColor,
+          backgroundColor: CcsTheme.resolve(_bgColor, background: true),
           appBar: AppBar(
-            backgroundColor: _panelColor,
-            foregroundColor: _textColor,
+            backgroundColor: CcsTheme.resolve(_panelColor, background: true),
+            foregroundColor: CcsTheme.resolve(_textColor),
             title: const Text('Plots & Report', style: TextStyle(fontSize: 16)),
           ),
           body: TopoStatsView(
+            showSidePanel: !_panelsHidden,
             featureFilePaths: candidates,
             mediaController: _mediaController,
             runLabel: 'Run Plot Generation',
@@ -2824,16 +2855,24 @@ class _FeatureHomeState extends State<FeatureHome>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: Column(
         children: [
-          _buildTopBar(),
+          if (!_chromeCollapsed) _buildTopBar()
+          else Align(alignment: Alignment.centerRight, child: TextButton.icon(
+            key: const ValueKey('restore-app-panels'),
+            onPressed: () => setState(() => _chromeCollapsed = false),
+            icon: const Icon(Icons.fullscreen_exit, size: 16),
+            label: const Text('Show app panels'),
+          )),
           if (_running) _progressBar(),
-          if (_selectedModule != null &&
+          if (!_panelsHidden &&
               !_batchMaximized &&
               !_workspaceMaximized &&
               !_waveformMaximized)
             _buildPipelineSidebar(),
           Expanded(
+            key: const ValueKey('active-analysis-workspace'),
             child: LayoutBuilder(
               builder: (context, area) {
                 return Stack(
@@ -2897,7 +2936,7 @@ class _FeatureHomeState extends State<FeatureHome>
               },
             ),
           ),
-          if (!_batchMaximized && !_workspaceMaximized && !_waveformMaximized)
+          if (!_panelsHidden && !_batchMaximized && !_workspaceMaximized && !_waveformMaximized)
             _buildLogPanel(),
         ],
       ),
@@ -2934,9 +2973,9 @@ class _FeatureHomeState extends State<FeatureHome>
   Widget _buildTopBar() {
     return Container(
       height: 50,
-      decoration: const BoxDecoration(
-        color: _panelColor,
-        border: Border(bottom: BorderSide(color: _borderColor)),
+      decoration:  BoxDecoration(
+        color: CcsTheme.resolve(_panelColor, background: true),
+        border: Border(bottom: BorderSide(color: CcsTheme.resolve(_borderColor, border: true))),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: LayoutBuilder(
@@ -2953,16 +2992,16 @@ class _FeatureHomeState extends State<FeatureHome>
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: _accentBlue.withValues(alpha: 0.15),
+                      color: CcsTheme.resolve(_accentBlue.withValues(alpha: 0.15), background: true),
                       borderRadius: BorderRadius.circular(6),
                       border: Border.all(
                         color: _accentBlue.withValues(alpha: 0.4),
                       ),
                     ),
-                    child: const Text(
+                    child:  Text(
                       'CCS EEG',
                       style: TextStyle(
-                        color: _accentBlue,
+                        color: CcsTheme.resolve(_accentBlue),
                         fontWeight: FontWeight.bold,
                         fontSize: 12,
                         letterSpacing: 1.2,
@@ -2970,10 +3009,10 @@ class _FeatureHomeState extends State<FeatureHome>
                     ),
                   ),
                   const SizedBox(width: 10),
-                  const Text(
+                   Text(
                     'Studio',
                     style: TextStyle(
-                      color: _textColor,
+                      color: CcsTheme.resolve(_textColor),
                       fontSize: 15,
                       fontWeight: FontWeight.w500,
                     ),
@@ -2983,35 +3022,60 @@ class _FeatureHomeState extends State<FeatureHome>
                       padding: const EdgeInsets.only(left: 8),
                       child: Text(
                         _appVersion,
-                        style: const TextStyle(color: _textMuted, fontSize: 11),
+                        style:  TextStyle(color: CcsTheme.resolve(_textMuted), fontSize: 11),
                       ),
                     ),
                   const SizedBox(width: 8),
-                  IconButton(
-                    icon: Icon(
-                      Icons.home_outlined,
-                      size: 18,
-                      color: _selectedModule == null ? _accentBlue : _textMuted,
-                    ),
-                    tooltip: 'Workflow overview',
-                    onPressed: () => setState(() => _selectedModule = null),
+                  PopupMenuButton<String>(
+                    key: const ValueKey('app-file-menu'),
+                    tooltip: 'File & UI settings',
+                    onSelected: (v) {
+                      final actions = <String, VoidCallback>{
+                        'settings': () => showUiSettings(context),
+                        'new': _openAppInstance,
+                        'media': _toggleMediaPanel,
+                        'updates': _checkForUpdates,
+                        'reset': _clearPipeline,
+                      };
+                      actions[v]?.call();
+                    },
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(value: 'settings', child: Text('UI settings…')),
+                      const PopupMenuItem(value: 'new', child: Text('New instance')),
+                      const PopupMenuItem(value: 'media', child: Text('Video / Audio')),
+                      const PopupMenuItem(value: 'updates', child: Text('Updates')),
+                      PopupMenuItem(value: 'reset', enabled: !_running && !_batchMaximized, child: const Text('Start fresh')),
+                    ],
+                    child: const Padding(padding: EdgeInsets.all(8), child: Text('File')),
                   ),
-                  const SizedBox(width: 16),
-                  // Sidebar toggle
                   IconButton(
+                    key: const ValueKey('focus-app-view'),
+                    tooltip: 'Focus view: hide app panels',
+                    icon: const Icon(Icons.fullscreen, size: 18),
+                    onPressed: () => setState(() => _chromeCollapsed = true),
+                  ),
+                  IconButton(
+                    key: const ValueKey('toggle-ui-theme'),
+                    tooltip: UiSettings.instance.isDark ? 'Switch to light theme' : 'Switch to dark theme',
+                    icon: Icon(UiSettings.instance.isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined, size: 18),
+                    onPressed: () => UiSettings.instance.update(themeMode:
+                      UiSettings.instance.isDark ? ThemeMode.light : ThemeMode.dark),
+                  ),
+                  IconButton(
+                    key: const ValueKey('toggle-side-panels'),
                     icon: Icon(
                       _sidebarCollapsed ? Icons.menu : Icons.menu_open,
                       size: 18,
-                      color: _textMuted,
+                      color: CcsTheme.resolve(_textMuted),
                     ),
                     tooltip: _sidebarCollapsed
-                        ? 'Show pipeline'
-                        : 'Hide pipeline',
+                        ? 'Show side panels'
+                        : 'Hide side panels',
                     onPressed: () =>
                         setState(() => _sidebarCollapsed = !_sidebarCollapsed),
                   ),
                   const SizedBox(width: 8),
-                  Tooltip(
+                  if (constraints.maxWidth > 1700) Tooltip(
                     message:
                         'Open an independent app window for another recording or analysis. '
                         'Use a separate output folder for simultaneous analyses.',
@@ -3026,22 +3090,22 @@ class _FeatureHomeState extends State<FeatureHome>
                     height: 34,
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     decoration: BoxDecoration(
-                      color: _cardColor,
+                      color: CcsTheme.resolve(_cardColor, background: true),
                       borderRadius: BorderRadius.circular(6),
                       border: Border.all(color: _borderColor),
                     ),
                     child: DropdownButtonHideUnderline(
                       child: DropdownButton<String>(
                         value: _presetKey,
-                        dropdownColor: _cardColor,
-                        style: const TextStyle(
-                          color: _textColor,
+                        dropdownColor: CcsTheme.resolve(_cardColor, background: true),
+                        style:  TextStyle(
+                          color: CcsTheme.resolve(_textColor),
                           fontSize: 12.5,
                         ),
-                        icon: const Icon(
+                        icon:  Icon(
                           Icons.expand_more,
                           size: 16,
-                          color: _textMuted,
+                          color: CcsTheme.resolve(_textMuted),
                         ),
                         items: _presets.entries
                             .map(
@@ -3053,7 +3117,7 @@ class _FeatureHomeState extends State<FeatureHome>
                                     Icon(
                                       e.value.icon,
                                       size: 13,
-                                      color: _accentBlue,
+                                      color: CcsTheme.resolve(_accentBlue),
                                     ),
                                     const SizedBox(width: 6),
                                     Text(e.value.label),
@@ -3096,7 +3160,7 @@ class _FeatureHomeState extends State<FeatureHome>
                     label: const Text('Start fresh'),
                   ),
                   const SizedBox(width: 8),
-                  _topBarButton(
+                  if (constraints.maxWidth > 1700) _topBarButton(
                     icon: Icons.ondemand_video,
                     label: 'Video / Audio',
                     active: _showMediaPanel,
@@ -3149,16 +3213,16 @@ class _FeatureHomeState extends State<FeatureHome>
   Widget _statusChip(String label, Color color) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
     decoration: BoxDecoration(
-      color: color.withValues(alpha: 0.1),
+      color: CcsTheme.resolve(color.withValues(alpha: 0.1), background: true),
       borderRadius: BorderRadius.circular(6),
       border: Border.all(color: color.withValues(alpha: 0.4)),
     ),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(Icons.check_circle, color: color, size: 13),
+        Icon(Icons.check_circle, color: CcsTheme.resolve(color), size: 13),
         const SizedBox(width: 5),
-        Text(label, style: TextStyle(color: color, fontSize: 12)),
+        Text(label, style: TextStyle(color: CcsTheme.resolve(color), fontSize: 12)),
       ],
     ),
   );
@@ -3175,9 +3239,9 @@ class _FeatureHomeState extends State<FeatureHome>
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
-          color: active
+          color: CcsTheme.resolve(active
               ? _accentBlue.withValues(alpha: 0.15)
-              : Colors.transparent,
+              : Colors.transparent, background: true),
           borderRadius: BorderRadius.circular(6),
           border: Border.all(
             color: active ? _accentBlue.withValues(alpha: 0.4) : _borderColor,
@@ -3185,12 +3249,12 @@ class _FeatureHomeState extends State<FeatureHome>
         ),
         child: Row(
           children: [
-            Icon(icon, size: 14, color: active ? _accentBlue : _textMuted),
+            Icon(icon, size: 14, color: CcsTheme.resolve(active ? _accentBlue : _textMuted)),
             const SizedBox(width: 5),
             Text(
               label,
               style: TextStyle(
-                color: active ? _accentBlue : _textMuted,
+                color: CcsTheme.resolve(active ? _accentBlue : _textMuted),
                 fontSize: 12,
               ),
             ),
@@ -3252,7 +3316,7 @@ class _FeatureHomeState extends State<FeatureHome>
 
   BatchChannels? _batchChannels;
   Future<EegRecording> _resolveBatchChannels(EegRecording r) async =>
-      _batchChannels == null
+      _batchChannels == null || r.isSourceSpace
       ? r
       : _batchChannels!.apply(await RecordingLoader().loadFull(r));
   /// Standard EGI HydroCel GSN 128 -> 10-20 equivalent mapping for common fiducial sites.
@@ -3279,7 +3343,7 @@ class _FeatureHomeState extends State<FeatureHome>
     return Container(
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: _cardColor,
+        color: CcsTheme.resolve(_cardColor, background: true),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: _borderColor),
       ),
@@ -3288,15 +3352,15 @@ class _FeatureHomeState extends State<FeatureHome>
         children: [
           Row(
             children: [
-              const Icon(Icons.radar, size: 13, color: _accentGreen),
+               Icon(Icons.radar, size: 13, color: CcsTheme.resolve(_accentGreen)),
               const SizedBox(width: 5),
               Expanded(
                 child: Text(
                   'Headmap: ${located.length} plotted · ${unlocated.length} unlocated',
-                  style: const TextStyle(
+                  style:  TextStyle(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w600,
-                    color: _textColor,
+                    color: CcsTheme.resolve(_textColor),
                   ),
                 ),
               ),
@@ -3305,16 +3369,16 @@ class _FeatureHomeState extends State<FeatureHome>
           const SizedBox(height: 6),
           SizedBox(
             height: height,
-            child: CustomPaint(
+            child: ScientificPlotSurface(child: CustomPaint(
               painter: _ChannelHeadmapPainter(located),
               child: const SizedBox.expand(),
-            ),
+            )),
           ),
           if (unlocated.isNotEmpty) ...[
             const SizedBox(height: 6),
             Text(
               'Cannot plot (${unlocated.length}): ${unlocated.take(10).join(', ')}${unlocated.length > 10 ? '…' : ''}',
-              style: const TextStyle(fontSize: 10, color: _accentAmber),
+              style:  TextStyle(fontSize: 10, color: CcsTheme.resolve(_accentAmber)),
             ),
           ],
         ],
@@ -3382,7 +3446,7 @@ class _FeatureHomeState extends State<FeatureHome>
           return AlertDialog(
             title: Row(
               children: [
-                const Icon(Icons.tune, color: _accentPurple),
+                 Icon(Icons.tune, color: CcsTheme.resolve(_accentPurple)),
                 const SizedBox(width: 8),
                 const Expanded(
                   child: Text('Batch EEG Channel Mapping & Montage'),
@@ -3393,9 +3457,9 @@ class _FeatureHomeState extends State<FeatureHome>
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: includedCount >= 4
+                    color: CcsTheme.resolve(includedCount >= 4
                         ? _accentGreen.withOpacity(0.15)
-                        : Colors.redAccent.withOpacity(0.15),
+                        : Colors.redAccent.withOpacity(0.15), background: true),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
@@ -3403,9 +3467,9 @@ class _FeatureHomeState extends State<FeatureHome>
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
-                      color: includedCount >= 4
+                      color: CcsTheme.resolve(includedCount >= 4
                           ? _accentGreen
-                          : Colors.redAccent,
+                          : Colors.redAccent),
                     ),
                   ),
                 ),
@@ -3449,12 +3513,12 @@ class _FeatureHomeState extends State<FeatureHome>
                     },
                   ),
                   const SizedBox(height: 6),
-                  const Text(
+                   Text(
                     'QUICK MONTAGE PRESETS',
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.bold,
-                      color: _textMuted,
+                      color: CcsTheme.resolve(_textMuted),
                       letterSpacing: 0.5,
                     ),
                   ),
@@ -3464,10 +3528,10 @@ class _FeatureHomeState extends State<FeatureHome>
                     runSpacing: 6,
                     children: [
                       ActionChip(
-                        avatar: const Icon(
+                        avatar:  Icon(
                           Icons.flash_on,
                           size: 13,
-                          color: _accentPurple,
+                          color: CcsTheme.resolve(_accentPurple),
                         ),
                         label: const Text(
                           'LiveAmp 32 (10-20)',
@@ -3487,10 +3551,10 @@ class _FeatureHomeState extends State<FeatureHome>
                         },
                       ),
                       ActionChip(
-                        avatar: const Icon(
+                        avatar:  Icon(
                           Icons.flash_on,
                           size: 13,
-                          color: _accentBlue,
+                          color: CcsTheme.resolve(_accentBlue),
                         ),
                         label: const Text(
                           'ActiCAP 32 / BioSemi',
@@ -3510,10 +3574,10 @@ class _FeatureHomeState extends State<FeatureHome>
                         },
                       ),
                       ActionChip(
-                        avatar: const Icon(
+                        avatar:  Icon(
                           Icons.flash_on,
                           size: 13,
-                          color: _accentAmber,
+                          color: CcsTheme.resolve(_accentAmber),
                         ),
                         label: const Text(
                           'Standard 10-20 (19-ch)',
@@ -3533,10 +3597,10 @@ class _FeatureHomeState extends State<FeatureHome>
                         },
                       ),
                       ActionChip(
-                        avatar: const Icon(
+                        avatar:  Icon(
                           Icons.auto_fix_high,
                           size: 13,
-                          color: _accentGreen,
+                          color: CcsTheme.resolve(_accentGreen),
                         ),
                         label: const Text(
                           'Clean "EEG" / "-Ref"',
@@ -3552,10 +3616,10 @@ class _FeatureHomeState extends State<FeatureHome>
                         },
                       ),
                       ActionChip(
-                        avatar: const Icon(
+                        avatar:  Icon(
                           Icons.grid_on,
                           size: 13,
-                          color: CcsTheme.accentCyan,
+                          color: CcsTheme.resolve(CcsTheme.accentCyan),
                         ),
                         label: const Text(
                           'EGI HydroCel 128 -> 10-20',
@@ -3594,9 +3658,9 @@ class _FeatureHomeState extends State<FeatureHome>
                   ExpansionTile(
                     tilePadding: EdgeInsets.zero,
                     dense: true,
-                    title: const Text(
+                    title:  Text(
                       'Batch text replace & exclude rules',
-                      style: TextStyle(fontSize: 11, color: _accentBlue),
+                      style: TextStyle(fontSize: 11, color: CcsTheme.resolve(_accentBlue)),
                     ),
                     children: [
                       Row(
@@ -3705,23 +3769,23 @@ class _FeatureHomeState extends State<FeatureHome>
                     ],
                   ),
                   const SizedBox(height: 6),
-                  const Text(
+                   Text(
                     'Set standard electrode name for each channel (or channel #). Blank channels are excluded.',
-                    style: TextStyle(color: _textMuted, fontSize: 11),
+                    style: TextStyle(color: CcsTheme.resolve(_textMuted), fontSize: 11),
                   ),
                   if (batchCountSummary.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
                       child: Text(
                         'Batch channel counts: $batchCountSummary${files.length > 25 ? ' (first 25 scanned)' : ''}',
-                        style: const TextStyle(color: _accentBlue, fontSize: 10.5),
+                        style:  TextStyle(color: CcsTheme.resolve(_accentBlue), fontSize: 10.5),
                       ),
                     ),
                   const SizedBox(height: 6),
                   Expanded(
                     child: Container(
                       decoration: BoxDecoration(
-                        color: _bgColor,
+                        color: CcsTheme.resolve(_bgColor, background: true),
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(color: _borderColor),
                       ),
@@ -3732,7 +3796,7 @@ class _FeatureHomeState extends State<FeatureHome>
                         ),
                         itemCount: controls.length,
                         separatorBuilder: (_, __) =>
-                            const Divider(height: 1, color: _borderColor),
+                             Divider(height: 1, color: CcsTheme.resolve(_borderColor, border: true)),
                         itemBuilder: (context, idx) {
                           final entry = controls.entries.elementAt(idx);
                           return Padding(
@@ -3743,8 +3807,8 @@ class _FeatureHomeState extends State<FeatureHome>
                                   width: 28,
                                   child: Text(
                                     '${idx + 1}',
-                                    style: const TextStyle(
-                                      color: _textMuted,
+                                    style:  TextStyle(
+                                      color: CcsTheme.resolve(_textMuted),
                                       fontSize: 11,
                                     ),
                                   ),
@@ -3760,10 +3824,10 @@ class _FeatureHomeState extends State<FeatureHome>
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
-                                const Icon(
+                                 Icon(
                                   Icons.arrow_forward,
                                   size: 13,
-                                  color: _textMuted,
+                                  color: CcsTheme.resolve(_textMuted),
                                 ),
                                 const SizedBox(width: 8),
                                 Expanded(
@@ -3778,8 +3842,8 @@ class _FeatureHomeState extends State<FeatureHome>
                                             vertical: 8,
                                           ),
                                       hintText: 'Excluded (leave blank)',
-                                      hintStyle: const TextStyle(
-                                        color: _textMuted,
+                                      hintStyle:  TextStyle(
+                                        color: CcsTheme.resolve(_textMuted),
                                         fontSize: 11,
                                       ),
                                       suffixIcon: entry.value.text.isNotEmpty
@@ -3823,10 +3887,10 @@ class _FeatureHomeState extends State<FeatureHome>
                             height: 280,
                           ),
                           const SizedBox(height: 8),
-                          const Text(
+                           Text(
                             '• Green dots show channels placed on the 10-05/10-20 scalp headmap.\n'
                             '• Unlocated channels (e.g. EGI E1..E128, ECG, Resp) cannot be plotted on headmaps until renamed or excluded (leave blank).',
-                            style: TextStyle(fontSize: 10.5, color: _textMuted, height: 1.35),
+                            style: TextStyle(fontSize: 10.5, color: CcsTheme.resolve(_textMuted), height: 1.35),
                           ),
                         ],
                       ),
@@ -3960,9 +4024,7 @@ class _FeatureHomeState extends State<FeatureHome>
   }
 
   bool _isSourceRecordingMeta(EegRecording r) =>
-      r.path.contains('_source') ||
-      r.path.contains('src-') ||
-      r.labels.any((l) => l.endsWith('-lh') || l.endsWith('-rh'));
+      r.isSourceSpace;
 
   bool _isModuleCompleted(_Module m) {
     final rec = _activeRecording;
@@ -3999,17 +4061,17 @@ class _FeatureHomeState extends State<FeatureHome>
   }
 
   Widget _buildPipelineSidebar() => Material(
-    color: _panelColor,
+    color: CcsTheme.resolve(_panelColor, background: true),
     child: SizedBox(
       height: 58,
       child: Row(
         children: [
           const SizedBox(width: 12),
-          const Text('WORKFLOW MODULES', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: _textSecondary)),
-          const Tooltip(
+           Text('WORKFLOW MODULES', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: CcsTheme.resolve(_textSecondary))),
+           Tooltip(
             message:
                 'Return to any step to edit settings. Run the step again to apply changes to a new output.',
-            child: Icon(Icons.account_tree, size: 18, color: _textSecondary),
+            child: Icon(Icons.account_tree, size: 18, color: CcsTheme.resolve(_textSecondary)),
           ),
           if (_pipeline.contains(_Module.epochs))
             SizedBox(width: 190, child: _erpOrderChoice()),
@@ -4023,9 +4085,9 @@ class _FeatureHomeState extends State<FeatureHome>
                       Icon(
                         Icons.chevron_right,
                         size: 16,
-                        color: _isModuleCompleted(_orderedPipeline[i - 1])
+                        color: CcsTheme.resolve(_isModuleCompleted(_orderedPipeline[i - 1])
                             ? _accentGreen
-                            : _textMuted.withValues(alpha: 0.45),
+                            : _textMuted.withValues(alpha: 0.45)),
                       ),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -4037,21 +4099,21 @@ class _FeatureHomeState extends State<FeatureHome>
                           child: ChoiceChip(
                             showCheckmark: false,
                             avatar: done
-                                ? const Icon(
+                                ?  Icon(
                                     Icons.check_circle_rounded,
                                     size: 16,
-                                    color: _accentGreen,
+                                    color: CcsTheme.resolve(_accentGreen),
                                   )
                                 : CircleAvatar(
                                     radius: 8,
-                                    backgroundColor: _selectedModule == mod
+                                    backgroundColor: CcsTheme.resolve(_selectedModule == mod
                                         ? _accentBlue
-                                        : _textMuted.withValues(alpha: 0.35),
+                                        : _textMuted.withValues(alpha: 0.35), background: true),
                                     child: Text(
                                       '${i + 1}',
-                                      style: const TextStyle(
+                                      style:  TextStyle(
                                         fontSize: 10,
-                                        color: Colors.white,
+                                        color: CcsTheme.resolve(Colors.white),
                                         fontWeight: FontWeight.bold,
                                       ),
                                     ),
@@ -4105,9 +4167,6 @@ class _FeatureHomeState extends State<FeatureHome>
 
   Widget _buildModuleContent() {
     final mod = _selectedModule;
-    if (mod == null) {
-      return _buildWorkflowOverview();
-    }
 
     if (_previewNeedsFinalizing &&
         mod != _Module.preprocess &&
@@ -4162,6 +4221,7 @@ class _FeatureHomeState extends State<FeatureHome>
       case _Module.epochs:
       case _Module.erpAnalysis:
         return InteractiveErpWorkspace(
+          showSidePanel: !_panelsHidden,
           key: ValueKey(
             'interactive-erp-${(_directInput ?? _preprocessed ?? _raw)?.path}',
           ),
@@ -4186,6 +4246,7 @@ class _FeatureHomeState extends State<FeatureHome>
         );
       case _Module.topoStats:
         return TopoStatsView(
+          showSidePanel: !_panelsHidden,
           key: const ValueKey('topostats'),
           featureFilePaths: _featureFilesForTopoStats,
           runLabel: 'Run TopoStats',
@@ -4200,181 +4261,21 @@ class _FeatureHomeState extends State<FeatureHome>
                   .firstOrNull,
         );
       case _Module.microstates:
-        return MicrostateAnalysisView(activeRecording: _activeRecording);
+        return MicrostateAnalysisView(
+          activeRecording: _activeRecording,
+          showSidePanel: !_panelsHidden,
+        );
     }
-  }
-
-  Widget _buildWorkflowOverview() {
-    final preset = _presets[_presetKey]!;
-    return ListView(
-      padding: const EdgeInsets.all(28),
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: _accentBlue.withValues(alpha: .14),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(preset.icon, color: _accentBlue),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    preset.label,
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    preset.description,
-                    style: const TextStyle(color: _textMuted, fontSize: 14),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 28),
-        const Text(
-          'Choose where to begin',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 6),
-        const Text(
-          'Modules share the active recording, but each can also be used independently.',
-          style: TextStyle(color: _textMuted, fontSize: 12),
-        ),
-        const SizedBox(height: 16),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final columns = constraints.maxWidth > 900
-                ? 3
-                : constraints.maxWidth > 560
-                ? 2
-                : 1;
-            final width = (constraints.maxWidth - (columns - 1) * 12) / columns;
-            return Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                for (final (index, module) in _orderedPipeline.indexed)
-                  SizedBox(
-                    width: width,
-                    child: InkWell(
-                      onTap: () => setState(() => _selectedModule = module),
-                      borderRadius: BorderRadius.circular(12),
-                      child: Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: _cardColor,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: _borderColor),
-                        ),
-                        child: Row(
-                          children: [
-                            CircleAvatar(
-                              backgroundColor: _moduleColor(
-                                module,
-                              ).withValues(alpha: .15),
-                              foregroundColor: _moduleColor(module),
-                              child: Icon(_moduleIcon(module), size: 19),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Text(
-                                        '${index + 1}.',
-                                        style: const TextStyle(
-                                          color: _textMuted,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 5),
-                                      Text(
-                                        _moduleLabel(module),
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    _moduleSubtitle(module),
-                                    style: const TextStyle(
-                                      color: _textMuted,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const Icon(
-                              Icons.arrow_forward_ios,
-                              size: 13,
-                              color: _textMuted,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            );
-          },
-        ),
-        if (_activeRecording == null) ...[
-          const SizedBox(height: 24),
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: _accentBlue.withValues(alpha: .08),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: _accentBlue.withValues(alpha: .25)),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.tips_and_updates_outlined, color: _accentBlue),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Text(
-                    'Start with Open Recording for a connected workflow, or open a standalone analysis module and choose files there.',
-                    style: TextStyle(color: _textMuted, fontSize: 12),
-                  ),
-                ),
-                FilledButton.icon(
-                  onPressed: _loadRaw,
-                  icon: const Icon(Icons.folder_open, size: 16),
-                  label: const Text('Open recording'),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ],
-    );
   }
 
   Widget _buildViewerLayout(_Module activeModule) {
     return Row(
       children: [
-        if (!_waveformMaximized && activeModule != _Module.sourceSpace)
+        if (!_panelsHidden && !_waveformMaximized && activeModule != _Module.sourceSpace)
           SizedBox(
             width: 280,
             child: Material(
-              color: _panelColor,
+              color: CcsTheme.resolve(_panelColor, background: true),
               child: ListView(
                 padding: const EdgeInsets.only(bottom: 4),
                 children: [
@@ -4388,8 +4289,8 @@ class _FeatureHomeState extends State<FeatureHome>
               ),
             ),
           ),
-        if (!_waveformMaximized && activeModule != _Module.sourceSpace)
-          const VerticalDivider(width: 1, color: _borderColor),
+        if (!_panelsHidden && !_waveformMaximized && activeModule != _Module.sourceSpace)
+           VerticalDivider(width: 1, color: CcsTheme.resolve(_borderColor, border: true)),
         Expanded(
           child: Stack(
             children: [
@@ -4403,7 +4304,7 @@ class _FeatureHomeState extends State<FeatureHome>
                             _raw,
                         sources: _source,
                         controls: _buildStage2Content(),
-                        showSidePanel: !_waveformMaximized,
+                        showSidePanel: !_panelsHidden && !_waveformMaximized,
                         customAtlas: _cfg.sourceModelPath.isNotEmpty,
                       )
                     : EegViewer(
@@ -4484,10 +4385,10 @@ class _FeatureHomeState extends State<FeatureHome>
   Widget _buildFeatureExtractionLayout() {
     return Row(
       children: [
-        SizedBox(
+        if (!_panelsHidden) SizedBox(
           width: 300,
           child: Material(
-            color: _panelColor,
+            color: CcsTheme.resolve(_panelColor, background: true),
             child: ListView(
               padding: const EdgeInsets.only(bottom: 4),
               children: [
@@ -4496,17 +4397,17 @@ class _FeatureHomeState extends State<FeatureHome>
                   padding: const EdgeInsets.all(12),
                   child: OutlinedButton.icon(
                     onPressed: _compileCsv,
-                    icon: const Icon(
+                    icon:  Icon(
                       Icons.table_chart,
                       size: 14,
-                      color: _accentPink,
+                      color: CcsTheme.resolve(_accentPink),
                     ),
-                    label: const Text(
+                    label:  Text(
                       'Compile CSVs…',
-                      style: TextStyle(color: _accentPink, fontSize: 12),
+                      style: TextStyle(color: CcsTheme.resolve(_accentPink), fontSize: 12),
                     ),
                     style: OutlinedButton.styleFrom(
-                      side: const BorderSide(color: _accentPink),
+                      side:  BorderSide(color: CcsTheme.resolve(_accentPink, border: true)),
                       padding: const EdgeInsets.symmetric(vertical: 9),
                     ),
                   ),
@@ -4515,7 +4416,7 @@ class _FeatureHomeState extends State<FeatureHome>
             ),
           ),
         ),
-        const VerticalDivider(width: 1, color: _borderColor),
+        if (!_panelsHidden)  VerticalDivider(width: 1, color: CcsTheme.resolve(_borderColor, border: true)),
         Expanded(
           child: _activeRecording != null
               ? EegViewer(
@@ -4560,12 +4461,12 @@ class _FeatureHomeState extends State<FeatureHome>
                       Icon(
                         Icons.equalizer,
                         size: 48,
-                        color: _textMuted.withValues(alpha: 0.3),
+                        color: CcsTheme.resolve(_textMuted.withValues(alpha: 0.3)),
                       ),
                       const SizedBox(height: 12),
-                      const Text(
+                       Text(
                         'Open EEG: EDF, XDF, BrainVision, SET, FIF, MAT or CCSEEG',
-                        style: TextStyle(color: _textMuted, fontSize: 13),
+                        style: TextStyle(color: CcsTheme.resolve(_textMuted), fontSize: 13),
                       ),
                     ],
                   ),
@@ -4596,6 +4497,7 @@ class _FeatureHomeState extends State<FeatureHome>
       _workspaceMaximized = false;
       _waveformMaximized = false;
       _sidebarCollapsed = false;
+      _chromeCollapsed = false;
       _selectedModule = _Module.plotsReport;
       _logVisible = false;
     });
@@ -4605,6 +4507,7 @@ class _FeatureHomeState extends State<FeatureHome>
     // Interactive figure identical to PlotFeaturesTopoStats_20260801.py
     // (line plots + e-TFCE topomaps), with PNG/PDF/CSV export.
     return TopoStatsView(
+      showSidePanel: !_panelsHidden,
       key: const ValueKey('plots-report'),
       onAttachMedia: _attachFeatureMedia,
       featureFilePaths: _clearedPlotSeeds == _featureFilesForTopoStats.join('|') ? const [] : _featureFilesForTopoStats,
@@ -4934,7 +4837,7 @@ class _FeatureHomeState extends State<FeatureHome>
                   icon: const Icon(Icons.clear_all, size: 13),
                   label: const Text('Clear All', style: TextStyle(fontSize: 11)),
                   style: TextButton.styleFrom(
-                    foregroundColor: Colors.redAccent,
+                    foregroundColor: CcsTheme.resolve(Colors.redAccent),
                     padding: const EdgeInsets.symmetric(horizontal: 6),
                     minimumSize: const Size(0, 24),
                   ),
@@ -5076,7 +4979,7 @@ class _FeatureHomeState extends State<FeatureHome>
                     _cfg.erpEpochFirst
                         ? 'Epoch → Preprocess cuts trials first so artifact cleaners only see task epochs.'
                         : 'Recommended: Preprocess → Epoch cleans continuous EEG first, avoiding filter edge artifacts around short trial windows.',
-                    style: const TextStyle(fontSize: 11, color: _textMuted),
+                    style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(_textMuted)),
                   ),
                   const SizedBox(height: 8),
                   OutlinedButton.icon(
@@ -5153,7 +5056,7 @@ class _FeatureHomeState extends State<FeatureHome>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Material(
-          color: _panelColor,
+          color: CcsTheme.resolve(_panelColor, background: true),
           child: InkWell(
             onTap: () => setState(() => _channelsExpanded = !_channelsExpanded),
             child: Padding(
@@ -5161,13 +5064,13 @@ class _FeatureHomeState extends State<FeatureHome>
               child: Row(
                 children: [
                   const SizedBox(width: 29),
-                  const Icon(Icons.tune, size: 13, color: _accentPink),
+                   Icon(Icons.tune, size: 13, color: CcsTheme.resolve(_accentPink)),
                   const SizedBox(width: 4),
-                  const Expanded(
+                   Expanded(
                     child: Text(
                       'CHANNEL TYPES',
                       style: TextStyle(
-                        color: _accentPink,
+                        color: CcsTheme.resolve(_accentPink),
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
                         letterSpacing: 0.8,
@@ -5177,13 +5080,13 @@ class _FeatureHomeState extends State<FeatureHome>
                   if (labels.isNotEmpty)
                     Text(
                       '${_channels.eegCount}/${labels.length} EEG',
-                      style: const TextStyle(color: _textMuted, fontSize: 10),
+                      style:  TextStyle(color: CcsTheme.resolve(_textMuted), fontSize: 10),
                     ),
                   const SizedBox(width: 6),
                   Icon(
                     _channelsExpanded ? Icons.expand_less : Icons.expand_more,
                     size: 16,
-                    color: _textMuted,
+                    color: CcsTheme.resolve(_textMuted),
                   ),
                 ],
               ),
@@ -5194,9 +5097,9 @@ class _FeatureHomeState extends State<FeatureHome>
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
             child: labels.isEmpty
-                ? const Text(
+                ?  Text(
                     'Load a recording to detect channel types.',
-                    style: TextStyle(color: _textMuted, fontSize: 11),
+                    style: TextStyle(color: CcsTheme.resolve(_textMuted), fontSize: 11),
                   )
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -5208,8 +5111,8 @@ class _FeatureHomeState extends State<FeatureHome>
                               _channels.hasOverrides
                                   ? 'Auto-detected, with your overrides'
                                   : 'Auto-detected from channel names',
-                              style: const TextStyle(
-                                color: _textMuted,
+                              style:  TextStyle(
+                                color: CcsTheme.resolve(_textMuted),
                                 fontSize: 10.5,
                               ),
                             ),
@@ -5224,7 +5127,7 @@ class _FeatureHomeState extends State<FeatureHome>
                               style: TextButton.styleFrom(
                                 padding: EdgeInsets.zero,
                                 minimumSize: const Size(46, 24),
-                                foregroundColor: _accentAmber,
+                                foregroundColor: CcsTheme.resolve(_accentAmber),
                               ),
                               child: const Text(
                                 'Reset',
@@ -5237,7 +5140,7 @@ class _FeatureHomeState extends State<FeatureHome>
                       Container(
                         constraints: const BoxConstraints(maxHeight: 240),
                         decoration: BoxDecoration(
-                          color: _bgColor,
+                          color: CcsTheme.resolve(_bgColor, background: true),
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(color: _borderColor),
                         ),
@@ -5269,7 +5172,7 @@ class _FeatureHomeState extends State<FeatureHome>
                                           ? Icons.check_box
                                           : Icons.check_box_outline_blank,
                                       size: 14,
-                                      color: isEeg ? _accentGreen : _textMuted,
+                                      color: CcsTheme.resolve(isEeg ? _accentGreen : _textMuted),
                                     ),
                                     const SizedBox(width: 6),
                                     Expanded(
@@ -5278,9 +5181,9 @@ class _FeatureHomeState extends State<FeatureHome>
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
                                           fontSize: 11.5,
-                                          color: isEeg
+                                          color: CcsTheme.resolve(isEeg
                                               ? _textColor
-                                              : _textMuted,
+                                              : _textMuted),
                                         ),
                                       ),
                                     ),
@@ -5296,11 +5199,11 @@ class _FeatureHomeState extends State<FeatureHome>
                         ),
                       ),
                       const SizedBox(height: 4),
-                      const Text(
+                       Text(
                         'Unticked channels are excluded from bad-channel '
                         'detection, interpolation and the average reference.',
                         style: TextStyle(
-                          color: _textMuted,
+                          color: CcsTheme.resolve(_textMuted),
                           fontSize: 10,
                           height: 1.4,
                         ),
@@ -5308,7 +5211,7 @@ class _FeatureHomeState extends State<FeatureHome>
                     ],
                   ),
           ),
-        const Divider(color: _borderColor, height: 1, thickness: 1),
+         Divider(color: CcsTheme.resolve(_borderColor, border: true), height: 1, thickness: 1),
       ],
     );
   }
@@ -5356,7 +5259,7 @@ class _FeatureHomeState extends State<FeatureHome>
                   '${_cfg.sourceModelPath.trim().isEmpty ? 'DK68 (68 ROIs)' : 'Custom atlas'} · '
                   'fixed normals · λ² = ${(1.0 / (_cfg.sourceSnr * _cfg.sourceSnr)).toStringAsFixed(4)} · '
                   '${_cfg.sourceMethod == 'lcmv' ? '5% reg. data cov' : 'identity noise cov'}',
-                  style: const TextStyle(fontSize: 10.5, color: _textSecondary, height: 1.3),
+                  style:  TextStyle(fontSize: 10.5, color: CcsTheme.resolve(_textSecondary), height: 1.3),
                 ),
               ),
               Align(
@@ -5420,9 +5323,9 @@ class _FeatureHomeState extends State<FeatureHome>
               icon: const Icon(Icons.save_outlined),
               label: const Text('Save source recording…'),
             ),
-          const Text(
+           Text(
             'Model results are cached. Display and head-plot controls are below.',
-            style: TextStyle(fontSize: 11, color: _textMuted),
+            style: TextStyle(fontSize: 11, color: CcsTheme.resolve(_textMuted)),
           ),
         ],
       ),
@@ -5494,7 +5397,7 @@ class _FeatureHomeState extends State<FeatureHome>
                 style: TextStyle(fontSize: 11),
               ),
               style: TextButton.styleFrom(
-                foregroundColor: _accentAmber,
+                foregroundColor: CcsTheme.resolve(_accentAmber),
                 padding: EdgeInsets.zero,
                 minimumSize: const Size(0, 26),
               ),
@@ -5599,9 +5502,9 @@ class _FeatureHomeState extends State<FeatureHome>
                 style: TextStyle(fontSize: 12),
               ),
               style: OutlinedButton.styleFrom(
-                foregroundColor: CcsTheme.accentCyan,
+                foregroundColor: CcsTheme.resolve(CcsTheme.accentCyan),
                 side: BorderSide(
-                  color: CcsTheme.accentCyan.withValues(alpha: 0.5),
+                  color: CcsTheme.resolve(CcsTheme.accentCyan.withValues(alpha: 0.5), border: true),
                 ),
                 padding: const EdgeInsets.symmetric(vertical: 9),
               ),
@@ -5618,8 +5521,8 @@ class _FeatureHomeState extends State<FeatureHome>
                 style: TextStyle(fontSize: 12),
               ),
               style: OutlinedButton.styleFrom(
-                foregroundColor: _accentAmber,
-                side: BorderSide(color: _accentAmber.withValues(alpha: 0.5)),
+                foregroundColor: CcsTheme.resolve(_accentAmber),
+                side: BorderSide(color: CcsTheme.resolve(_accentAmber.withValues(alpha: 0.5), border: true)),
                 padding: const EdgeInsets.symmetric(vertical: 9),
               ),
             ),
@@ -5661,7 +5564,7 @@ class _FeatureHomeState extends State<FeatureHome>
       summary,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(fontSize: 11, color: _textMuted),
+      style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(_textMuted)),
     ),
     children: children,
   );
@@ -5742,9 +5645,9 @@ class _FeatureHomeState extends State<FeatureHome>
               ? 'Default recording montage'
               : '${_batchChannels!.names.values.where((n) => n.isNotEmpty).length} channels mapped',
           [
-            const Text(
+             Text(
               'Align channel names and montage layout first (e.g. mapping LiveAmp 32 generic pinouts or standard 10-20 electrodes).',
-              style: TextStyle(color: _textMuted, fontSize: 11),
+              style: TextStyle(color: CcsTheme.resolve(_textMuted), fontSize: 11),
             ),
             const SizedBox(height: 8),
             Wrap(
@@ -5760,8 +5663,8 @@ class _FeatureHomeState extends State<FeatureHome>
                         : 'Edit Channel Mapping (${_batchChannels!.names.values.where((n) => n.isNotEmpty).length} mapped)…',
                   ),
                   style: FilledButton.styleFrom(
-                    backgroundColor: _accentPurple,
-                    foregroundColor: Colors.white,
+                    backgroundColor: CcsTheme.resolve(_accentPurple, background: true),
+                    foregroundColor: CcsTheme.resolve(Colors.white),
                   ),
                 ),
                 if (_batchChannels != null)
@@ -5790,7 +5693,7 @@ class _FeatureHomeState extends State<FeatureHome>
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(
                   '✓ ${_batchChannels!.names.values.where((n) => n.isNotEmpty).length} EEG channels selected; mapping applies before referencing and cleaning.',
-                  style: const TextStyle(color: _accentGreen, fontSize: 11),
+                  style:  TextStyle(color: CcsTheme.resolve(_accentGreen), fontSize: 11),
                 ),
               ),
             if ((_directInput ?? _raw) != null &&
@@ -5803,7 +5706,7 @@ class _FeatureHomeState extends State<FeatureHome>
                   return Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: CcsTheme.accentAmber.withValues(alpha: 0.1),
+                      color: CcsTheme.resolve(CcsTheme.accentAmber.withValues(alpha: 0.1), background: true),
                       borderRadius: BorderRadius.circular(6),
                       border: Border.all(
                         color: CcsTheme.accentAmber.withValues(alpha: 0.45),
@@ -5814,8 +5717,8 @@ class _FeatureHomeState extends State<FeatureHome>
                       children: [
                         Text(
                           '⚠ ${unloc.length} non-EEG / unlocated channel(s): ${unloc.join(', ')}',
-                          style: const TextStyle(
-                            color: CcsTheme.accentAmber,
+                          style:  TextStyle(
+                            color: CcsTheme.resolve(CcsTheme.accentAmber),
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
                           ),
@@ -5864,16 +5767,16 @@ class _FeatureHomeState extends State<FeatureHome>
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
-                    color: _accentBlue.withValues(alpha: 0.12),
+                    color: CcsTheme.resolve(_accentBlue.withValues(alpha: 0.12), background: true),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: _accentBlue.withValues(alpha: 0.3)),
                   ),
                   child: Text(
                     '${_appliedPreviewSteps.length} applied · ${_stepSelection.length} selected',
-                    style: const TextStyle(
+                    style:  TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: _accentBlue,
+                      color: CcsTheme.resolve(_accentBlue),
                     ),
                   ),
                 ),
@@ -5939,11 +5842,11 @@ class _FeatureHomeState extends State<FeatureHome>
             ),
           ),
         if (!_batchMaximized)
-          const Padding(
+           Padding(
             padding: EdgeInsets.symmetric(vertical: 8),
             child: Text(
               'Apply steps to review their effect. Finalise saves the exact displayed signal as your analysis copy; it reuses the cache and never repeats cleaning. Following steps use that saved copy. Changing applied steps requires finalising the new signal.',
-              style: TextStyle(fontSize: 11, color: _textMuted),
+              style: TextStyle(fontSize: 11, color: CcsTheme.resolve(_textMuted)),
             ),
           ),
         if (!_batchMaximized)
@@ -6180,34 +6083,34 @@ class _FeatureHomeState extends State<FeatureHome>
                       width: double.infinity,
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: _panelColor,
+                        color: CcsTheme.resolve(_panelColor, background: true),
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(color: _borderColor),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
+                           Text(
                             'Bad Channel Table (Auto & Manual)',
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.bold,
-                              color: _textColor,
+                              color: CcsTheme.resolve(_textColor),
                             ),
                           ),
                           const SizedBox(height: 4),
                           Text(
                             'Auto detected: ${autoBad.isEmpty ? "None" : autoBad.join(", ")}',
-                            style: const TextStyle(
+                            style:  TextStyle(
                               fontSize: 11,
-                              color: _accentAmber,
+                              color: CcsTheme.resolve(_accentAmber),
                             ),
                           ),
                           Text(
                             'Manual rejected: ${_cfg.manualBadChannels.isEmpty ? "None" : _cfg.manualBadChannels.join(", ")}',
-                            style: const TextStyle(
+                            style:  TextStyle(
                               fontSize: 11,
-                              color: CcsTheme.accentRed,
+                              color: CcsTheme.resolve(CcsTheme.accentRed),
                             ),
                           ),
                         ],
@@ -6225,7 +6128,7 @@ class _FeatureHomeState extends State<FeatureHome>
                               selected: _cfg.manualBadChannels.any(
                                 (b) => b.toUpperCase() == ch.toUpperCase(),
                               ),
-                              selectedColor: Colors.redAccent.withValues(alpha: 0.35),
+                              selectedColor: CcsTheme.resolve(Colors.redAccent.withValues(alpha: 0.35), background: true),
                               visualDensity: VisualDensity.compact,
                               onSelected: (sel) => setState(() {
                                 _cfg.manualBadChannels.removeWhere(
@@ -6742,23 +6645,23 @@ class _FeatureHomeState extends State<FeatureHome>
             margin: const EdgeInsets.only(bottom: 8),
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: _accentGreen.withOpacity(0.08),
+              color: CcsTheme.resolve(_accentGreen.withOpacity(0.08), background: true),
               borderRadius: BorderRadius.circular(6),
               border: Border.all(color: _accentGreen.withOpacity(0.35)),
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.link, size: 16, color: _accentGreen),
+                 Icon(Icons.link, size: 16, color: CcsTheme.resolve(_accentGreen)),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                       Text(
                         'Inherited Preprocessing Epochs',
                         style: TextStyle(
-                          color: _accentGreen,
+                          color: CcsTheme.resolve(_accentGreen),
                           fontWeight: FontWeight.bold,
                           fontSize: 11,
                         ),
@@ -6768,8 +6671,8 @@ class _FeatureHomeState extends State<FeatureHome>
                         _cfg.stimEpochs
                             ? 'Using event-based trials defined in Stage 1 (${_cfg.stimMarkerGroups.length} groups, ${_cfg.stimTmin} to ${_cfg.stimTmax} s). Primary trial boundaries are preserved.'
                             : 'Using fixed-length windows defined in Stage 1 (${_cfg.preprocessingEpochSeconds} s windows, ${_cfg.preprocessingOverlapSeconds} s overlap). Primary boundaries are preserved.',
-                        style: const TextStyle(
-                          color: _textColor,
+                        style:  TextStyle(
+                          color: CcsTheme.resolve(_textColor),
                           fontSize: 11,
                         ),
                       ),
@@ -6794,9 +6697,9 @@ class _FeatureHomeState extends State<FeatureHome>
                   : 'Must fit inside trial duration',
             ),
             _field(_epochOverlap, 'Subepoch overlap (s)', suffix: 's'),
-            const Text(
+             Text(
               'Subepochs fit inside each parent epoch; parent event tags and trial boundaries are preserved.',
-              style: TextStyle(color: _textMuted, fontSize: 11),
+              style: TextStyle(color: CcsTheme.resolve(_textMuted), fontSize: 11),
             ),
           ],
         ] else if (isEpochedInput) ...[
@@ -6810,6 +6713,16 @@ class _FeatureHomeState extends State<FeatureHome>
           ),
           if (_cfg.subepochExisting) ...[
             _field(_epoch, 'Subepoch length (s)', suffix: 's'),
+          TextField(
+            controller: _featureWindows,
+            enabled: !_running,
+            decoration: const InputDecoration(
+              labelText: 'Multiple window lengths (s)',
+              hintText: '1, 2, 4, 8, 16',
+              helperText: 'Optional. Combines results into one table with a window length column.',
+              helperMaxLines: 3,
+            ),
+          ),
             _field(_epochOverlap, 'Subepoch overlap (s)', suffix: 's'),
             const Text(
               'Subepochs must fit inside each parent epoch; epochs are never joined.',
@@ -6817,6 +6730,16 @@ class _FeatureHomeState extends State<FeatureHome>
           ],
         ] else ...[
           _field(_epoch, 'Epoch length (s)', suffix: 's'),
+          TextField(
+            controller: _featureWindows,
+            enabled: !_running,
+            decoration: const InputDecoration(
+              labelText: 'Multiple window lengths (s)',
+              hintText: '1, 2, 4, 8, 16',
+              helperText: 'Optional. Combines results into one table with a window length column.',
+              helperMaxLines: 3,
+            ),
+          ),
           _field(_epochOverlap, 'Epoch overlap (s)', suffix: 's'),
           if (_batchMaximized &&
               (!_batchFeatUsePrep || _batchPreprocessedInput)) ...[
@@ -6846,8 +6769,8 @@ class _FeatureHomeState extends State<FeatureHome>
             const SizedBox(height: 6),
             DropdownButtonFormField<DurationMode>(
               value: _cfg.mode,
-              dropdownColor: _cardColor,
-              style: const TextStyle(color: _textColor, fontSize: 12),
+              dropdownColor: CcsTheme.resolve(_cardColor, background: true),
+              style:  TextStyle(color: CcsTheme.resolve(_textColor), fontSize: 12),
               decoration: const InputDecoration(labelText: 'Duration mode'),
               items: DurationMode.values
                   .map(
@@ -6959,11 +6882,11 @@ class _FeatureHomeState extends State<FeatureHome>
           const SizedBox(height: 6),
           ..._connectivityFamilyWidgets(),
           if (!_cfg.anyFeature)
-            const Padding(
+             Padding(
               padding: EdgeInsets.only(top: 6),
               child: Text(
                 'Select at least one family.',
-                style: TextStyle(color: Color(0xFFEF4444), fontSize: 11),
+                style: TextStyle(color: CcsTheme.resolve(Color(0xFFEF4444)), fontSize: 11),
               ),
             ),
         ],
@@ -6985,7 +6908,7 @@ class _FeatureHomeState extends State<FeatureHome>
     padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
     decoration: BoxDecoration(
       border: Border(
-        left: BorderSide(color: _accentGreen.withOpacity(.6), width: 2),
+        left: BorderSide(color: CcsTheme.resolve(_accentGreen.withOpacity(.6), border: true), width: 2),
       ),
     ),
     child: Column(
@@ -6996,7 +6919,7 @@ class _FeatureHomeState extends State<FeatureHome>
 
   Widget _hint(String text, {Color color = _textMuted}) => Padding(
     padding: const EdgeInsets.only(bottom: 4),
-    child: Text(text, style: TextStyle(fontSize: 11, color: color)),
+    child: Text(text, style: TextStyle(fontSize: 11, color: CcsTheme.resolve(color))),
   );
 
   Widget _directionTag(bool directed) => Padding(
@@ -7009,7 +6932,7 @@ class _FeatureHomeState extends State<FeatureHome>
         fontSize: 9.5,
         letterSpacing: .4,
         fontWeight: FontWeight.w600,
-        color: directed ? const Color(0xFFF59E0B) : const Color(0xFF38BDF8),
+        color: CcsTheme.resolve(directed ? const Color(0xFFF59E0B) : const Color(0xFF38BDF8)),
       ),
     ),
   );
@@ -7086,7 +7009,7 @@ class _FeatureHomeState extends State<FeatureHome>
             Expanded(
               child: Text(
                 '$title · ${name.isEmpty ? (selected.isEmpty ? "default" : "custom") : name} · ${shown.length} ch',
-                style: const TextStyle(fontSize: 12, color: _textColor),
+                style:  TextStyle(fontSize: 12, color: CcsTheme.resolve(_textColor)),
               ),
             ),
             PopupMenuButton<String>(
@@ -7295,7 +7218,7 @@ class _FeatureHomeState extends State<FeatureHome>
               Container(
                 padding: const EdgeInsets.all(6),
                 decoration: BoxDecoration(
-                  color: const Color(0x1A38BDF8),
+                  color: CcsTheme.resolve(const Color(0x1A38BDF8), background: true),
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
@@ -7617,7 +7540,7 @@ class _FeatureHomeState extends State<FeatureHome>
                   const SizedBox(height: 6),
                   Text(
                     'Found ${queued.length} recording(s) to queue in $targetProfile Batch.',
-                    style: const TextStyle(fontSize: 12, color: _accentGreen, fontWeight: FontWeight.w600),
+                    style:  TextStyle(fontSize: 12, color: CcsTheme.resolve(_accentGreen), fontWeight: FontWeight.w600),
                   ),
                   CheckboxListTile(
                     dense: true,
@@ -7676,10 +7599,12 @@ class _FeatureHomeState extends State<FeatureHome>
   Widget _buildBatchBar({bool fillAvailable = false}) => SizedBox(
     height: fillAvailable ? null : 320,
     child: BatchProfilesView(
+      hideHeader: _chromeCollapsed,
       profile: _batchProfile,
       onChanged: (v) => setState(() => _batchProfile = v),
       eeg: _buildEegBatchBar(fillAvailable: true),
       erp: ErpWorkbenchView(
+        compactLayout: _panelsHidden,
         key: ValueKey('erp-batch-profile-$_erpBatchTransferRevision'),
         config: _cfg,
         extraFiles: _erpBatchTransferredFiles,
@@ -7708,9 +7633,9 @@ class _FeatureHomeState extends State<FeatureHome>
   Widget _buildEegBatchBar({bool fillAvailable = false}) {
     return Container(
       height: fillAvailable ? null : 320,
-      decoration: const BoxDecoration(
-        color: _panelColor,
-        border: Border(top: BorderSide(color: _borderColor)),
+      decoration:  BoxDecoration(
+        color: CcsTheme.resolve(_panelColor, background: true),
+        border: Border(top: BorderSide(color: CcsTheme.resolve(_borderColor, border: true))),
       ),
       child: Column(
         children: [
@@ -7721,16 +7646,16 @@ class _FeatureHomeState extends State<FeatureHome>
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Row(
                 children: [
-                  const Icon(
+                   Icon(
                     Icons.queue_play_next,
                     size: 13,
-                    color: _accentBlue,
+                    color: CcsTheme.resolve(_accentBlue),
                   ),
                   const SizedBox(width: 6),
-                  const Text(
+                   Text(
                     'BATCH QUEUE',
                     style: TextStyle(
-                      color: _accentBlue,
+                      color: CcsTheme.resolve(_accentBlue),
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 0.8,
@@ -7739,7 +7664,7 @@ class _FeatureHomeState extends State<FeatureHome>
                   const SizedBox(width: 12),
                   Text(
                     '${(_batchPreprocessedInput ? _batchFeatFiles : _batchPrepFiles).length} files queued',
-                    style: const TextStyle(color: _textMuted, fontSize: 11),
+                    style:  TextStyle(color: CcsTheme.resolve(_textMuted), fontSize: 11),
                   ),
                   const Spacer(),
                   if (!_running &&
@@ -7751,7 +7676,7 @@ class _FeatureHomeState extends State<FeatureHome>
                       icon: const Icon(Icons.clear_all, size: 15),
                       label: const Text('Clear Queue', style: TextStyle(fontSize: 11)),
                       style: TextButton.styleFrom(
-                        foregroundColor: Colors.redAccent,
+                        foregroundColor: CcsTheme.resolve(Colors.redAccent),
                         padding: const EdgeInsets.symmetric(horizontal: 8),
                       ),
                     ),
@@ -7784,7 +7709,7 @@ class _FeatureHomeState extends State<FeatureHome>
                         style: TextStyle(fontSize: 11),
                       ),
                       style: TextButton.styleFrom(
-                        foregroundColor: Colors.redAccent,
+                        foregroundColor: CcsTheme.resolve(Colors.redAccent),
                       ),
                     )
                   else ...[
@@ -7818,8 +7743,8 @@ class _FeatureHomeState extends State<FeatureHome>
                           style: const TextStyle(fontSize: 11),
                         ),
                         style: FilledButton.styleFrom(
-                          backgroundColor: _accentGreen,
-                          foregroundColor: Colors.white,
+                          backgroundColor: CcsTheme.resolve(_accentGreen, background: true),
+                          foregroundColor: CcsTheme.resolve(Colors.white),
                           disabledBackgroundColor: _cardColor,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 12,
@@ -7832,7 +7757,7 @@ class _FeatureHomeState extends State<FeatureHome>
                   const SizedBox(width: 8),
                   IconButton(
                     tooltip: 'Close batch workspace',
-                    icon: const Icon(Icons.close, size: 17, color: _textMuted),
+                    icon:  Icon(Icons.close, size: 17, color: CcsTheme.resolve(_textMuted)),
                     onPressed: () => setState(() {
                       _batchMaximized = false;
                     }),
@@ -7846,7 +7771,7 @@ class _FeatureHomeState extends State<FeatureHome>
               ),
             ),
           ),
-          const Divider(color: _borderColor, height: 1),
+           Divider(color: CcsTheme.resolve(_borderColor, border: true), height: 1),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             child: _infoBox(
@@ -7862,16 +7787,16 @@ class _FeatureHomeState extends State<FeatureHome>
             margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: _cardColor,
+              color: CcsTheme.resolve(_cardColor, background: true),
               borderRadius: BorderRadius.circular(8),
               border: Border.all(color: _borderColor),
             ),
             child: Row(
               children: [
-                const Icon(
+                 Icon(
                   Icons.folder_shared_outlined,
                   size: 18,
-                  color: _accentBlue,
+                  color: CcsTheme.resolve(_accentBlue),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -7879,10 +7804,10 @@ class _FeatureHomeState extends State<FeatureHome>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Text(
+                       Text(
                         'BATCH OUTPUT DIRECTORY (ALL STAGES)',
                         style: TextStyle(
-                          color: _accentBlue,
+                          color: CcsTheme.resolve(_accentBlue),
                           fontSize: 10,
                           fontWeight: FontWeight.bold,
                           letterSpacing: 0.6,
@@ -7893,9 +7818,9 @@ class _FeatureHomeState extends State<FeatureHome>
                         _batchGlobalOutputDir ??
                             'Next to source files (default for each recording)',
                         style: TextStyle(
-                          color: _batchGlobalOutputDir == null
+                          color: CcsTheme.resolve(_batchGlobalOutputDir == null
                               ? _textMuted
-                              : _textColor,
+                              : _textColor),
                           fontSize: 12,
                           fontWeight: _batchGlobalOutputDir == null
                               ? FontWeight.normal
@@ -7942,7 +7867,7 @@ class _FeatureHomeState extends State<FeatureHome>
                   const SizedBox(width: 6),
                   IconButton(
                     tooltip: 'Reset to next to source files',
-                    icon: const Icon(Icons.clear, size: 16, color: _textMuted),
+                    icon:  Icon(Icons.clear, size: 16, color: CcsTheme.resolve(_textMuted)),
                     onPressed: _running
                         ? null
                         : () => setState(() {
@@ -8139,7 +8064,7 @@ class _FeatureHomeState extends State<FeatureHome>
       margin: const EdgeInsets.fromLTRB(16, 4, 16, 6),
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: _panelColor,
+        color: CcsTheme.resolve(_panelColor, background: true),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: _borderColor),
       ),
@@ -8147,9 +8072,9 @@ class _FeatureHomeState extends State<FeatureHome>
         children: [
           for (var i = 0; i < stages.length; i++) ...[
             if (i > 0)
-              const Padding(
+               Padding(
                 padding: EdgeInsets.symmetric(horizontal: 2),
-                child: Icon(Icons.chevron_right, size: 16, color: _borderColor),
+                child: Icon(Icons.chevron_right, size: 16, color: CcsTheme.resolve(_borderColor)),
               ),
             Expanded(
               child: InkWell(
@@ -8164,9 +8089,9 @@ class _FeatureHomeState extends State<FeatureHome>
                     vertical: 7,
                   ),
                   decoration: BoxDecoration(
-                    color: _batchActiveStage == stages[i].index
+                    color: CcsTheme.resolve(_batchActiveStage == stages[i].index
                         ? stages[i].color.withOpacity(0.14)
-                        : Colors.transparent,
+                        : Colors.transparent, background: true),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
                       color: _batchActiveStage == stages[i].index
@@ -8181,11 +8106,11 @@ class _FeatureHomeState extends State<FeatureHome>
                       Icon(
                         stages[i].icon,
                         size: 14,
-                        color: stages[i].enabled
+                        color: CcsTheme.resolve(stages[i].enabled
                             ? (_batchActiveStage == stages[i].index
                                   ? stages[i].color
                                   : _textMuted)
-                            : _borderColor,
+                            : _borderColor),
                       ),
                       const SizedBox(width: 6),
                       Flexible(
@@ -8193,11 +8118,11 @@ class _FeatureHomeState extends State<FeatureHome>
                           stages[i].title,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: stages[i].enabled
+                            color: CcsTheme.resolve(stages[i].enabled
                                 ? (_batchActiveStage == stages[i].index
                                       ? _textColor
                                       : _textMuted)
-                                : _borderColor,
+                                : _borderColor),
                             fontWeight: _batchActiveStage == stages[i].index
                                 ? FontWeight.bold
                                 : FontWeight.normal,
@@ -8212,17 +8137,17 @@ class _FeatureHomeState extends State<FeatureHome>
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: !stages[i].stageActive
+                          color: CcsTheme.resolve(!stages[i].stageActive
                               ? _accentAmber.withOpacity(0.14)
-                              : stages[i].color.withOpacity(0.14),
+                              : stages[i].color.withOpacity(0.14), background: true),
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
                           stages[i].badge,
                           style: TextStyle(
-                            color: !stages[i].stageActive
+                            color: CcsTheme.resolve(!stages[i].stageActive
                                 ? _accentAmber
-                                : stages[i].color,
+                                : stages[i].color),
                             fontSize: 9.5,
                             fontWeight: FontWeight.w600,
                           ),
@@ -8259,18 +8184,18 @@ class _FeatureHomeState extends State<FeatureHome>
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
             decoration: BoxDecoration(
-              color: _cardColor,
+              color: CcsTheme.resolve(_cardColor, background: true),
               borderRadius: BorderRadius.circular(4),
               border: Border.all(color: _accentPurple.withValues(alpha: 0.4)),
             ),
-            child: const Row(
+            child:  Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.folder_open, size: 12, color: _accentPurple),
+                Icon(Icons.folder_open, size: 12, color: CcsTheme.resolve(_accentPurple)),
                 SizedBox(width: 4),
                 Text(
                   'Load',
-                  style: TextStyle(fontSize: 10, color: _textSecondary),
+                  style: TextStyle(fontSize: 10, color: CcsTheme.resolve(_textSecondary)),
                 ),
               ],
             ),
@@ -8286,18 +8211,18 @@ class _FeatureHomeState extends State<FeatureHome>
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
             decoration: BoxDecoration(
-              color: _cardColor,
+              color: CcsTheme.resolve(_cardColor, background: true),
               borderRadius: BorderRadius.circular(4),
               border: Border.all(color: _accentPurple.withValues(alpha: 0.4)),
             ),
-            child: const Row(
+            child:  Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.save_outlined, size: 12, color: _accentPurple),
+                Icon(Icons.save_outlined, size: 12, color: CcsTheme.resolve(_accentPurple)),
                 SizedBox(width: 4),
                 Text(
                   'Save',
-                  style: TextStyle(fontSize: 10, color: _textSecondary),
+                  style: TextStyle(fontSize: 10, color: CcsTheme.resolve(_textSecondary)),
                 ),
               ],
             ),
@@ -8318,18 +8243,18 @@ class _FeatureHomeState extends State<FeatureHome>
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
               decoration: BoxDecoration(
-                color: _cardColor,
+                color: CcsTheme.resolve(_cardColor, background: true),
                 borderRadius: BorderRadius.circular(4),
                 border: Border.all(color: _accentBlue.withValues(alpha: 0.45)),
               ),
-              child: const Row(
+              child:  Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.fact_check_outlined, size: 12, color: _accentBlue),
+                  Icon(Icons.fact_check_outlined, size: 12, color: CcsTheme.resolve(_accentBlue)),
                   SizedBox(width: 4),
                   Text(
                     'Outcomes',
-                    style: TextStyle(fontSize: 10, color: _textSecondary),
+                    style: TextStyle(fontSize: 10, color: CcsTheme.resolve(_textSecondary)),
                   ),
                 ],
               ),
@@ -8541,13 +8466,13 @@ class _FeatureHomeState extends State<FeatureHome>
   );
 
   Widget _buildBatchStage4Card({VoidCallback? onPrevious}) => Material(
-    color: _cardColor,
+    color: CcsTheme.resolve(_cardColor, background: true),
     borderRadius: BorderRadius.circular(8),
     clipBehavior: Clip.antiAlias,
     child: Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: _cardColor,
+        color: CcsTheme.resolve(_cardColor, background: true),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: _borderColor),
       ),
@@ -8557,20 +8482,20 @@ class _FeatureHomeState extends State<FeatureHome>
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              color: _accentBlue.withOpacity(0.08),
+              color: CcsTheme.resolve(_accentBlue.withOpacity(0.08), background: true),
               borderRadius: BorderRadius.circular(6),
-              border: const Border(bottom: BorderSide(color: _borderColor)),
+              border:  Border(bottom: BorderSide(color: CcsTheme.resolve(_borderColor, border: true))),
             ),
-            child: const Row(
+            child:  Row(
               children: [
-                Icon(Icons.groups, size: 16, color: _accentBlue),
+                Icon(Icons.groups, size: 16, color: CcsTheme.resolve(_accentBlue)),
                 SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     'Stage 4: Group Statistics (LMM & GLM)',
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: _accentBlue,
+                      color: CcsTheme.resolve(_accentBlue),
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
                     ),
@@ -8598,26 +8523,26 @@ class _FeatureHomeState extends State<FeatureHome>
           ),
           if (_batchResultCsvs.isNotEmpty) ...[
             const SizedBox(height: 12),
-            const Text(
+             Text(
               'BATCH FEATURE RESULTS AVAILABLE:',
               style: TextStyle(
                 fontSize: 10,
                 fontWeight: FontWeight.bold,
-                color: _textMuted,
+                color: CcsTheme.resolve(_textMuted),
               ),
             ),
             const SizedBox(height: 4),
             Text(
               '${_batchResultCsvs.length} feature result CSVs ready for statistical modeling.',
-              style: const TextStyle(fontSize: 11, color: _textColor),
+              style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(_textColor)),
             ),
           ],
           const Spacer(),
           Container(
             width: double.infinity,
             padding: const EdgeInsets.only(top: 12),
-            decoration: const BoxDecoration(
-              border: Border(top: BorderSide(color: _borderColor)),
+            decoration:  BoxDecoration(
+              border: Border(top: BorderSide(color: CcsTheme.resolve(_borderColor, border: true))),
             ),
             child: Row(
               children: [
@@ -8635,8 +8560,8 @@ class _FeatureHomeState extends State<FeatureHome>
                     icon: const Icon(Icons.groups, size: 16),
                     label: const Text('Open Group Analysis Workbench'),
                     style: FilledButton.styleFrom(
-                      backgroundColor: _accentBlue,
-                      foregroundColor: Colors.white,
+                      backgroundColor: CcsTheme.resolve(_accentBlue, background: true),
+                      foregroundColor: CcsTheme.resolve(Colors.white),
                       padding: const EdgeInsets.symmetric(vertical: 11),
                     ),
                   ),
@@ -8677,7 +8602,7 @@ class _FeatureHomeState extends State<FeatureHome>
   }) {
     final linked = usePrevious == true;
     return Material(
-      color: _cardColor,
+      color: CcsTheme.resolve(_cardColor, background: true),
       borderRadius: BorderRadius.circular(8),
       clipBehavior: Clip.antiAlias,
       child: Container(
@@ -8691,15 +8616,15 @@ class _FeatureHomeState extends State<FeatureHome>
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.08),
-                border: const Border(bottom: BorderSide(color: _borderColor)),
+                color: CcsTheme.resolve(color.withValues(alpha: 0.08), background: true),
+                border:  Border(bottom: BorderSide(color: CcsTheme.resolve(_borderColor, border: true))),
               ),
               child: Row(
                 children: [
                   Icon(
                     icon,
                     size: 16,
-                    color: stageEnabled ? color : _textMuted,
+                    color: CcsTheme.resolve(stageEnabled ? color : _textMuted),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -8707,7 +8632,7 @@ class _FeatureHomeState extends State<FeatureHome>
                       title,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: stageEnabled ? color : _textMuted,
+                        color: CcsTheme.resolve(stageEnabled ? color : _textMuted),
                         fontSize: 13,
                         fontWeight: FontWeight.bold,
                       ),
@@ -8730,9 +8655,9 @@ class _FeatureHomeState extends State<FeatureHome>
                             vertical: 3,
                           ),
                           decoration: BoxDecoration(
-                            color: stageEnabled
+                            color: CcsTheme.resolve(stageEnabled
                                 ? color.withOpacity(0.14)
-                                : _panelColor,
+                                : _panelColor, background: true),
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(
                               color: stageEnabled
@@ -8748,7 +8673,7 @@ class _FeatureHomeState extends State<FeatureHome>
                                     ? Icons.check_circle
                                     : Icons.do_not_disturb_on,
                                 size: 13,
-                                color: stageEnabled ? color : _textMuted,
+                                color: CcsTheme.resolve(stageEnabled ? color : _textMuted),
                               ),
                               const SizedBox(width: 4),
                               Text(
@@ -8756,7 +8681,7 @@ class _FeatureHomeState extends State<FeatureHome>
                                 style: TextStyle(
                                   fontSize: 10.5,
                                   fontWeight: FontWeight.w600,
-                                  color: stageEnabled ? color : _textMuted,
+                                  color: CcsTheme.resolve(stageEnabled ? color : _textMuted),
                                 ),
                               ),
                             ],
@@ -8777,7 +8702,7 @@ class _FeatureHomeState extends State<FeatureHome>
                       margin: const EdgeInsets.only(bottom: 12),
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: Colors.amber.withOpacity(0.1),
+                        color: CcsTheme.resolve(Colors.amber.withOpacity(0.1), background: true),
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(
                           color: Colors.amber.withOpacity(0.4),
@@ -8785,18 +8710,18 @@ class _FeatureHomeState extends State<FeatureHome>
                       ),
                       child: Row(
                         children: [
-                          const Icon(
+                           Icon(
                             Icons.info_outline,
                             size: 16,
-                            color: Color(0xFFB45309),
+                            color: CcsTheme.resolve(Color(0xFFB45309)),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               'Stage Skipped: This stage will be bypassed when running the pipeline. You can still run it standalone below.',
-                              style: const TextStyle(
+                              style:  TextStyle(
                                 fontSize: 11,
-                                color: _accentAmber,
+                                color: CcsTheme.resolve(_accentAmber),
                               ),
                             ),
                           ),
@@ -8807,8 +8732,8 @@ class _FeatureHomeState extends State<FeatureHome>
                     CheckboxListTile(
                       title: Text(
                         usePreviousLabel ?? '',
-                        style: const TextStyle(
-                          color: _textColor,
+                        style:  TextStyle(
+                          color: CcsTheme.resolve(_textColor),
                           fontSize: 11,
                         ),
                       ),
@@ -8828,7 +8753,7 @@ class _FeatureHomeState extends State<FeatureHome>
                             ? Icons.folder_shared_outlined
                             : Icons.folder_outlined,
                         size: 14,
-                        color: _textMuted,
+                        color: CcsTheme.resolve(_textMuted),
                       ),
                       const SizedBox(width: 6),
                       Expanded(
@@ -8838,10 +8763,10 @@ class _FeatureHomeState extends State<FeatureHome>
                               : 'Output: ${outputDir ?? 'Next to source files'}',
                           style: TextStyle(
                             color:
-                                outputDir == null &&
+                                CcsTheme.resolve(outputDir == null &&
                                     _batchGlobalOutputDir == null
                                 ? _textMuted
-                                : _textSecondary,
+                                : _textSecondary),
                             fontSize: 11,
                           ),
                           overflow: TextOverflow.ellipsis,
@@ -8849,10 +8774,10 @@ class _FeatureHomeState extends State<FeatureHome>
                       ),
                       IconButton(
                         tooltip: 'Choose specific output directory',
-                        icon: const Icon(
+                        icon:  Icon(
                           Icons.folder_open,
                           size: 15,
-                          color: _accentBlue,
+                          color: CcsTheme.resolve(_accentBlue),
                         ),
                         onPressed: _running ? null : onSelectOutput,
                         constraints: const BoxConstraints(
@@ -8870,8 +8795,8 @@ class _FeatureHomeState extends State<FeatureHome>
                       children: [
                         Text(
                           'Files (${files.length})',
-                          style: const TextStyle(
-                            color: _textMuted,
+                          style:  TextStyle(
+                            color: CcsTheme.resolve(_textMuted),
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
                           ),
@@ -8909,10 +8834,10 @@ class _FeatureHomeState extends State<FeatureHome>
                                 padding: EdgeInsets.zero,
                                 minimumSize: const Size(40, 24),
                               ),
-                              child: const Text(
+                              child:  Text(
                                 'Clear',
                                 style: TextStyle(
-                                  color: Colors.red,
+                                  color: CcsTheme.resolve(Colors.red),
                                   fontSize: 11,
                                 ),
                               ),
@@ -8925,16 +8850,16 @@ class _FeatureHomeState extends State<FeatureHome>
                     Container(
                       height: 150,
                       decoration: BoxDecoration(
-                        color: _bgColor,
+                        color: CcsTheme.resolve(_bgColor, background: true),
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(color: _borderColor),
                       ),
                       child: files.isEmpty
-                          ? const Center(
+                          ?  Center(
                               child: Text(
                                 'No files selected',
                                 style: TextStyle(
-                                  color: _textMuted,
+                                  color: CcsTheme.resolve(_textMuted),
                                   fontSize: 11,
                                 ),
                               ),
@@ -8946,13 +8871,13 @@ class _FeatureHomeState extends State<FeatureHome>
                               ),
                               itemCount: files.length,
                               separatorBuilder: (_, __) =>
-                                  const Divider(color: _borderColor, height: 1),
+                                   Divider(color: CcsTheme.resolve(_borderColor, border: true), height: 1),
                               itemBuilder: (ctx, idx) => Row(
                                 children: [
                                   Text(
                                     '${idx + 1}.',
-                                    style: const TextStyle(
-                                      color: _textMuted,
+                                    style:  TextStyle(
+                                      color: CcsTheme.resolve(_textMuted),
                                       fontSize: 10,
                                     ),
                                   ),
@@ -8962,8 +8887,8 @@ class _FeatureHomeState extends State<FeatureHome>
                                       message: files[idx],
                                       child: Text(
                                         _shortName(files[idx]),
-                                        style: const TextStyle(
-                                          color: _textColor,
+                                        style:  TextStyle(
+                                          color: CcsTheme.resolve(_textColor),
                                           fontSize: 11,
                                         ),
                                         overflow: TextOverflow.ellipsis,
@@ -8971,10 +8896,10 @@ class _FeatureHomeState extends State<FeatureHome>
                                     ),
                                   ),
                                   IconButton(
-                                    icon: const Icon(
+                                    icon:  Icon(
                                       Icons.close,
                                       size: 13,
-                                      color: _textMuted,
+                                      color: CcsTheme.resolve(_textMuted),
                                     ),
                                     padding: EdgeInsets.zero,
                                     constraints: const BoxConstraints(
@@ -8993,19 +8918,19 @@ class _FeatureHomeState extends State<FeatureHome>
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: _bgColor,
+                        color: CcsTheme.resolve(_bgColor, background: true),
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(color: _borderColor),
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.link, size: 14, color: color),
+                          Icon(Icons.link, size: 14, color: CcsTheme.resolve(color)),
                           const SizedBox(width: 8),
-                          const Expanded(
+                           Expanded(
                             child: Text(
                               'Using the previous stage’s outputs. Turn this off to choose files or a folder directly.',
                               style: TextStyle(
-                                color: _textMuted,
+                                color: CcsTheme.resolve(_textMuted),
                                 fontSize: 11,
                                 fontStyle: FontStyle.italic,
                               ),
@@ -9016,10 +8941,10 @@ class _FeatureHomeState extends State<FeatureHome>
                     ),
                   const SizedBox(height: 12),
                   if (options != null) ...[
-                    const Text(
+                     Text(
                       'BATCH PARAMETERS · SHARED WITH SINGLE RECORDING',
                       style: TextStyle(
-                        color: _textMuted,
+                        color: CcsTheme.resolve(_textMuted),
                         fontSize: 10,
                         fontWeight: FontWeight.bold,
                       ),
@@ -9033,8 +8958,8 @@ class _FeatureHomeState extends State<FeatureHome>
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(12),
-              decoration: const BoxDecoration(
-                border: Border(top: BorderSide(color: _borderColor)),
+              decoration:  BoxDecoration(
+                border: Border(top: BorderSide(color: CcsTheme.resolve(_borderColor, border: true))),
               ),
               child: Row(
                 children: [
@@ -9058,8 +8983,8 @@ class _FeatureHomeState extends State<FeatureHome>
                         ),
                       ),
                       style: FilledButton.styleFrom(
-                        backgroundColor: color,
-                        foregroundColor: Colors.white,
+                        backgroundColor: CcsTheme.resolve(color, background: true),
+                        foregroundColor: CcsTheme.resolve(Colors.white),
                         disabledBackgroundColor: CcsTheme.panelAlt,
                         padding: const EdgeInsets.symmetric(vertical: 10),
                       ),
@@ -9251,15 +9176,15 @@ class _FeatureHomeState extends State<FeatureHome>
     }
 
     return AlertDialog(
-      backgroundColor: _cardColor,
+      backgroundColor: Theme.of(dialogContext).colorScheme.surface,
       title: Row(
         children: [
-          const Icon(Icons.account_tree_outlined, color: _accentBlue),
+           Icon(Icons.account_tree_outlined, color: CcsTheme.resolve(_accentBlue)),
           const SizedBox(width: 10),
           Expanded(child: Text(_batchRunTitle)),
           Text(
             'Stage: $_batchDone / $_batchTotal',
-            style: const TextStyle(color: _textMuted, fontSize: 13),
+            style:  TextStyle(color: CcsTheme.resolve(_textMuted), fontSize: 13),
           ),
         ],
       ),
@@ -9281,11 +9206,11 @@ class _FeatureHomeState extends State<FeatureHome>
                         vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: st.isActive
+                        color: CcsTheme.resolve(st.isActive
                             ? _accentBlue.withValues(alpha: 0.14)
                             : (st.isCompleted
                                   ? _accentGreen.withValues(alpha: 0.14)
-                                  : _bgColor),
+                                  : _bgColor), background: true),
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
                           color: st.isActive
@@ -9303,9 +9228,9 @@ class _FeatureHomeState extends State<FeatureHome>
                                       ? Icons.timelapse
                                       : Icons.radio_button_unchecked),
                             size: 13,
-                            color: st.isCompleted
+                            color: CcsTheme.resolve(st.isCompleted
                                 ? _accentGreen
-                                : (st.isActive ? _accentBlue : _textMuted),
+                                : (st.isActive ? _accentBlue : _textMuted)),
                           ),
                           const SizedBox(width: 6),
                           Text(
@@ -9315,9 +9240,9 @@ class _FeatureHomeState extends State<FeatureHome>
                               fontWeight: st.isActive
                                   ? FontWeight.w600
                                   : FontWeight.normal,
-                              color: st.isActive || st.isCompleted
+                              color: CcsTheme.resolve(st.isActive || st.isCompleted
                                   ? _textColor
-                                  : _textMuted,
+                                  : _textMuted),
                             ),
                           ),
                         ],
@@ -9329,8 +9254,8 @@ class _FeatureHomeState extends State<FeatureHome>
             ],
             Text(
               _batchCurrent,
-              style: const TextStyle(
-                color: _textColor,
+              style:  TextStyle(
+                color: CcsTheme.resolve(_textColor),
                 fontWeight: FontWeight.w600,
               ),
               overflow: TextOverflow.ellipsis,
@@ -9340,8 +9265,8 @@ class _FeatureHomeState extends State<FeatureHome>
               value: overall,
               minHeight: 7,
               borderRadius: BorderRadius.circular(4),
-              backgroundColor: _panelColor,
-              color: _batchFailed > 0 ? _accentAmber : _accentBlue,
+              backgroundColor: CcsTheme.resolve(_panelColor, background: true),
+              color: CcsTheme.resolve(_batchFailed > 0 ? _accentAmber : _accentBlue),
             ),
             const SizedBox(height: 6),
             Row(
@@ -9349,7 +9274,7 @@ class _FeatureHomeState extends State<FeatureHome>
                 Text(
                   '${(overall * 100).toStringAsFixed(1)}% overall'
                   '${_batchFailed > 0 ? ' · $_batchFailed failed' : ''}',
-                  style: const TextStyle(color: _textMuted, fontSize: 11),
+                  style:  TextStyle(color: CcsTheme.resolve(_textMuted), fontSize: 11),
                 ),
                 const Spacer(),
                 Text(
@@ -9358,7 +9283,7 @@ class _FeatureHomeState extends State<FeatureHome>
                     if (!_batchProgressFinished && tracker != null)
                       tracker.estimatedRemainingInfo,
                   ].join(' · '),
-                  style: const TextStyle(color: _textMuted, fontSize: 11),
+                  style:  TextStyle(color: CcsTheme.resolve(_textMuted), fontSize: 11),
                 ),
               ],
             ),
@@ -9367,7 +9292,7 @@ class _FeatureHomeState extends State<FeatureHome>
               height: 220,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: _bgColor,
+                  color: CcsTheme.resolve(_bgColor, background: true),
                   border: Border.all(color: _borderColor),
                   borderRadius: BorderRadius.circular(6),
                 ),
@@ -9388,20 +9313,20 @@ class _FeatureHomeState extends State<FeatureHome>
                                   entry.value.startsWith('Loading')
                             ? Icons.autorenew
                             : Icons.radio_button_unchecked,
-                        color: color,
+                        color: CcsTheme.resolve(color),
                         size: 16,
                       ),
                       title: Text(
                         _shortName(entry.key),
-                        style: const TextStyle(
-                          color: _textColor,
+                        style:  TextStyle(
+                          color: CcsTheme.resolve(_textColor),
                           fontSize: 11,
                         ),
                         overflow: TextOverflow.ellipsis,
                       ),
                       trailing: Text(
                         entry.value,
-                        style: TextStyle(color: color, fontSize: 10),
+                        style: TextStyle(color: CcsTheme.resolve(color), fontSize: 10),
                       ),
                     );
                   },
@@ -9413,7 +9338,7 @@ class _FeatureHomeState extends State<FeatureHome>
               child: Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: _panelColor,
+                  color: CcsTheme.resolve(_panelColor, background: true),
                   borderRadius: BorderRadius.circular(6),
                   border: Border.all(color: _borderColor),
                 ),
@@ -9426,11 +9351,11 @@ class _FeatureHomeState extends State<FeatureHome>
                     return Text(
                       line,
                       style: TextStyle(
-                        color: line.contains('ERROR') || line.contains('Failed')
+                        color: CcsTheme.resolve(line.contains('ERROR') || line.contains('Failed')
                             ? CcsTheme.accentRed
                             : line.contains('⚠') || line.contains('mismatch')
                             ? _accentAmber
-                            : _textSecondary,
+                            : _textSecondary),
                         fontFamily: 'monospace',
                         fontSize: 10.5,
                       ),
@@ -9456,7 +9381,7 @@ class _FeatureHomeState extends State<FeatureHome>
             label: Text(
               'Fix ${repairableIssues.length} BrainVision Mapping(s)…',
             ),
-            style: OutlinedButton.styleFrom(foregroundColor: _accentAmber),
+            style: OutlinedButton.styleFrom(foregroundColor: CcsTheme.resolve(_accentAmber)),
           ),
         if (_batchProgressFinished && _plotsDir != null)
           TextButton.icon(
@@ -9478,7 +9403,7 @@ class _FeatureHomeState extends State<FeatureHome>
             onPressed: _cancel,
             icon: const Icon(Icons.stop_circle),
             label: const Text('Cancel'),
-            style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
+            style: TextButton.styleFrom(foregroundColor: CcsTheme.resolve(Colors.redAccent)),
           ),
         FilledButton(
           onPressed: _batchProgressFinished
@@ -9797,6 +9722,13 @@ class _FeatureHomeState extends State<FeatureHome>
   }
 
   Future<List<String>> _runBatchExtraction({bool standalone = true}) async {
+    List<double> windows;
+    try {
+      windows = _selectedFeatureWindows();
+    } on FormatException catch (error) {
+      _log(error.message);
+      return const [];
+    }
     final inputs = _resolveBatchExtractionInputs();
     if (inputs.isEmpty) {
       _log('No files to extract from.');
@@ -9911,9 +9843,7 @@ class _FeatureHomeState extends State<FeatureHome>
               break;
             }
           }
-          final isSource =
-              rec.labels.isNotEmpty &&
-              rec.labels.every((l) => l.endsWith('-lh') || l.endsWith('-rh'));
+          final isSource = rec.isSourceSpace;
           final nonEeg = isSource
               ? const <String>[]
               : ChannelTypeMap.autoDetect(rec.labels).nonEegChannels;
@@ -9927,6 +9857,7 @@ class _FeatureHomeState extends State<FeatureHome>
             recordings: [rec],
             outputPath: jobCsv,
             epochSeconds: _cfg.epochSeconds,
+            windowLengths: windows,
             epochOverlapSeconds: _cfg.epochOverlapSeconds,
             subepochExisting: _cfg.subepochExisting,
             selection: const ViewerSelection.empty(),
@@ -9945,7 +9876,7 @@ class _FeatureHomeState extends State<FeatureHome>
           if (_cfg.combinedCsv) combinedParts.add(jobCsv);
 
           if (_cfg.perFileCsv) { saveRecordingSubject(perFilePath, _batchSubject(path), path); written.add(perFilePath); }
-          if (_cfg.generatePdfReport) {
+          if (windows.isEmpty && _cfg.generatePdfReport) {
             _updateBatchFile(path, 'PDF Report', progress: 0.90);
             await _writeReport(
               jobCsv,
@@ -10352,8 +10283,8 @@ class _FeatureHomeState extends State<FeatureHome>
       icon: const Icon(Icons.folder_open, size: 14),
       label: Text(label, style: const TextStyle(fontSize: 12)),
       style: OutlinedButton.styleFrom(
-        foregroundColor: color,
-        side: BorderSide(color: color.withValues(alpha: 0.55)),
+        foregroundColor: CcsTheme.resolve(color),
+        side: BorderSide(color: CcsTheme.resolve(color.withValues(alpha: 0.55), border: true)),
         padding: const EdgeInsets.symmetric(vertical: 9),
       ),
     ),
@@ -10377,8 +10308,8 @@ class _FeatureHomeState extends State<FeatureHome>
           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
         ),
         style: FilledButton.styleFrom(
-          backgroundColor: color,
-          foregroundColor: Colors.white,
+          backgroundColor: CcsTheme.resolve(color, background: true),
+          foregroundColor: CcsTheme.resolve(Colors.white),
           disabledBackgroundColor: CcsTheme.panelAlt,
           disabledForegroundColor: _textMuted,
           padding: const EdgeInsets.symmetric(vertical: 11),
@@ -10401,7 +10332,7 @@ class _FeatureHomeState extends State<FeatureHome>
     margin: const EdgeInsets.only(top: 4),
     padding: const EdgeInsets.all(10),
     decoration: BoxDecoration(
-      color: active ? _accentBlue.withValues(alpha: 0.15) : _cardColor,
+      color: CcsTheme.resolve(active ? _accentBlue.withValues(alpha: 0.15) : _cardColor, background: true),
       borderRadius: BorderRadius.circular(8),
       border: Border.all(color: active ? _accentBlue : _borderColor),
     ),
@@ -10412,7 +10343,7 @@ class _FeatureHomeState extends State<FeatureHome>
           children: [
             Icon(
               Icons.graphic_eq,
-              color: active ? _accentBlue : _textMuted,
+              color: CcsTheme.resolve(active ? _accentBlue : _textMuted),
               size: 14,
             ),
             const SizedBox(width: 6),
@@ -10422,7 +10353,7 @@ class _FeatureHomeState extends State<FeatureHome>
                 style: TextStyle(
                   fontWeight: active ? FontWeight.w700 : FontWeight.w600,
                   fontSize: 12,
-                  color: _textColor,
+                  color: CcsTheme.resolve(_textColor),
                 ),
                 overflow: TextOverflow.ellipsis,
               ),
@@ -10431,7 +10362,7 @@ class _FeatureHomeState extends State<FeatureHome>
               IconButton(
                 tooltip: 'Remove recording from workspace',
                 onPressed: onRemove,
-                icon: const Icon(Icons.close, size: 14, color: _textMuted),
+                icon:  Icon(Icons.close, size: 14, color: CcsTheme.resolve(_textMuted)),
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
               ),
@@ -10448,16 +10379,16 @@ class _FeatureHomeState extends State<FeatureHome>
                       ? Icons.history
                       : Icons.warning_amber,
                   size: 14,
-                  color: recordingWarnings(rec).isEmpty
+                  color: CcsTheme.resolve(recordingWarnings(rec).isEmpty
                       ? _textMuted
-                      : _accentAmber,
+                      : _accentAmber),
                 ),
                 const SizedBox(width: 4),
                 Text(
                   recordingWarnings(rec).isEmpty
                       ? 'Processing history'
                       : 'History · warnings',
-                  style: const TextStyle(fontSize: 11, color: _textMuted),
+                  style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(_textMuted)),
                 ),
               ],
             ),
@@ -10484,13 +10415,13 @@ class _FeatureHomeState extends State<FeatureHome>
     width: double.infinity,
     padding: const EdgeInsets.all(8),
     decoration: BoxDecoration(
-      color: color.withValues(alpha: 0.07),
+      color: CcsTheme.resolve(color.withValues(alpha: 0.07), background: true),
       borderRadius: BorderRadius.circular(6),
       border: Border.all(color: color.withValues(alpha: 0.25)),
     ),
     child: Text(
       text,
-      style: const TextStyle(color: _textMuted, fontSize: 10.5, height: 1.45),
+      style:  TextStyle(color: CcsTheme.resolve(_textMuted), fontSize: 10.5, height: 1.45),
     ),
   );
 
@@ -10503,13 +10434,13 @@ class _FeatureHomeState extends State<FeatureHome>
   }) => TextField(
     controller: controller,
     enabled: !_running,
-    style: const TextStyle(color: _textColor, fontSize: 12),
+    style:  TextStyle(color: CcsTheme.resolve(_textColor), fontSize: 12),
     decoration: InputDecoration(
       labelText: label,
       suffixText: suffix,
       helperText: helper,
       errorText: error,
-      helperStyle: const TextStyle(color: _textMuted, fontSize: 10),
+      helperStyle:  TextStyle(color: CcsTheme.resolve(_textMuted), fontSize: 10),
     ),
   );
 
@@ -10521,20 +10452,20 @@ class _FeatureHomeState extends State<FeatureHome>
     width: double.infinity,
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
     decoration: BoxDecoration(
-      color: color.withValues(alpha: 0.08),
+      color: CcsTheme.resolve(color.withValues(alpha: 0.08), background: true),
       borderRadius: BorderRadius.circular(6),
       border: Border.all(color: color.withValues(alpha: 0.35)),
     ),
     child: Row(
       children: [
-        Icon(icon, size: 13, color: color),
+        Icon(icon, size: 13, color: CcsTheme.resolve(color)),
         const SizedBox(width: 6),
         Expanded(
           child: Text(
             label,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: color, fontSize: 10.5),
+            style: TextStyle(color: CcsTheme.resolve(color), fontSize: 10.5),
           ),
         ),
       ],
@@ -10552,17 +10483,17 @@ class _FeatureHomeState extends State<FeatureHome>
               Icon(
                 expanded ? Icons.expand_less : Icons.chevron_right,
                 size: 15,
-                color: _textMuted,
+                color: CcsTheme.resolve(_textMuted),
               ),
               const SizedBox(width: 4),
-              Text(
+              Expanded(child: Text(
                 label,
-                style: const TextStyle(
-                  color: _textMuted,
+                style:  TextStyle(
+                  color: CcsTheme.resolve(_textMuted),
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
                 ),
-              ),
+              )),
             ],
           ),
         ),
@@ -10572,8 +10503,8 @@ class _FeatureHomeState extends State<FeatureHome>
     padding: const EdgeInsets.only(top: 2, bottom: 2),
     child: Text(
       text,
-      style: const TextStyle(
-        color: _textMuted,
+      style:  TextStyle(
+        color: CcsTheme.resolve(_textMuted),
         fontSize: 10,
         letterSpacing: 0.6,
         fontWeight: FontWeight.bold,
@@ -10616,7 +10547,7 @@ class _FeatureHomeState extends State<FeatureHome>
             Expanded(
               child: Text(
                 text,
-                style: const TextStyle(fontSize: 12, color: _textColor),
+                style:  TextStyle(fontSize: 12, color: CcsTheme.resolve(_textColor)),
               ),
             ),
             if (_hasParameterSettings(text))
@@ -10674,13 +10605,13 @@ class _FeatureHomeState extends State<FeatureHome>
   Widget _badge(String label, Color color) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
     decoration: BoxDecoration(
-      color: color.withValues(alpha: 0.1),
+      color: CcsTheme.resolve(color.withValues(alpha: 0.1), background: true),
       borderRadius: BorderRadius.circular(3),
       border: Border.all(color: color.withValues(alpha: 0.3)),
     ),
     child: Text(
       label,
-      style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.w600),
+      style: TextStyle(color: CcsTheme.resolve(color), fontSize: 10, fontWeight: FontWeight.w600),
     ),
   );
 
@@ -10706,17 +10637,17 @@ class _FeatureHomeState extends State<FeatureHome>
               width: 72,
               height: 72,
               decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.1),
+                color: CcsTheme.resolve(color.withValues(alpha: 0.1), background: true),
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(color: color.withValues(alpha: 0.25)),
               ),
-              child: Icon(icon, size: 36, color: color.withValues(alpha: 0.7)),
+              child: Icon(icon, size: 36, color: CcsTheme.resolve(color.withValues(alpha: 0.7))),
             ),
             const SizedBox(height: 20),
             Text(
               title,
-              style: const TextStyle(
-                color: _textColor,
+              style:  TextStyle(
+                color: CcsTheme.resolve(_textColor),
                 fontSize: 22,
                 fontWeight: FontWeight.bold,
               ),
@@ -10725,14 +10656,14 @@ class _FeatureHomeState extends State<FeatureHome>
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
               decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.12),
+                color: CcsTheme.resolve(color.withValues(alpha: 0.12), background: true),
                 borderRadius: BorderRadius.circular(6),
                 border: Border.all(color: color.withValues(alpha: 0.3)),
               ),
               child: Text(
                 'Coming Soon',
                 style: TextStyle(
-                  color: color,
+                  color: CcsTheme.resolve(color),
                   fontSize: 11,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 0.5,
@@ -10743,8 +10674,8 @@ class _FeatureHomeState extends State<FeatureHome>
             Text(
               description,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: _textMuted,
+              style:  TextStyle(
+                color: CcsTheme.resolve(_textMuted),
                 fontSize: 13,
                 height: 1.5,
               ),
@@ -10754,17 +10685,17 @@ class _FeatureHomeState extends State<FeatureHome>
               width: double.infinity,
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: _cardColor.withValues(alpha: 0.5),
+                color: CcsTheme.resolve(_cardColor.withValues(alpha: 0.5), background: true),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: _borderColor),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                   Text(
                     'Planned capabilities',
                     style: TextStyle(
-                      color: _textSecondary,
+                      color: CcsTheme.resolve(_textSecondary),
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 0.5,
@@ -10780,14 +10711,14 @@ class _FeatureHomeState extends State<FeatureHome>
                           Icon(
                             Icons.circle,
                             size: 5,
-                            color: color.withValues(alpha: 0.6),
+                            color: CcsTheme.resolve(color.withValues(alpha: 0.6)),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               item,
-                              style: const TextStyle(
-                                color: _textMuted,
+                              style:  TextStyle(
+                                color: CcsTheme.resolve(_textMuted),
                                 fontSize: 12,
                               ),
                             ),
@@ -10810,9 +10741,9 @@ class _FeatureHomeState extends State<FeatureHome>
     if (!_logVisible) return const SizedBox.shrink();
     return Container(
       height: 170,
-      decoration: const BoxDecoration(
-        color: _panelColor,
-        border: Border(top: BorderSide(color: _borderColor)),
+      decoration:  BoxDecoration(
+        color: CcsTheme.resolve(_panelColor, background: true),
+        border: Border(top: BorderSide(color: CcsTheme.resolve(_borderColor, border: true))),
       ),
       child: Column(
         children: [
@@ -10822,12 +10753,12 @@ class _FeatureHomeState extends State<FeatureHome>
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Row(
                 children: [
-                  const Icon(Icons.terminal, size: 13, color: _accentBlue),
+                   Icon(Icons.terminal, size: 13, color: CcsTheme.resolve(_accentBlue)),
                   const SizedBox(width: 6),
-                  const Text(
+                   Text(
                     'ACTIVITY LOG',
                     style: TextStyle(
-                      color: _accentBlue,
+                      color: CcsTheme.resolve(_accentBlue),
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 0.8,
@@ -10839,13 +10770,13 @@ class _FeatureHomeState extends State<FeatureHome>
                     icon: const Icon(Icons.clear_all, size: 12),
                     label: const Text('Clear', style: TextStyle(fontSize: 11)),
                     style: TextButton.styleFrom(
-                      foregroundColor: _textMuted,
+                      foregroundColor: CcsTheme.resolve(_textMuted),
                       minimumSize: Size.zero,
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close, size: 14, color: _textMuted),
+                    icon:  Icon(Icons.close, size: 14, color: CcsTheme.resolve(_textMuted)),
                     onPressed: () => setState(() => _logVisible = false),
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(
@@ -10857,13 +10788,13 @@ class _FeatureHomeState extends State<FeatureHome>
               ),
             ),
           ),
-          const Divider(color: _borderColor, height: 1),
+           Divider(color: CcsTheme.resolve(_borderColor, border: true), height: 1),
           Expanded(
             child: _logs.isEmpty
-                ? const Center(
+                ?  Center(
                     child: Text(
                       'No activity yet.',
-                      style: TextStyle(color: _textMuted, fontSize: 12),
+                      style: TextStyle(color: CcsTheme.resolve(_textMuted), fontSize: 12),
                     ),
                   )
                 : ListView.builder(
@@ -10893,7 +10824,7 @@ class _FeatureHomeState extends State<FeatureHome>
                           style: TextStyle(
                             fontFamily: 'monospace',
                             fontSize: 11,
-                            color: color,
+                            color: CcsTheme.resolve(color),
                           ),
                         ),
                       );
