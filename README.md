@@ -16,13 +16,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Latest release v1.2.70" src="https://img.shields.io/badge/Release-v1.2.70-2563eb"></a>
+  <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Latest release v1.2.71" src="https://img.shields.io/badge/Release-v1.2.71-2563eb"></a>
   <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/actions/workflows/build.yml"><img alt="Build desktop apps" src="https://github.com/CCS-NIMHANS/CCS_EEGStudio/actions/workflows/build.yml/badge.svg"></a>
   <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Download for macOS, Windows, and Linux" src="https://img.shields.io/badge/Downloads-macOS%20%7C%20Windows%20%7C%20Linux-16a34a"></a>
 </p>
 
 <p align="center">
-  <b>Current version: 1.2.70</b> ·
+  <b>Current version: 1.2.71</b> ·
   <a href="docs/wiki/Home.md"><b>Visual Wiki</b></a> ·
   <a href="CHANGELOG.md"><b>Release Notes</b></a> ·
   <a href="docs/methods_and_validation.md"><b>Methods &amp; Validation</b></a> ·
@@ -42,7 +42,7 @@
 | **Linux (Debian / Ubuntu)** | amd64 `.deb` | [CCSEEGStudio-linux-amd64.deb](https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest/download/CCSEEGStudio-linux-amd64.deb) |
 | **Linux (RHEL / AlmaLinux)** | x86_64 `.rpm` | [CCSEEGStudio-linux-x86_64.rpm](https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest/download/CCSEEGStudio-linux-x86_64.rpm) |
 
-> 📦 Checksums (`SHA256SUMS.txt`) and all assets are on the **[GitHub Releases Page](https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest)**. Use **Updates** in the app header for in-app upgrades.
+> 📦 Checksums (`SHA256SUMS.txt`) and all assets are on the **[GitHub Releases Page](https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest)**. Choose **Updates** in the app header, then **Download & update**. macOS uses the universal ZIP, Windows opens the signed x64 installer, and Linux uses the x86-64 per-user bundle. Close the active analysis before replacing the app.
 >
 > 🔐 Free Windows code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) (see [Code Signing Policy](CODE_SIGNING_POLICY.md)).
 
@@ -71,12 +71,12 @@ Non-admin users can install/update per-user without `sudo` (see [Server Controls
 
 ---
 
-## ✨ What's New in v1.2.70
+## What's new in v1.2.71
 
-- **Linear Numbered ERP & Group Statistics Workflows + One-Click Open:** Top numbered workflow chips (`1. Open Recording`, `2. Preprocess`, `3. Epochs`, `4. ERP Analysis`) now open the file chooser immediately in one click when no recording is loaded, paired with numbered 4-stage batch progress headers and a numbered 3-step guide in Group Statistics.
-- **Generic Epoching Alongside Preprocessing + Smart Interactive-to-Batch Transfer:** Placed generic epoching & explicit `Preprocess → Epoch` vs `Epoch → Preprocess` ordering inside Preprocessing for continuous EEG, Microstates, and ERP, and upgraded **`Run on all files…`** to inspect the folder and transfer the full interactive preprocessing, epoching, and ERP protocol directly into Batch Workspace.
-- **Explicit Batch Controls, ERPimage Legends & Across/Within-Subject Switching:** Expanded ERP preset, polarity, and header dropdowns with self-explanatory labels, added color-coded condition/cohort stripe legends with counts and `[event codes]` to ERP waveforms and `ERPimage` panels, and added a clear **`Across subjects` vs `Within subject`** toggle.
-- **All ERP Measures & Outputs Enabled by Default (No Duplicate Plots):** All 8 ERP measures (mean, peak amplitude/latency, signed/positive/negative AUC, fractional-area and fractional-peak latency) are enabled and auto-saved by default, redundant `Publication Plots & Export` under `Measurements & Export` was replaced by a streamlined link to `Group Statistics`, and statistical plots include 1-click **`Auto-Save Plot (PNG/SVG/PDF)`**.
+- **Repeated-session ERP review.** Open a parent folder containing saved ERP analyses. Use **Within subject** to compare sessions for one participant and **Across subjects** for session grand averages. Use **Continue to statistics** to carry the session and participant fields into the model.
+- **Guided ERP workflow.** Load raw or cleaned EEG, define stimulus events and B − A, review condition averages to choose the ROI and window, then measure. Waveforms default to positive up.
+- **Multi-window features.** Enter several extraction durations in seconds. In **Plots & Report**, select **Extraction window** to plot one duration at a time.
+- **Appearance.** Use **File → UI settings** for light, dark or system mode, text size, accent palette and contour or smooth scalp maps. Use the toolbar controls to collapse panels or enter Focus view.
 
 <details>
 <summary><b>Previously in v1.2.69</b></summary>

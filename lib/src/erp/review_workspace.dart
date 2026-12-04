@@ -1,3 +1,4 @@
+import '../theme.dart';
 import 'axis_controls.dart';
 import 'dart:io';
 import 'dart:convert';
@@ -47,7 +48,7 @@ class _ErpReviewWorkspaceState extends State<ErpReviewWorkspace> {
   late TextEditingController _lo, _hi;
   String _view = 'Grand average', _group = 'All groups';
   double _smooth = 0;
-  bool _negativeUp = true, _overlay = false;
+  bool _negativeUp = false, _overlay = false;
   static const _names = {
     'mean': 'Mean amplitude (µV)',
     'signed_auc': 'Signed AUC (µV·s)',
@@ -366,7 +367,7 @@ class _ErpReviewWorkspaceState extends State<ErpReviewWorkspace> {
                   if (_files.length != widget.files.length)
                     Text(
                       '${widget.files.length - _files.length} incompatible recording(s) excluded: time grid, baseline, ROI or A/B definitions differ.',
-                      style: const TextStyle(color: Colors.orange),
+                      style:  TextStyle(color: CcsTheme.resolve(Colors.orange)),
                     ),
                   Wrap(
                     spacing: 14,
@@ -462,7 +463,7 @@ class _ErpReviewWorkspaceState extends State<ErpReviewWorkspace> {
                           vertical: 6,
                         ),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFFEF3C7).withValues(alpha: 0.14),
+                          color: CcsTheme.resolve(const Color(0xFFFEF3C7).withValues(alpha: 0.14), background: true),
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(
                             color: const Color(0xFFF59E0B).withValues(alpha: 0.55),
@@ -470,10 +471,10 @@ class _ErpReviewWorkspaceState extends State<ErpReviewWorkspace> {
                         ),
                         child: Row(
                           children: [
-                            const Icon(
+                             Icon(
                               Icons.zoom_in,
                               size: 16,
-                              color: Color(0xFFF59E0B),
+                              color: CcsTheme.resolve(Color(0xFFF59E0B)),
                             ),
                             const SizedBox(width: 8),
                             Expanded(
@@ -493,7 +494,7 @@ class _ErpReviewWorkspaceState extends State<ErpReviewWorkspace> {
                       ),
                     SizedBox(
                       height: 350,
-                      child: CustomPaint(
+                      child: ScientificPlotSurface(child: CustomPaint(
                         painter: ErpWorkbenchWavePainter(
                           _focusedChannel != null &&
                                   labels.any(
@@ -511,7 +512,7 @@ class _ErpReviewWorkspaceState extends State<ErpReviewWorkspace> {
                               : {...data, ..._axisLimits},
                           negativeUp: _negativeUp,
                         ),
-                      ),
+                      )),
                     ),
                   ],
                   ErpChannelGrid(
@@ -564,9 +565,9 @@ class _ErpReviewWorkspaceState extends State<ErpReviewWorkspace> {
                   if (mapAvailable)
                     SizedBox(
                       height: 300,
-                      child: CustomPaint(
+                      child: ScientificPlotSurface(child: CustomPaint(
                         painter: ErpWorkbenchTopoPainter(data),
-                      ),
+                      )),
                     )
                   else
                     const Padding(

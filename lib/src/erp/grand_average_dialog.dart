@@ -1,3 +1,4 @@
+import '../theme.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -37,7 +38,7 @@ class GrandAverageSelection {
 
 enum _GrandAvgMode { collapsed, byCondition, byGroup, groupByCondition }
 
-/// Interactive Grand Average Localizer for unbiased ROI and time-window selection
+/// Interactive grand-average review for ROI and time-window selection
 /// across groups, conditions, or collapsed across all trials/subjects.
 class GrandAverageLocalizerDialog extends StatefulWidget {
   const GrandAverageLocalizerDialog({
@@ -48,7 +49,7 @@ class GrandAverageLocalizerDialog extends StatefulWidget {
     required this.initialStartMs,
     required this.initialEndMs,
     required this.initialPolarity,
-    this.negativeUp = true,
+    this.negativeUp = false,
     this.initialComponents = const [],
     this.initialEpochMinMs,
     this.initialEpochMaxMs,
@@ -83,7 +84,7 @@ class GrandAverageLocalizerDialog extends StatefulWidget {
     required double initialStartMs,
     required double initialEndMs,
     required double initialPolarity,
-    bool negativeUp = true,
+    bool negativeUp = false,
     List<ErpComponentSpec> initialComponents = const [],
     double? initialEpochMinMs,
     double? initialEpochMaxMs,
@@ -122,8 +123,11 @@ class GrandAverageLocalizerDialog extends StatefulWidget {
 
 class _GrandAverageLocalizerDialogState
     extends State<GrandAverageLocalizerDialog> {
-  _GrandAvgMode _mode = _GrandAvgMode.collapsed;
+  _GrandAvgMode _mode = _GrandAvgMode.byCondition;
   bool _butterflyMode = false;
+  bool _showDifference = true;
+  bool _advancedView = false;
+  String? _topoTrace;
   late bool _negativeUp;
 
   late Map<String, String> _participantGroups;
@@ -228,7 +232,11 @@ class _GrandAverageLocalizerDialogState
         if (f['channel_b'] != null) condSet.add('Condition B');
       }
     }
-    _conditions = condSet.toList()..sort();
+    _conditions = [
+      ...(first['condition_names'] as List? ?? []).map((name) => '$name')
+          .where(condSet.remove),
+      ...condSet.toList()..sort(),
+    ];
 
     _compNameCtrl = TextEditingController();
     _startCtrl = TextEditingController();
@@ -394,7 +402,7 @@ class _GrandAverageLocalizerDialogState
   /// Returns map of traceLabel -> channelIndex -> mean waveform across subjects/files.
   Map<String, List<List<double>>> _getGrandAverages() {
     final cacheKey =
-        '${_mode.index}|$_liveRebaseline|${_baseStartMs.toStringAsFixed(1)}|${_baseEndMs.toStringAsFixed(1)}|'
+        '${_mode.index}|$_showDifference|$_liveRebaseline|${_baseStartMs.toStringAsFixed(1)}|${_baseEndMs.toStringAsFixed(1)}|'
         '$_excludeUnknown|${_excludedFiles.length}|${_participantGroups.length}|'
         '${_participantGroups.values.take(6).join(",")}';
     if (_cachedGrandAvgs != null && _grandAvgCacheKey == cacheKey) {
@@ -436,6 +444,7 @@ class _GrandAverageLocalizerDialogState
         );
         if (fChIdx < 0) continue;
 
+        final conditionWaves = <String, List<double>>{};
         for (final cond in _conditions) {
           var wave = _extractCondWave(f, cond, fChIdx);
           if (wave == null || wave.length != nT) continue;
@@ -447,6 +456,7 @@ class _GrandAverageLocalizerDialogState
               _baseEndMs,
             );
           }
+          conditionWaves[cond] = wave;
           final key = switch (_mode) {
             _GrandAvgMode.collapsed => 'Collapsed Grand Average',
             _GrandAvgMode.byCondition => cond,
@@ -455,6 +465,20 @@ class _GrandAverageLocalizerDialogState
           };
           addWave(key, chIdx, wave);
         }
+        if (_showDifference &&
+            (_mode == _GrandAvgMode.byCondition || _mode == _GrandAvgMode.groupByCondition)) {
+          final profile = erpMap(f['profile']);
+          final aName = '${profile['a_name'] ?? 'Condition A'}';
+          final bName = '${profile['b_name'] ?? 'Condition B'}';
+          final a = conditionWaves[aName];
+          final b = conditionWaves[bName];
+          if (a != null && b != null && aName != bName) {
+            final prefix = _mode == _GrandAvgMode.groupByCondition ? '$effectiveGrp · ' : '';
+            addWave('$prefix$bName − $aName', chIdx,
+                List.generate(nT, (i) => b[i] - a[i]));
+          }
+        }
+
       }
     }
 
@@ -522,7 +546,8 @@ class _GrandAverageLocalizerDialogState
   @override
   Widget build(BuildContext context) {
     final grandAvgs = _getGrandAverages();
-    final topoValues = _computeWindowTopo(grandAvgs);
+    final trace = grandAvgs.containsKey(_topoTrace) ? _topoTrace : grandAvgs.keys.firstOrNull;
+    final topoValues = _computeWindowTopo(trace == null ? {} : {trace: grandAvgs[trace]!});
     final activeComp = _activeComp;
     final activeRoiSet = activeComp.roiChannels.toSet();
     final activeGroups = _activeGroups;
@@ -538,11 +563,11 @@ class _GrandAverageLocalizerDialogState
     return AlertDialog(
       title: Row(
         children: [
-          const Icon(Icons.insights, size: 20, color: Color(0xFFD97706)),
+           Icon(Icons.insights, size: 20, color: CcsTheme.resolve(Color(0xFFD97706))),
           const SizedBox(width: 8),
           const Expanded(
             child: Text(
-              'Grand Average Localizer (Epochs · Multi-Component Windows · ROIs)',
+              'Review grand average',
               overflow: TextOverflow.ellipsis,
             ),
           ),
@@ -615,6 +640,23 @@ class _GrandAverageLocalizerDialogState
                   onSelectionChanged: (s) => setState(() => _mode = s.first),
                 ),
                 FilterChip(
+                  label: const Text('Show B − A'),
+                  selected: _showDifference,
+                  onSelected: (value) => setState(() {
+                    _showDifference = value;
+                    _invalidateCache();
+                  }),
+                ),
+                if (trace != null)
+                  DropdownButton<String>(
+                    value: trace,
+                    items: [
+                      for (final name in grandAvgs.keys)
+                        DropdownMenuItem(value: name, child: Text('Map: $name')),
+                    ],
+                    onChanged: (value) => setState(() => _topoTrace = value),
+                  ),
+                FilterChip(
                   label: const Text(
                     'Butterfly + ROI',
                     style: TextStyle(fontSize: 11),
@@ -623,10 +665,15 @@ class _GrandAverageLocalizerDialogState
                   onSelected: (v) => setState(() => _butterflyMode = v),
                 ),
                 FilterChip(
-                  label: const Text('Neg Up', style: TextStyle(fontSize: 11)),
+                  label: const Text('Negative up', style: TextStyle(fontSize: 11)),
                   selected: _negativeUp,
                   onSelected: (v) => setState(() => _negativeUp = v),
                 ),
+                TextButton(
+                  onPressed: () => setState(() => _advancedView = !_advancedView),
+                  child: Text(_advancedView ? 'Hide view options' : 'View options…'),
+                ),
+                if (_advancedView) ...[
                 FilterChip(
                   label: const Text(
                     'Exclude "Unknown"',
@@ -753,10 +800,13 @@ class _GrandAverageLocalizerDialogState
                     ),
                   ),
                 ],
+                ],
               ],
             ),
             const SizedBox(height: 8),
 
+            const Text('Drag on the traces to set the window. Select electrodes on the scalp to set the ROI.'),
+            const SizedBox(height: 6),
             // Row 2: Multi-Component Bar
             Wrap(
               spacing: 8,
@@ -771,7 +821,7 @@ class _GrandAverageLocalizerDialogState
                   InputChip(
                     selected: i == _activeCompIdx,
                     avatar: CircleAvatar(
-                      backgroundColor: _components[i].color,
+                      backgroundColor: CcsTheme.resolve(_components[i].color, background: true),
                       radius: 6,
                     ),
                     label: Text(
@@ -822,7 +872,7 @@ class _GrandAverageLocalizerDialogState
                         Expanded(
                           child: Container(
                             decoration: BoxDecoration(
-                              color: const Color(0xFFF8F9FB),
+                              color: CcsTheme.resolve(const Color(0xFFF8F9FB), background: true),
                               borderRadius: BorderRadius.circular(8),
                               border: Border.all(color: const Color(0xFFCBD5E1)),
                             ),
@@ -858,7 +908,7 @@ class _GrandAverageLocalizerDialogState
                                   },
                                   onHorizontalDragEnd: (_) =>
                                       _dragStartMs = null,
-                                  child: CustomPaint(
+                                  child: ScientificPlotSurface(child: CustomPaint(
                                     size: Size(
                                       constraints.maxWidth,
                                       constraints.maxHeight,
@@ -875,7 +925,7 @@ class _GrandAverageLocalizerDialogState
                                       butterflyMode: _butterflyMode,
                                       negativeUp: _negativeUp,
                                     ),
-                                  ),
+                                  )),
                                 );
                               },
                             ),
@@ -1010,7 +1060,7 @@ class _GrandAverageLocalizerDialogState
                     child: Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFF8F9FB),
+                        color: CcsTheme.resolve(const Color(0xFFF8F9FB), background: true),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: const Color(0xFFCBD5E1)),
                       ),
@@ -1109,7 +1159,7 @@ class _GrandAverageLocalizerDialogState
           },
           icon: const Icon(Icons.check, size: 16),
           label: Text(
-            'Apply ${_components.length} Component(s) & View to Stage 3',
+            'Use window and ROI',
           ),
         ),
       ],

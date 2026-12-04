@@ -54,10 +54,10 @@ class _ProcessingProgressState extends State<ProcessingProgress> {
     final time =
         '${elapsed ~/ 60}m ${(elapsed % 60).toString().padLeft(2, '0')}s';
     return Material(
-      color: CcsTheme.panel,
+      color: CcsTheme.resolve(CcsTheme.panel, background: true),
       child: DecoratedBox(
-        decoration: const BoxDecoration(
-          border: Border(bottom: BorderSide(color: CcsTheme.border)),
+        decoration:  BoxDecoration(
+          border: Border(bottom: BorderSide(color: CcsTheme.resolve(CcsTheme.border, border: true))),
         ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -66,12 +66,12 @@ class _ProcessingProgressState extends State<ProcessingProgress> {
             children: [
               Row(
                 children: [
-                  const SizedBox(
+                   SizedBox(
                     width: 16,
                     height: 16,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: CcsTheme.accentBlue,
+                      color: CcsTheme.resolve(CcsTheme.accentBlue),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -82,25 +82,25 @@ class _ProcessingProgressState extends State<ProcessingProgress> {
                           : widget.message,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style:  TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
-                        color: CcsTheme.text,
+                        color: CcsTheme.resolve(CcsTheme.text),
                       ),
                     ),
                   ),
                   Text(
                     'Elapsed $time',
-                    style: const TextStyle(
+                    style:  TextStyle(
                       fontSize: 11,
-                      color: CcsTheme.textSecondary,
+                      color: CcsTheme.resolve(CcsTheme.textSecondary),
                     ),
                   ),
                   const SizedBox(width: 12),
                   TextButton.icon(
                     onPressed: widget.stopping ? null : widget.onCancel,
                     style: TextButton.styleFrom(
-                      foregroundColor: CcsTheme.accentRed,
+                      foregroundColor: CcsTheme.resolve(CcsTheme.accentRed),
                     ),
                     icon: const Icon(Icons.stop_circle_outlined, size: 16),
                     label: Text(widget.loading ? 'Cancel loading' : 'Stop'),
@@ -109,17 +109,17 @@ class _ProcessingProgressState extends State<ProcessingProgress> {
               ),
               LinearProgressIndicator(
                 value: widget.progress > 0 ? widget.progress.clamp(0, 1) : null,
-                color: CcsTheme.accentBlue,
-                backgroundColor: CcsTheme.panelAlt,
+                color: CcsTheme.resolve(CcsTheme.accentBlue),
+                backgroundColor: CcsTheme.resolve(CcsTheme.panelAlt, background: true),
               ),
               if (iteration != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 5),
                   child: Text(
                     '${_icaStage.isEmpty ? 'ICA' : _icaStage.split(':').first} · iteration ${iteration[1]} of at most ${iteration[2]} · remaining time depends on convergence',
-                    style: const TextStyle(
+                    style:  TextStyle(
                       fontSize: 11,
-                      color: CcsTheme.textSecondary,
+                      color: CcsTheme.resolve(CcsTheme.textSecondary),
                     ),
                   ),
                 ),
@@ -128,9 +128,9 @@ class _ProcessingProgressState extends State<ProcessingProgress> {
                   padding: const EdgeInsets.only(top: 5),
                   child: Text(
                     'Workflow progress: ${(widget.progress * 100).round()}%',
-                    style: const TextStyle(
+                    style:  TextStyle(
                       fontSize: 11,
-                      color: CcsTheme.textSecondary,
+                      color: CcsTheme.resolve(CcsTheme.textSecondary),
                     ),
                   ),
                 ),

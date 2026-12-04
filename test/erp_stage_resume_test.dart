@@ -30,12 +30,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Load saved epochs…'), findsOneWidget);
       expect(find.text('Load cleaned EEG…'), findsNothing);
-      expect(find.text('Measure ERP for 0 recording(s)'), findsOneWidget);
+      expect(find.text('Review grand average…'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('erp-stage-3')));
       await tester.pumpAndSettle();
       expect(find.text('Group Statistics'), findsOneWidget);
       expect(find.text('Load Saved ERP Folder…'), findsOneWidget);
-      expect(find.text('Measure ERP for 0 recording(s)'), findsNothing);
+      expect(find.text('Review grand average…'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

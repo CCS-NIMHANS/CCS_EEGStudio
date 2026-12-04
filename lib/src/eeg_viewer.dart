@@ -445,9 +445,9 @@ class _EegViewerState extends State<EegViewer> {
       icon: Icon(icon, size: 15),
       label: Text(label, style: const TextStyle(fontSize: 11)),
       style: TextButton.styleFrom(
-        foregroundColor: selected
+        foregroundColor: CcsTheme.resolve(selected
             ? CcsTheme.accentBlue
-            : const Color(0xFF64748B),
+            : const Color(0xFF64748B)),
         minimumSize: const Size(0, 30),
         padding: const EdgeInsets.symmetric(horizontal: 7),
         visualDensity: VisualDensity.compact,
@@ -558,15 +558,15 @@ class _EegViewerState extends State<EegViewer> {
   // ── Empty state ─────────────────────────────────────────────────────────
   Widget _emptyState() => DecoratedBox(
     decoration: _panelDecoration,
-    child: const Center(
+    child:  Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.graphic_eq, size: 48, color: CcsTheme.border),
+          Icon(Icons.graphic_eq, size: 48, color: CcsTheme.resolve(CcsTheme.border)),
           SizedBox(height: 12),
           Text(
             'Load an EDF, SET, or CCSEEG file to preview signals',
-            style: TextStyle(color: CcsTheme.textMuted, fontSize: 13),
+            style: TextStyle(color: CcsTheme.resolve(CcsTheme.textMuted), fontSize: 13),
             textAlign: TextAlign.center,
           ),
         ],
@@ -588,8 +588,8 @@ class _EegViewerState extends State<EegViewer> {
             children: [
               Text(
                 recordingViewerName(eeg),
-                style: const TextStyle(
-                  color: CcsTheme.text,
+                style:  TextStyle(
+                  color: CcsTheme.resolve(CcsTheme.text),
                   fontWeight: FontWeight.w600,
                   fontSize: 13,
                 ),
@@ -604,7 +604,7 @@ class _EegViewerState extends State<EegViewer> {
                   ),
                   const SizedBox(width: 4),
                   if (eeg.interpolatedChannels.isNotEmpty)
-                    Text('${eeg.interpolatedChannels.length} repaired', style: const TextStyle(color: Color(0xFF0F766E), fontSize: 11)),
+                    Text('${eeg.interpolatedChannels.length} repaired', style:  TextStyle(color: CcsTheme.resolve(Color(0xFF0F766E)), fontSize: 11)),
                   if (widget.badChannels.any(eeg.labels.contains)) ...[
                     Tooltip(
                       message: _hideBad
@@ -677,14 +677,14 @@ class _EegViewerState extends State<EegViewer> {
           icon: Icon(
             _waveformFocus ? Icons.unfold_more : Icons.unfold_less,
             size: 18,
-            color: CcsTheme.accentBlue,
+            color: CcsTheme.resolve(CcsTheme.accentBlue),
           ),
           onPressed: () => setState(() => _waveformFocus = !_waveformFocus),
         ),
         if (_comparisonRecording != null)
           IconButton(
             tooltip: _compare ? 'Close side-by-side comparison' : 'Compare recordings side by side',
-            icon: Icon(Icons.vertical_split, color: _compare ? CcsTheme.accentBlue : CcsTheme.textMuted),
+            icon: Icon(Icons.vertical_split, color: CcsTheme.resolve(_compare ? CcsTheme.accentBlue : CcsTheme.textMuted)),
             onPressed: () => setState(() { _compare = !_compare; if (_compare) _autoscale = false; }),
           ),
         // Pipeline stage / recording switcher
@@ -707,7 +707,7 @@ class _EegViewerState extends State<EegViewer> {
       constraints: BoxConstraints(maxWidth: maxWidth),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: CcsTheme.panel,
+          color: CcsTheme.resolve(CcsTheme.panel, background: true),
           borderRadius: BorderRadius.circular(8),
           border: Border.all(color: CcsTheme.border),
         ),
@@ -749,7 +749,7 @@ class _EegViewerState extends State<EegViewer> {
           duration: const Duration(milliseconds: 150),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
           decoration: BoxDecoration(
-            color: active ? color.withOpacity(0.18) : Colors.transparent,
+            color: CcsTheme.resolve(active ? color.withOpacity(0.18) : Colors.transparent, background: true),
             borderRadius: BorderRadius.circular(7),
             border: active ? Border.all(color: color.withOpacity(0.5)) : null,
           ),
@@ -758,7 +758,7 @@ class _EegViewerState extends State<EegViewer> {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: active ? color : const Color(0xFF64748B),
+              color: CcsTheme.resolve(active ? color : const Color(0xFF64748B)),
               fontSize: 12,
               fontWeight: active ? FontWeight.w600 : FontWeight.normal,
             ),
@@ -771,7 +771,7 @@ class _EegViewerState extends State<EegViewer> {
   Widget _buildRawProcessedToggle() {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: CcsTheme.panel,
+        color: CcsTheme.resolve(CcsTheme.panel, background: true),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: CcsTheme.border),
       ),
@@ -807,14 +807,14 @@ class _EegViewerState extends State<EegViewer> {
         duration: const Duration(milliseconds: 150),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
-          color: active ? color.withOpacity(0.18) : Colors.transparent,
+          color: CcsTheme.resolve(active ? color.withOpacity(0.18) : Colors.transparent, background: true),
           borderRadius: BorderRadius.circular(7),
           border: active ? Border.all(color: color.withOpacity(0.5)) : null,
         ),
         child: Text(
           label,
           style: TextStyle(
-            color: active ? color : const Color(0xFF64748B),
+            color: CcsTheme.resolve(active ? color : const Color(0xFF64748B)),
             fontSize: 12,
             fontWeight: active ? FontWeight.w600 : FontWeight.normal,
           ),
@@ -891,7 +891,7 @@ class _EegViewerState extends State<EegViewer> {
         Container(
           height: 32,
           decoration: BoxDecoration(
-            color: CcsTheme.surface,
+            color: CcsTheme.resolve(CcsTheme.surface, background: true),
             borderRadius: BorderRadius.circular(8),
             border: Border.all(color: CcsTheme.border),
           ),
@@ -901,7 +901,7 @@ class _EegViewerState extends State<EegViewer> {
               IconButton(
                 tooltip: 'Decrease amplitude',
                 onPressed: () => _adjustGain(1 / 1.25),
-                icon: const Icon(Icons.remove, size: 16, color: CcsTheme.textSecondary),
+                icon:  Icon(Icons.remove, size: 16, color: CcsTheme.resolve(CcsTheme.textSecondary)),
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 28, minHeight: 32),
               ),
@@ -913,10 +913,10 @@ class _EegViewerState extends State<EegViewer> {
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: Text(
                       '${(_gain * 100).round()}%',
-                      style: const TextStyle(
+                      style:  TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: CcsTheme.text,
+                        color: CcsTheme.resolve(CcsTheme.text),
                       ),
                     ),
                   ),
@@ -925,7 +925,7 @@ class _EegViewerState extends State<EegViewer> {
               IconButton(
                 tooltip: 'Increase amplitude',
                 onPressed: () => _adjustGain(1.25),
-                icon: const Icon(Icons.add, size: 16, color: CcsTheme.textSecondary),
+                icon:  Icon(Icons.add, size: 16, color: CcsTheme.resolve(CcsTheme.textSecondary)),
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 28, minHeight: 32),
               ),
@@ -988,10 +988,10 @@ class _EegViewerState extends State<EegViewer> {
           if (_pageSize > 0) ...[
             IconButton(
               tooltip: 'Previous page',
-              icon: const Icon(
+              icon:  Icon(
                 Icons.chevron_left,
                 size: 18,
-                color: CcsTheme.textSecondary,
+                color: CcsTheme.resolve(CcsTheme.textSecondary),
               ),
               onPressed: _currentPage > 0
                   ? () => setState(() => _currentPage--)
@@ -1001,14 +1001,14 @@ class _EegViewerState extends State<EegViewer> {
             ),
             Text(
               'Page ${_currentPage + 1}',
-              style: const TextStyle(fontSize: 12, color: CcsTheme.text),
+              style:  TextStyle(fontSize: 12, color: CcsTheme.resolve(CcsTheme.text)),
             ),
             IconButton(
               tooltip: 'Next page',
-              icon: const Icon(
+              icon:  Icon(
                 Icons.chevron_right,
                 size: 18,
-                color: CcsTheme.textSecondary,
+                color: CcsTheme.resolve(CcsTheme.textSecondary),
               ),
               onPressed: () {
                 final totalVisible = _visible.where((v) => v).length;
@@ -1032,58 +1032,58 @@ class _EegViewerState extends State<EegViewer> {
             onChanged: (v) => setState(() => _selectedChannel = v ?? 0),
           ),
         ActionChip(
-          avatar: const Icon(
+          avatar:  Icon(
             Icons.checklist,
             size: 14,
-            color: CcsTheme.accentCyan,
+            color: CcsTheme.resolve(CcsTheme.accentCyan),
           ),
           label: Text(
             'Manage ${_isSourceRecording(eeg) ? 'ROIs' : 'Channels'} (${widget.selection.selectedChannels.isEmpty ? eeg.labels.length : widget.selection.selectedChannels.length}/${eeg.labels.length})',
-            style: const TextStyle(fontSize: 12, color: CcsTheme.text),
+            style:  TextStyle(fontSize: 12, color: CcsTheme.resolve(CcsTheme.text)),
           ),
-          backgroundColor: CcsTheme.surface,
-          side: const BorderSide(color: CcsTheme.border),
+          backgroundColor: CcsTheme.resolve(CcsTheme.surface, background: true),
+          side:  BorderSide(color: CcsTheme.resolve(CcsTheme.border, border: true)),
           onPressed: () => _showChannelsDialog(context, eeg),
         ),
         if (eeg.markers.isNotEmpty) ...[
           ActionChip(
-            avatar: const Icon(
+            avatar:  Icon(
               Icons.bookmark,
               size: 14,
-              color: CcsTheme.accentAmber,
+              color: CcsTheme.resolve(CcsTheme.accentAmber),
             ),
             label: Text(
               'Markers (${eeg.markers.length})',
-              style: const TextStyle(fontSize: 12, color: CcsTheme.text),
+              style:  TextStyle(fontSize: 12, color: CcsTheme.resolve(CcsTheme.text)),
             ),
-            backgroundColor: CcsTheme.surface,
-            side: const BorderSide(color: CcsTheme.border),
+            backgroundColor: CcsTheme.resolve(CcsTheme.surface, background: true),
+            side:  BorderSide(color: CcsTheme.resolve(CcsTheme.border, border: true)),
             onPressed: () => _showMarkersDialog(context, eeg),
           ),
           ActionChip(
-            avatar: const Icon(Icons.cut, size: 14, color: Colors.white),
-            label: const Text(
+            avatar:  Icon(Icons.cut, size: 14, color: CcsTheme.resolve(Colors.white)),
+            label:  Text(
               'Epoch Events',
               style: TextStyle(
                 fontSize: 12,
-                color: Colors.white,
+                color: CcsTheme.resolve(Colors.white),
                 fontWeight: FontWeight.bold,
               ),
             ),
-            backgroundColor: CcsTheme.accentGreen,
-            side: const BorderSide(color: CcsTheme.accentGreen),
+            backgroundColor: CcsTheme.resolve(CcsTheme.accentGreen, background: true),
+            side:  BorderSide(color: CcsTheme.resolve(CcsTheme.accentGreen, border: true)),
             onPressed: () => _showEpochGeneratorDialog(context, eeg),
           ),
         ],
         if (widget.onExtractPhysioEvents != null)
           ActionChip(
-            avatar: const Icon(Icons.bolt, size: 14, color: CcsTheme.accentBlue),
-            label: const Text(
+            avatar:  Icon(Icons.bolt, size: 14, color: CcsTheme.resolve(CcsTheme.accentBlue)),
+            label:  Text(
               'Extract Events',
-              style: TextStyle(fontSize: 12, color: CcsTheme.text),
+              style: TextStyle(fontSize: 12, color: CcsTheme.resolve(CcsTheme.text)),
             ),
-            backgroundColor: CcsTheme.surface,
-            side: const BorderSide(color: CcsTheme.border),
+            backgroundColor: CcsTheme.resolve(CcsTheme.surface, background: true),
+            side:  BorderSide(color: CcsTheme.resolve(CcsTheme.border, border: true)),
             onPressed: widget.onExtractPhysioEvents,
           ),
       ],
@@ -1117,12 +1117,12 @@ class _EegViewerState extends State<EegViewer> {
                   _isSourceRecording(eeg)
                       ? 'Interactive Source ROIs Manager'
                       : 'Interactive Channels Manager',
-                  style: const TextStyle(color: CcsTheme.text, fontSize: 16),
+                  style:  TextStyle(color: CcsTheme.resolve(CcsTheme.text), fontSize: 16),
                 ),
                 Text(
                   '${workingSet.length} of ${eeg.labels.length} active',
-                  style: const TextStyle(
-                    color: CcsTheme.accentBlue,
+                  style:  TextStyle(
+                    color: CcsTheme.resolve(CcsTheme.accentBlue),
                     fontSize: 13,
                   ),
                 ),
@@ -1134,23 +1134,23 @@ class _EegViewerState extends State<EegViewer> {
               child: Column(
                 children: [
                   TextField(
-                    style: const TextStyle(color: CcsTheme.text, fontSize: 13),
+                    style:  TextStyle(color: CcsTheme.resolve(CcsTheme.text), fontSize: 13),
                     decoration: InputDecoration(
                       hintText: 'Search channel labels (e.g. Fz, Cz, EOG)...',
-                      hintStyle: const TextStyle(
-                        color: CcsTheme.textMuted,
+                      hintStyle:  TextStyle(
+                        color: CcsTheme.resolve(CcsTheme.textMuted),
                         fontSize: 13,
                       ),
-                      prefixIcon: const Icon(
+                      prefixIcon:  Icon(
                         Icons.search,
-                        color: CcsTheme.textMuted,
+                        color: CcsTheme.resolve(CcsTheme.textMuted),
                         size: 18,
                       ),
                       filled: true,
-                      fillColor: CcsTheme.panel,
+                      fillColor: CcsTheme.resolve(CcsTheme.panel, background: true),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8),
-                        borderSide: const BorderSide(color: CcsTheme.border),
+                        borderSide:  BorderSide(color: CcsTheme.resolve(CcsTheme.border, border: true)),
                       ),
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: 12,
@@ -1165,29 +1165,29 @@ class _EegViewerState extends State<EegViewer> {
                     runSpacing: 8,
                     children: [
                       ActionChip(
-                        label: const Text(
+                        label:  Text(
                           'Select All',
-                          style: TextStyle(fontSize: 12, color: CcsTheme.text),
+                          style: TextStyle(fontSize: 12, color: CcsTheme.resolve(CcsTheme.text)),
                         ),
-                        backgroundColor: CcsTheme.panel,
+                        backgroundColor: CcsTheme.resolve(CcsTheme.panel, background: true),
                         onPressed: () =>
                             setDialogState(() => workingSet.addAll(eeg.labels)),
                       ),
                       ActionChip(
-                        label: const Text(
+                        label:  Text(
                           'Deselect All',
-                          style: TextStyle(fontSize: 12, color: CcsTheme.text),
+                          style: TextStyle(fontSize: 12, color: CcsTheme.resolve(CcsTheme.text)),
                         ),
-                        backgroundColor: CcsTheme.panel,
+                        backgroundColor: CcsTheme.resolve(CcsTheme.panel, background: true),
                         onPressed: () =>
                             setDialogState(() => workingSet.clear()),
                       ),
                       ActionChip(
-                        label: const Text(
+                        label:  Text(
                           'Remove Non-EEG / Ref',
-                          style: TextStyle(fontSize: 12, color: CcsTheme.text),
+                          style: TextStyle(fontSize: 12, color: CcsTheme.resolve(CcsTheme.text)),
                         ),
-                        backgroundColor: CcsTheme.panel,
+                        backgroundColor: CcsTheme.resolve(CcsTheme.panel, background: true),
                         onPressed: () => setDialogState(() {
                           const nonEeg = {
                             'ecg',
@@ -1210,11 +1210,11 @@ class _EegViewerState extends State<EegViewer> {
                         }),
                       ),
                       ActionChip(
-                        label: const Text(
+                        label:  Text(
                           'Invert Selection',
-                          style: TextStyle(fontSize: 12, color: CcsTheme.text),
+                          style: TextStyle(fontSize: 12, color: CcsTheme.resolve(CcsTheme.text)),
                         ),
-                        backgroundColor: CcsTheme.panel,
+                        backgroundColor: CcsTheme.resolve(CcsTheme.panel, background: true),
                         onPressed: () => setDialogState(() {
                           final inv = eeg.labels
                               .where((l) => !workingSet.contains(l))
@@ -1226,7 +1226,7 @@ class _EegViewerState extends State<EegViewer> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  const Divider(color: CcsTheme.border),
+                   Divider(color: CcsTheme.resolve(CcsTheme.border, border: true)),
                   Expanded(
                     child: SingleChildScrollView(
                       child: Wrap(
@@ -1239,19 +1239,19 @@ class _EegViewerState extends State<EegViewer> {
                               lbl,
                               style: TextStyle(
                                 fontSize: 12,
-                                color: selected
+                                color: CcsTheme.resolve(selected
                                     ? CcsTheme.accentBlue
-                                    : CcsTheme.textSecondary,
+                                    : CcsTheme.textSecondary),
                               ),
                             ),
                             selected: selected,
-                            selectedColor: CcsTheme.accentBlue.withValues(alpha: 0.14),
+                            selectedColor: CcsTheme.resolve(CcsTheme.accentBlue.withValues(alpha: 0.14), background: true),
                             checkmarkColor: CcsTheme.accentBlue,
-                            backgroundColor: CcsTheme.panel,
+                            backgroundColor: CcsTheme.resolve(CcsTheme.panel, background: true),
                             side: BorderSide(
-                              color: selected
+                              color: CcsTheme.resolve(selected
                                   ? CcsTheme.accentBlue
-                                  : CcsTheme.border,
+                                  : CcsTheme.border, border: true),
                             ),
                             onSelected: (val) => setDialogState(() {
                               if (val)
@@ -1270,9 +1270,9 @@ class _EegViewerState extends State<EegViewer> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text(
+                child:  Text(
                   'Cancel',
-                  style: TextStyle(color: CcsTheme.textMuted),
+                  style: TextStyle(color: CcsTheme.resolve(CcsTheme.textMuted)),
                 ),
               ),
               ElevatedButton(
@@ -1294,9 +1294,9 @@ class _EegViewerState extends State<EegViewer> {
                     ),
                   );
                 },
-                child: const Text(
+                child:  Text(
                   'Apply Selection',
-                  style: TextStyle(color: Colors.white),
+                  style: TextStyle(color: CcsTheme.resolve(Colors.white)),
                 ),
               ),
             ],
@@ -1314,7 +1314,7 @@ class _EegViewerState extends State<EegViewer> {
     required ValueChanged<T?> onChanged,
   }) => DecoratedBox(
     decoration: BoxDecoration(
-      color: CcsTheme.surface,
+      color: CcsTheme.resolve(CcsTheme.surface, background: true),
       borderRadius: BorderRadius.circular(6),
       border: Border.all(color: CcsTheme.border),
     ),
@@ -1322,8 +1322,8 @@ class _EegViewerState extends State<EegViewer> {
       padding: const EdgeInsets.symmetric(horizontal: 10),
       child: DropdownButton<T>(
         value: value,
-        dropdownColor: CcsTheme.surface,
-        style: const TextStyle(color: CcsTheme.text, fontSize: 12),
+        dropdownColor: CcsTheme.resolve(CcsTheme.surface, background: true),
+        style:  TextStyle(color: CcsTheme.resolve(CcsTheme.text), fontSize: 12),
         underline: const SizedBox(),
         isDense: true,
         items: items
@@ -1333,7 +1333,7 @@ class _EegViewerState extends State<EegViewer> {
                 child: Text(
                   label(i),
                   style: itemColor != null
-                      ? TextStyle(color: itemColor(i), fontSize: 12)
+                      ? TextStyle(color: CcsTheme.resolve(itemColor(i)), fontSize: 12)
                       : null,
                 ),
               ),
@@ -1355,14 +1355,14 @@ class _EegViewerState extends State<EegViewer> {
       height: 34,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
-        color: CcsTheme.panel,
+        color: CcsTheme.resolve(CcsTheme.panel, background: true),
         borderRadius: BorderRadius.circular(6),
         border: Border.all(color: CcsTheme.border),
       ),
       child: Row(
         children: [
           IconButton(
-            icon: const Icon(Icons.chevron_left, size: 18, color: CcsTheme.text),
+            icon:  Icon(Icons.chevron_left, size: 18, color: CcsTheme.resolve(CcsTheme.text)),
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
             onPressed: idx > 0
@@ -1371,8 +1371,8 @@ class _EegViewerState extends State<EegViewer> {
           ),
           Text(
             'Epoch ${idx + 1} / ${eeg.epochCount}',
-            style: const TextStyle(
-              color: CcsTheme.text,
+            style:  TextStyle(
+              color: CcsTheme.resolve(CcsTheme.text),
               fontSize: 12,
               fontWeight: FontWeight.w600,
             ),
@@ -1403,10 +1403,10 @@ class _EegViewerState extends State<EegViewer> {
             ),
           ),
           IconButton(
-            icon: const Icon(
+            icon:  Icon(
               Icons.chevron_right,
               size: 18,
-              color: CcsTheme.text,
+              color: CcsTheme.resolve(CcsTheme.text),
             ),
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
@@ -1656,7 +1656,7 @@ class _EegViewerState extends State<EegViewer> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text('${recordingViewerName(rec)} · ${indices.length} matched channels', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
-                    Expanded(child: CustomPaint(painter: _EegSignalPainter(
+                    Expanded(child: ScientificPlotSurface(child: CustomPaint(painter: _EegSignalPainter(
                       eeg: rec, traceColors: primary ? traceColors : const {},
                       effectivePreview: primary ? _getEffectivePreview(rec) : rec.preview,
                       currentEpochIndex: 0, channelIndices: indices,
@@ -1665,7 +1665,7 @@ class _EegViewerState extends State<EegViewer> {
                       traceSpacing: _traceSpacing, stitchedEpochs: false,
                       visibleMarkers: _markersForView(rec), epochShades: const [],
                       timeAxisMode: _timeAxisMode,
-                    ), child: const SizedBox.expand())),
+                    ), child: const SizedBox.expand()))),
                   ],
                 ));
                 return Column(children: [
@@ -1673,7 +1673,7 @@ class _EegViewerState extends State<EegViewer> {
                   Expanded(child: Row(children: [panel(eeg, sharedIndices, true), const VerticalDivider(width: 8), panel(comparison, otherIndices, false)])),
                 ]);
               }
-              return CustomPaint(
+              return ScientificPlotSurface(child: CustomPaint(
               painter: _EegSignalPainter(
                 eeg: eeg,
                 traceColors: traceColors,
@@ -1696,7 +1696,7 @@ class _EegViewerState extends State<EegViewer> {
                 timeAxisMode: _timeAxisMode,
               ),
               child: const SizedBox.expand(),
-            );
+            ));
             }),
           ),
         ),
@@ -1769,7 +1769,7 @@ class _EegViewerState extends State<EegViewer> {
   // ── Helpers ─────────────────────────────────────────────────────────────
 
   BoxDecoration get _panelDecoration => BoxDecoration(
-    color: CcsTheme.panel,
+    color: CcsTheme.resolve(CcsTheme.panel, background: true),
     borderRadius: BorderRadius.circular(12),
     border: Border.all(color: CcsTheme.border),
   );
@@ -1777,13 +1777,13 @@ class _EegViewerState extends State<EegViewer> {
   Widget _badge(String label, Color color) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
     decoration: BoxDecoration(
-      color: color.withOpacity(0.1),
+      color: CcsTheme.resolve(color.withOpacity(0.1), background: true),
       borderRadius: BorderRadius.circular(4),
       border: Border.all(color: color.withOpacity(0.35)),
     ),
     child: Text(
       label,
-      style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
+      style: TextStyle(color: CcsTheme.resolve(color), fontSize: 11, fontWeight: FontWeight.w600),
     ),
   );
 
@@ -1821,7 +1821,7 @@ class _EegViewerState extends State<EegViewer> {
             backgroundColor: CcsTheme.surface,
             title: Row(
               children: [
-                const Icon(Icons.bookmark, color: CcsTheme.accentAmber),
+                 Icon(Icons.bookmark, color: CcsTheme.resolve(CcsTheme.accentAmber)),
                 const SizedBox(width: 8),
                 Text('Markers & Annotations (${eeg.markers.length})'),
               ],
@@ -1832,11 +1832,11 @@ class _EegViewerState extends State<EegViewer> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                   Text(
                     'Marker Types & Visibility',
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
-                      color: CcsTheme.textSecondary,
+                      color: CcsTheme.resolve(CcsTheme.textSecondary),
                       fontSize: 13,
                     ),
                   ),
@@ -1853,7 +1853,7 @@ class _EegViewerState extends State<EegViewer> {
                         avatar: Icon(
                           Icons.circle,
                           size: 10,
-                          color: _markerColor(label),
+                          color: CcsTheme.resolve(_markerColor(label)),
                         ),
                         label: Text(
                           '$label ($count)',
@@ -1872,15 +1872,15 @@ class _EegViewerState extends State<EegViewer> {
                       );
                     }).toList(),
                   ),
-                  const Divider(height: 24, color: CcsTheme.border),
+                   Divider(height: 24, color: CcsTheme.resolve(CcsTheme.border, border: true)),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
+                       Text(
                         'Event Timeline (Click to Jump)',
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
-                          color: CcsTheme.textSecondary,
+                          color: CcsTheme.resolve(CcsTheme.textSecondary),
                           fontSize: 13,
                         ),
                       ),
@@ -1898,14 +1898,14 @@ class _EegViewerState extends State<EegViewer> {
                   Expanded(
                     child: Container(
                       decoration: BoxDecoration(
-                        color: CcsTheme.panel,
+                        color: CcsTheme.resolve(CcsTheme.panel, background: true),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: CcsTheme.border),
                       ),
                       child: ListView.separated(
                         itemCount: eeg.markers.length,
                         separatorBuilder: (_, __) =>
-                            const Divider(height: 1, color: CcsTheme.border),
+                             Divider(height: 1, color: CcsTheme.resolve(CcsTheme.border, border: true)),
                         itemBuilder: (ctx, i) {
                           final m = eeg.markers[i];
                           final label = m.label;
@@ -1919,7 +1919,7 @@ class _EegViewerState extends State<EegViewer> {
                               width: 12,
                               height: 12,
                               decoration: BoxDecoration(
-                                color: _markerColor(label),
+                                color: CcsTheme.resolve(_markerColor(label), background: true),
                                 shape: BoxShape.circle,
                               ),
                             ),
@@ -1927,23 +1927,23 @@ class _EegViewerState extends State<EegViewer> {
                               '$label (${m.type})',
                               style: TextStyle(
                                 fontWeight: FontWeight.w600,
-                                color: isVisible
+                                color: CcsTheme.resolve(isVisible
                                     ? CcsTheme.text
-                                    : CcsTheme.textMuted,
+                                    : CcsTheme.textMuted),
                               ),
                             ),
                             subtitle: Text(
                               'Onset: ${m.startSeconds.toStringAsFixed(3)} s'
                               '${m.durationSeconds > 0 ? ' | Dur: ${m.durationSeconds.toStringAsFixed(3)} s' : ''}',
-                              style: const TextStyle(
+                              style:  TextStyle(
                                 fontSize: 11,
-                                color: CcsTheme.textMuted,
+                                color: CcsTheme.resolve(CcsTheme.textMuted),
                               ),
                             ),
-                            trailing: const Icon(
+                            trailing:  Icon(
                               Icons.arrow_forward_ios,
                               size: 12,
-                              color: CcsTheme.textMuted,
+                              color: CcsTheme.resolve(CcsTheme.textMuted),
                             ),
                             onTap: () {
                               if (eeg.isEpoched &&
@@ -2017,9 +2017,9 @@ class _EegViewerState extends State<EegViewer> {
         builder: (ctx, setDialogState) {
           return AlertDialog(
             backgroundColor: CcsTheme.surface,
-            title: const Row(
+            title:  Row(
               children: [
-                Icon(Icons.cut, color: CcsTheme.accentGreen),
+                Icon(Icons.cut, color: CcsTheme.resolve(CcsTheme.accentGreen)),
                 SizedBox(width: 8),
                 Text('Generate Event-Based Epochs'),
               ],
@@ -2031,11 +2031,11 @@ class _EegViewerState extends State<EegViewer> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
+                     Text(
                       'Select Target Event IDs / Markers:',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
-                        color: CcsTheme.textSecondary,
+                        color: CcsTheme.resolve(CcsTheme.textSecondary),
                         fontSize: 13,
                       ),
                     ),
@@ -2044,7 +2044,7 @@ class _EegViewerState extends State<EegViewer> {
                       constraints: const BoxConstraints(maxHeight: 140),
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: CcsTheme.panel,
+                        color: CcsTheme.resolve(CcsTheme.panel, background: true),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: CcsTheme.border),
                       ),
@@ -2062,7 +2062,7 @@ class _EegViewerState extends State<EegViewer> {
                               avatar: Icon(
                                 Icons.circle,
                                 size: 10,
-                                color: _markerColor(evt),
+                                color: CcsTheme.resolve(_markerColor(evt)),
                               ),
                               label: Text(
                                 '$evt ($count)',
@@ -2091,11 +2091,11 @@ class _EegViewerState extends State<EegViewer> {
                         selectedEvents.addAll(groups.values.expand((v) => v));
                       }),
                     ),
-                    const Text(
+                     Text(
                       'Epoch Time Window (Seconds relative to event):',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
-                        color: CcsTheme.textSecondary,
+                        color: CcsTheme.resolve(CcsTheme.textSecondary),
                         fontSize: 13,
                       ),
                     ),
@@ -2140,9 +2140,9 @@ class _EegViewerState extends State<EegViewer> {
                           fontWeight: FontWeight.bold,
                         ),
                       ),
-                      subtitle: const Text(
+                      subtitle:  Text(
                         'Subtract channel mean during baseline window',
-                        style: TextStyle(fontSize: 11, color: CcsTheme.textMuted),
+                        style: TextStyle(fontSize: 11, color: CcsTheme.resolve(CcsTheme.textMuted)),
                       ),
                       value: applyBaseline,
                       dense: true,

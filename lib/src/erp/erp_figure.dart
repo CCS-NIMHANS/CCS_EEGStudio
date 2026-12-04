@@ -1,3 +1,4 @@
+import 'plot_style.dart';
 // lib/src/erp/erp_figure.dart
 //
 // The two figures of compute_mmn_erp.py, drawn with the same matplotlib
@@ -23,12 +24,11 @@ import '../topostats/mpl_text.dart';
 import '../topostats/mpl_ticker.dart';
 import 'erp_engine.dart';
 
-const _black = Color(0xFF000000);
-const _blue = Color(0xFF1F77B4);
-const _red = Color(0xFFD62728);
+const _black = ErpPlotStyle.axisColor;
+const _blue = ErpPlotStyle.conditionA;
+const _red = ErpPlotStyle.conditionB;
 const _barBlue = Color(0xFF4C72B0);
 const _barRed = Color(0xFFC44E52);
-const _grey = Color(0xFF808080);
 const _monoFamily = 'Menlo';
 const _monoFallback = [
   'DejaVu Sans Mono',
@@ -184,6 +184,7 @@ class ErpWaveformFigure extends ErpFigure {
           r.aMean[k] - r.aSem[k],
           r.bMean[k] + r.bSem[k],
           r.bMean[k] - r.bSem[k],
+          r.bMean[k] - r.aMean[k],
         ]) {
           if (v.isNaN) continue;
           lo = math.min(lo, v);
@@ -255,7 +256,7 @@ class ErpWaveformFigure extends ErpFigure {
   double xOf(Rect ax, double t) =>
       ax.left + (t - xLim.$1) / (xLim.$2 - xLim.$1) * ax.width;
   double yOf(Rect ax, double v) =>
-      ax.bottom - (v - yLim.$1) / (yLim.$2 - yLim.$1) * ax.height;
+      ax.top + (v - yLim.$1) / (yLim.$2 - yLim.$1) * ax.height;
 
   Rect panelPx(int i, double dpi) {
     if (panelsIn.isEmpty) layout();
@@ -330,7 +331,7 @@ class ErpWaveformFigure extends ErpFigure {
     // MMN window
     canvas.drawRect(
       Rect.fromLTRB(xOf(ax, s.winStart), ax.top, xOf(ax, s.winEnd), ax.bottom),
-      Paint()..color = _grey.withValues(alpha: 0.15),
+      Paint()..color = ErpPlotStyle.windowColor.withValues(alpha: .18),
     );
     final thin = Paint()
       ..color = _black
@@ -386,6 +387,9 @@ class ErpWaveformFigure extends ErpFigure {
     band(r.aMean, r.aSem, _blue);
     line(r.bMean, _red);
     band(r.bMean, r.bSem, _red);
+    // Descriptive difference only; do not invent a paired-trial uncertainty band.
+    line(Float64List.fromList([for (var k = 0; k < r.times.length; k++)
+      r.bMean[k] - r.aMean[k]]), ErpPlotStyle.differenceColor);
 
     // significant clusters: thick black bar near the bottom
     final barY = yOf(ax, yLim.$1 + 0.03 * (yLim.$2 - yLim.$1));
@@ -432,7 +436,7 @@ class ErpWaveformFigure extends ErpFigure {
       if (isLast) {
         final bb = drawMplText(
           canvas,
-          xt.labels[k],
+          (xt.locs[k] * 1000).round().toString(),
           Offset(x, ax.bottom + 7 * pt),
           10 * pt,
           ha: HAlign.center,
@@ -444,7 +448,7 @@ class ErpWaveformFigure extends ErpFigure {
     if (isLast) {
       drawMplText(
         canvas,
-        'Time (s)',
+        ErpPlotStyle.timeLabel,
         Offset(ax.center.dx, labelsBottom + 4 * pt),
         10 * pt,
         ha: HAlign.center,
@@ -522,9 +526,10 @@ class ErpWaveformFigure extends ErpFigure {
   void _paintLegend(Canvas canvas, Rect ax, double pt) {
     final s = an.settings;
     final entries = <(String, Color, bool)>[
-      ('${s.componentName} window', _grey.withValues(alpha: 0.15), true),
+      ('${s.componentName} window', ErpPlotStyle.windowColor.withValues(alpha: .18), true),
       (s.condA.name, _blue, false),
       (s.condB.name, _red, false),
+      ('B − A (line only)', ErpPlotStyle.differenceColor, false),
     ];
     const fs = 8.0;
     final fsPx = fs * pt;
@@ -566,7 +571,7 @@ class ErpWaveformFigure extends ErpFigure {
         canvas.drawRect(
           Rect.fromLTWH(hx, cy - 0.35 * fsPx, handleLen, 0.7 * fsPx),
           Paint()
-            ..color = _grey.withValues(alpha: 0.15)
+            ..color = ErpPlotStyle.windowColor.withValues(alpha: .18)
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1 * pt,
         );

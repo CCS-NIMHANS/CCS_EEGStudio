@@ -1,3 +1,4 @@
+import '../theme.dart';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -393,9 +394,9 @@ class _BatchFileSelectionDialogState extends State<BatchFileSelectionDialog> {
                                     padding: const EdgeInsets.only(left: 8),
                                     child: Text(
                                       rel,
-                                      style: const TextStyle(
+                                      style:  TextStyle(
                                         fontSize: 10.5,
-                                        color: Color(0xFF64748B),
+                                        color: CcsTheme.resolve(Color(0xFF64748B)),
                                       ),
                                       overflow: TextOverflow.ellipsis,
                                     ),
@@ -407,9 +408,9 @@ class _BatchFileSelectionDialogState extends State<BatchFileSelectionDialog> {
                                     vertical: 2,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: Colors.blueGrey.withValues(
+                                    color: CcsTheme.resolve(Colors.blueGrey.withValues(
                                       alpha: 0.25,
-                                    ),
+                                    ), background: true),
                                     borderRadius: BorderRadius.circular(4),
                                   ),
                                   child: Text(

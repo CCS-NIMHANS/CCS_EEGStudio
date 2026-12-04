@@ -148,6 +148,23 @@ Future<List<TopoBatchOutput>> generateTopoStatsFigures({
     final files = entry.value;
     final names = [for (final f in files) cleanSegmentName(_base(f), recId)];
     var s = base.copyWith(recId: recId);
+    Set<double>? commonWindows;
+    for (final file in files) {
+      final windows = featureAnalysisWindowLengths(file);
+      if (windows.isEmpty) continue;
+      commonWindows = commonWindows == null ? windows.toSet()
+          : commonWindows.intersection(windows.toSet());
+    }
+    if (commonWindows != null) {
+      if (commonWindows.isEmpty) {
+        throw FormatException('No common extraction window for $recId.');
+      }
+      final requested = s.analysisWindowSeconds;
+      final seconds = commonWindows.contains(requested)
+          ? requested!
+          : commonWindows.reduce((a, b) => a < b ? a : b);
+      s = s.copyWith(analysisWindowSeconds: seconds, epochSize: seconds);
+    }
     if (!names.any((n) => n.contains(s.baselineSession))) {
       s = s.copyWith(baselineSession: names.first);
     }
@@ -178,7 +195,8 @@ Future<List<TopoBatchOutput>> generateTopoStatsFigures({
       try {
         final baseIdx = names.indexWhere((n) => n.contains(s.baselineSession));
         final baseFile = files[baseIdx >= 0 ? baseIdx : 0];
-        final p = parseFeatureCsv(baseFile, [feats.first], s.channels);
+        final p = parseFeatureCsv(baseFile, [feats.first], s.channels,
+            analysisWindowSeconds: s.analysisWindowSeconds);
         final ep = p.epochs[feats.first];
         if (ep != null && ep.isNotEmpty) {
           var maxMin = 0.0;

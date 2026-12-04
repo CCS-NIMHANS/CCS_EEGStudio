@@ -6,6 +6,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  Finder module(String label) =>
+      find.byWidgetPredicate((widget) => widget is Text &&
+          RegExp(r'^\d+\. ' + RegExp.escape(label) + r'$').hasMatch(widget.data ?? ''));
+
   Future<void> pumpApp(WidgetTester tester) async {
     tester.view.physicalSize = const Size(1600, 2400);
     tester.view.devicePixelRatio = 1.0;
@@ -27,7 +31,7 @@ void main() {
         await tester.tap(find.text(mode).last);
         await tester.pumpAndSettle();
         if (mode == 'EEG Microstates') {
-          await tester.tap(find.text('Microstates').first);
+          await tester.tap(module('Microstates'));
           await tester.pumpAndSettle();
         }
         expect(find.text('Start fresh'), findsOneWidget);
@@ -65,19 +69,19 @@ void main() {
   ) async {
     await pumpApp(tester);
 
-    await tester.tap(find.text('Preprocess'));
+    await tester.tap(module('Preprocess'));
     await tester.pumpAndSettle();
     expect(find.text('Apply selected & finalise…'), findsOneWidget);
 
-    await tester.tap(find.text('Feature Extraction'));
+    await tester.tap(module('Feature Extraction'));
     await tester.pumpAndSettle();
     expect(find.text('Run Feature Extraction'), findsOneWidget);
 
-    await tester.tap(find.text('Source Space'));
+    await tester.tap(module('Source Space'));
     await tester.pumpAndSettle();
     expect(find.text('Apply source projection'), findsOneWidget);
 
-    await tester.tap(find.text('Plots & Report'));
+    await tester.tap(module('Plots & Report'));
     await tester.pumpAndSettle();
     expect(find.text('Run Plot Generation'), findsOneWidget);
   });
@@ -87,13 +91,11 @@ void main() {
   ) async {
     await pumpApp(tester);
 
-    await tester.tap(find.text('Open Recording'));
-    await tester.pumpAndSettle();
     expect(find.text('Open Recording…'), findsOneWidget);
     expect(find.text('Preprocessing Options'), findsNothing);
     expect(find.text('Apply selected & finalise…'), findsNothing);
 
-    await tester.tap(find.text('Preprocess'));
+    await tester.tap(module('Preprocess'));
     await tester.pumpAndSettle();
     expect(find.text('Preprocessing Options'), findsOneWidget);
     expect(find.text('Apply selected & finalise…'), findsOneWidget);
@@ -104,7 +106,7 @@ void main() {
     (tester) async {
       await pumpApp(tester);
 
-      await tester.tap(find.text('Preprocess'));
+      await tester.tap(module('Preprocess'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Preprocessing Options'));
       await tester.pumpAndSettle();
@@ -199,7 +201,7 @@ void main() {
   ) async {
     await pumpApp(tester);
 
-    await tester.tap(find.text('Preprocess'));
+    await tester.tap(module('Preprocess'));
     await tester.pumpAndSettle();
     final prepOpts = find.text('Preprocessing Options', skipOffstage: false);
     if (prepOpts.evaluate().isNotEmpty) {
@@ -389,14 +391,14 @@ void main() {
       find.ancestor(of: find.text(label), matching: find.byType(FilledButton)),
     );
 
-    await tester.tap(find.text('Preprocess'));
+    await tester.tap(module('Preprocess'));
     await tester.pumpAndSettle();
     expect(
       buttonWithLabel('Apply selected & finalise…').onPressed,
       isNull,
       reason: 'no recording loaded yet',
     );
-    await tester.tap(find.text('Feature Extraction'));
+    await tester.tap(module('Feature Extraction'));
     await tester.pumpAndSettle();
     expect(
       buttonWithLabel('Run Feature Extraction').onPressed,
@@ -413,7 +415,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('EEG Microstates').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Microstates'));
+    await tester.tap(module('Microstates'));
     await tester.pumpAndSettle();
 
     expect(find.text('MICROSTATE ANALYSIS'), findsOneWidget);

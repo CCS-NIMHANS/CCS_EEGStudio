@@ -1,3 +1,5 @@
+import 'topostats/mpl_colormaps.dart';
+import 'topostats/topo_paint.dart';
 // lib/src/feature_plotter.dart
 //
 // Pure-Dart EEG feature plot generator.
@@ -614,21 +616,6 @@ List<double> _rollMean(List<double> y, int window) {
 
 // ── Colour palette (Jet-like) ──────────────────────────────────────────────
 
-ui.Color _jetColor(double t) {
-  t = t.clamp(0.0, 1.0);
-  double r = (1.5 - (abs(t - 0.75)) * 4).clamp(0.0, 1.0);
-  double g = (1.5 - (abs(t - 0.50)) * 4).clamp(0.0, 1.0);
-  double b = (1.5 - (abs(t - 0.25)) * 4).clamp(0.0, 1.0);
-  return ui.Color.fromARGB(
-    255,
-    (r * 255).toInt(),
-    (g * 255).toInt(),
-    (b * 255).toInt(),
-  );
-}
-
-double abs(double x) => x < 0 ? -x : x;
-
 // ── Topoplot renderer ───────────────────────────────────────────────────────
 
 void _renderTopo({
@@ -641,141 +628,42 @@ void _renderTopo({
   required Map<String, ui.Offset> unknownPositions,
   String? timeLabel,
 }) {
-  final double r = rect.width / 2.2;
-  final double cx = rect.left + rect.width / 2;
-  final double cy = rect.top + rect.height / 2.2; // Shift up slightly
-
-  final safeRange = (globalMax - globalMin).abs();
-  final range = safeRange < 1e-12 ? 1.0 : safeRange;
-
-  // Draw background circle
-  canvas.drawCircle(
-    ui.Offset(cx, cy),
-    r,
-    ui.Paint()..color = const ui.Color(0xFFFFFFFF),
-  );
-
-  // Combine montage + unknown for this plot
-  final Map<String, ui.Offset> allPos = {};
-  for (final ch in montage.channels) {
-    final pos = montage[ch];
-    if (pos != null) allPos[ch] = pos;
-  }
-  unknownPositions.forEach((ch, pos) => allPos[ch] = pos);
-
-  if (chanValues.isEmpty) {
-    _drawHeadOutline(canvas, cx, cy, r);
-    return;
-  }
-
-  // IDW Interpolation
-  final int grid = 80;
-  final double step = (2 * r) / grid;
-  final double rSq = r * r;
-  final paint = ui.Paint()..style = ui.PaintingStyle.fill;
-
-  for (var iy = 0; iy < grid; iy++) {
-    final double py = cy - r + iy * step + step / 2;
-    for (var ix = 0; ix < grid; ix++) {
-      final double px = cx - r + ix * step + step / 2;
-      final double dx = px - cx;
-      final double dy = py - cy;
-      if (dx * dx + dy * dy > rSq) continue;
-
-      // Gaussian kernel: smooth spatial interpolation, no font/IDW artifacts
-      double wSum = 0.0;
-      double vSum = 0.0;
-      const double sigma2 =
-          0.04; // controls spatial blur (~0.2 * headRadius units)
-
-      for (final entry in chanValues.entries) {
-        final pos = allPos[entry.key];
-        if (pos == null) continue;
-
-        final double ex = cx - r + pos.dx * 2 * r;
-        final double ey = cy - r + pos.dy * 2 * r;
-        final double edx = px - ex;
-        final double edy = py - ey;
-        final double dSq = (edx * edx + edy * edy) / (r * r); // normalise
-
-        final double w = math.exp(-dSq / sigma2);
-        wSum += w;
-        vSum += entry.value * w;
-      }
-
-      final interp = wSum > 1e-9 ? vSum / wSum : globalMin;
-      final t = (interp - globalMin) / range;
-      paint.color = _jetColor(t);
-
-      canvas.drawRect(
-        ui.Rect.fromLTWH(
-          px - step / 2 - 0.5,
-          py - step / 2 - 0.5,
-          step + 1,
-          step + 1,
-        ),
-        paint,
-      );
+  final radius = math.min(rect.width, rect.height) / 2.35;
+  final center = ui.Offset(rect.center.dx, rect.top + rect.height / 2.2);
+  final sites = <({ui.Offset point, double value})>[];
+  for (final entry in chanValues.entries) {
+    final pos = unknownPositions[entry.key] ?? montage[entry.key];
+    if (pos != null && entry.value.isFinite) {
+      sites.add((point: ui.Offset(2 * pos.dx - 1, 1 - 2 * pos.dy),
+          value: entry.value));
     }
   }
-
-  _drawHeadOutline(canvas, cx, cy, r);
-
-  final dotPaint = ui.Paint()
-    ..color = const ui.Color(0xFFFFFFFF)
-    ..style = ui.PaintingStyle.fill;
-  final dotBorderPaint = ui.Paint()
-    ..color = const ui.Color(0xFF000000)
-    ..style = ui.PaintingStyle.stroke
-    ..strokeWidth = 1.0;
-
-  for (final entry in chanValues.entries) {
-    final pos = allPos[entry.key];
-    if (pos == null) continue;
-    final double ex = cx - r + pos.dx * 2 * r;
-    final double ey = cy - r + pos.dy * 2 * r;
-    final dotOffset = ui.Offset(ex, ey);
-    canvas.drawCircle(dotOffset, 2.5, dotPaint);
-    canvas.drawCircle(dotOffset, 2.5, dotBorderPaint);
+  canvas.save();
+  canvas.translate(center.dx, center.dy);
+  canvas.scale(radius, -radius);
+  if (sites.isNotEmpty) {
+    const res = 80;
+    final grid = List.generate(res * res, (i) {
+      final point = ui.Offset(2 * (i % res) / (res - 1) - 1,
+          2 * (i ~/ res) / (res - 1) - 1);
+      var weighted = 0.0;
+      var total = 0.0;
+      for (final site in sites) {
+        final weight = math.exp(-(point - site.point).distanceSquared / .04);
+        weighted += site.value * weight;
+        total += weight;
+      }
+      return total > 1e-9 ? weighted / total : globalMin;
+    });
+    paintScalpField(canvas, 1, grid, res, kMplColormaps['RdBu_r']!,
+        globalMin, globalMax, pixel: 1 / radius);
+    for (final site in sites) {
+      paintScalpSensor(canvas, site.point, 1, 1 / radius);
+    }
   }
-
-  if (timeLabel != null) {
-    _drawTopoLabel(canvas, rect, timeLabel);
-  }
-}
-
-void _drawHeadOutline(ui.Canvas canvas, double cx, double cy, double r) {
-  final linePaint = ui.Paint()
-    ..color = const ui.Color(0xFF000000)
-    ..style = ui.PaintingStyle.stroke
-    ..strokeWidth = 1.0;
-
-  canvas.drawCircle(ui.Offset(cx, cy), r, linePaint);
-
-  final nosePath = ui.Path()
-    ..moveTo(cx - r * 0.1, cy - r)
-    ..lineTo(cx, cy - r * 1.15)
-    ..lineTo(cx + r * 0.1, cy - r);
-  canvas.drawPath(nosePath, linePaint);
-
-  final earPaint = ui.Paint()
-    ..color = const ui.Color(0xFF000000)
-    ..style = ui.PaintingStyle.stroke
-    ..strokeWidth = 1.0;
-  canvas.drawArc(
-    ui.Rect.fromCircle(center: ui.Offset(cx - r - 2, cy), radius: r * 0.15),
-    math.pi / 2,
-    math.pi,
-    false,
-    earPaint,
-  );
-  canvas.drawArc(
-    ui.Rect.fromCircle(center: ui.Offset(cx + r + 2, cy), radius: r * 0.15),
-    -math.pi / 2,
-    math.pi,
-    false,
-    earPaint,
-  );
+  paintScalpOutline(canvas, 1, 1 / radius);
+  canvas.restore();
+  if (timeLabel != null) _drawTopoLabel(canvas, rect, timeLabel);
 }
 
 void _drawTopoLabel(ui.Canvas canvas, ui.Rect rect, String label) {
@@ -1385,13 +1273,7 @@ Future<Uint8List> _renderFeaturePlot({
   final double barX = figW - rightPad + 20;
   final double barY = titleH + lineH + 50;
   final double barH = topoH;
-  for (var py = 0; py < barH; py++) {
-    final double t = 1.0 - py / barH;
-    canvas.drawRect(
-      ui.Rect.fromLTWH(barX, barY + py, colorBarW, 1.1),
-      ui.Paint()..color = _jetColor(t),
-    );
-  }
+  paintColorbar(canvas, ui.Rect.fromLTWH(barX, barY, colorBarW, barH));
   _drawSmallText(
     canvas,
     topoGMax.toStringAsFixed(2),

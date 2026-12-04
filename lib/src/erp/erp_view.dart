@@ -1,3 +1,6 @@
+import 'workbench_figures.dart' show ErpWorkbenchTopoPainter;
+import 'plot_style.dart';
+import '../theme.dart';
 // lib/src/erp/erp_view.dart
 //
 // ERP Analysis module: the compute_mmn_erp.py workflow as an interactive view.
@@ -38,8 +41,8 @@ const _card = Color(0xFFFFFFFF);
 const _muted = Color(0xFF64748B);
 const _border = Color(0xFFCBD5E1);
 const _accent = Color(0xFF3B6EA5);
-const _blueC = Color(0xFF1F77B4);
-const _redC = Color(0xFFD62728);
+const _blueC = ErpPlotStyle.conditionA;
+const _redC = ErpPlotStyle.conditionB;
 
 /// Summary of one epoched file (read without its channel data).
 class ErpFileInfo {
@@ -529,12 +532,12 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: _bg,
+      color: CcsTheme.resolve(_bg, background: true),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SizedBox(width: 340, child: _settingsPane()),
-          const VerticalDivider(width: 1, color: _border),
+           VerticalDivider(width: 1, color: CcsTheme.resolve(_border, border: true)),
           Expanded(child: _resultsPane()),
         ],
       ),
@@ -546,7 +549,7 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: _card,
+          color: CcsTheme.resolve(_card, background: true),
           borderRadius: BorderRadius.circular(8),
           border: Border.all(color: _border),
         ),
@@ -558,8 +561,8 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
                 Expanded(
                   child: Text(
                     title,
-                    style: const TextStyle(
-                      color: _muted,
+                    style:  TextStyle(
+                      color: CcsTheme.resolve(_muted),
                       fontSize: 10,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 0.6,
@@ -587,7 +590,7 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
     keyboardType: number
         ? const TextInputType.numberWithOptions(signed: true, decimal: true)
         : null,
-    style: const TextStyle(color: Color(0xFF1E293B), fontSize: 12),
+    style:  TextStyle(color: CcsTheme.resolve(Color(0xFF1E293B)), fontSize: 12),
     decoration: InputDecoration(
       labelText: label,
       suffixText: suffix,
@@ -607,11 +610,11 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
             children: [
               _section('EPOCHED FILES (SESSIONS)', [
                 if (_files.isEmpty)
-                  const Text(
+                   Text(
                     'Add stimulus-epoched files (*-epo*.ccseeg). To make them, enable '
                     '"Stimulus-locked epochs (ERP)" in Preprocess: epochs are cut after '
                     'filtering and before GEDAI.',
-                    style: TextStyle(color: _muted, fontSize: 11),
+                    style: TextStyle(color: CcsTheme.resolve(_muted), fontSize: 11),
                   ),
                 for (final f in _files)
                   CheckboxListTile(
@@ -632,7 +635,7 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 11,
-                        color: f.isEpoched ? const Color(0xFF1E293B) : _muted,
+                        color: CcsTheme.resolve(f.isEpoched ? const Color(0xFF1E293B) : _muted),
                       ),
                     ),
                     subtitle: Text(
@@ -640,10 +643,10 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
                           ? '${f.epochs} epochs · ${f.samplesPerEpoch} samples @ ${f.sampleRate.toStringAsFixed(0)} Hz'
                                 '${f.tmin != null ? ' · ${_fmt(f.tmin!)}..${_fmt(f.tmax ?? 0)} s' : ''}'
                           : f.error ?? '',
-                      style: const TextStyle(fontSize: 10, color: _muted),
+                      style:  TextStyle(fontSize: 10, color: CcsTheme.resolve(_muted)),
                     ),
                     secondary: IconButton(
-                      icon: const Icon(Icons.close, size: 14, color: _muted),
+                      icon:  Icon(Icons.close, size: 14, color: CcsTheme.resolve(_muted)),
                       onPressed: _running
                           ? null
                           : () => setState(() {
@@ -723,12 +726,12 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
               _section('CONDITIONS', [
                 DropdownButtonFormField<int>(
                   isExpanded: true,
-                  dropdownColor: _card,
+                  dropdownColor: CcsTheme.resolve(_card, background: true),
                   decoration: const InputDecoration(
                     labelText: 'Fill from template',
                     isDense: true,
                   ),
-                  style: const TextStyle(color: Color(0xFF1E293B), fontSize: 12),
+                  style:  TextStyle(color: CcsTheme.resolve(Color(0xFF1E293B)), fontSize: 12),
                   items: [
                     for (var i = 0; i < _templates.length; i++)
                       DropdownMenuItem(
@@ -788,12 +791,12 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
                 DropdownButtonFormField<String>(
                   isExpanded: true,
                   value: chans.contains(_electrode) ? _electrode : null,
-                  dropdownColor: _card,
+                  dropdownColor: CcsTheme.resolve(_card, background: true),
                   decoration: const InputDecoration(
                     labelText: 'Electrode',
                     isDense: true,
                   ),
-                  style: const TextStyle(color: Color(0xFF1E293B), fontSize: 12),
+                  style:  TextStyle(color: CcsTheme.resolve(Color(0xFF1E293B)), fontSize: 12),
                   items: [
                     for (final c in chans)
                       DropdownMenuItem(value: c, child: Text(c)),
@@ -811,13 +814,13 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
                   onChanged: _running
                       ? null
                       : (v) => setState(() => _useFileTimes = v ?? true),
-                  title: const Text(
+                  title:  Text(
                     'Use the epoch times stored in the files',
-                    style: TextStyle(fontSize: 11, color: Color(0xFF1E293B)),
+                    style: TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF1E293B))),
                   ),
-                  subtitle: const Text(
+                  subtitle:  Text(
                     'Otherwise (or for files without them) use tmin/tmax below',
-                    style: TextStyle(fontSize: 10, color: _muted),
+                    style: TextStyle(fontSize: 10, color: CcsTheme.resolve(_muted)),
                   ),
                 ),
                 Row(
@@ -854,10 +857,10 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
                       child: _tf(_topoPoint, 'Scalp-map point', suffix: 'ms'),
                     ),
                     const SizedBox(width: 8),
-                    const Expanded(
+                     Expanded(
                       child: Text(
                         'The Scalp maps tab switches between this point and the component-window average.',
-                        style: TextStyle(fontSize: 10, color: _muted),
+                        style: TextStyle(fontSize: 10, color: CcsTheme.resolve(_muted)),
                       ),
                     ),
                   ],
@@ -881,16 +884,16 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
                   onChanged: _running
                       ? null
                       : (v) => setState(() => _smooth = v ?? true),
-                  title: const Text(
+                  title:  Text(
                     'Savitzky–Golay smoothing of plotted mean/SEM (31, 3)',
-                    style: TextStyle(fontSize: 11, color: Color(0xFF1E293B)),
+                    style: TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF1E293B))),
                   ),
                 ),
-                const Text(
+                 Text(
                   'Cluster permutation test on the full waveform (Welch t, |t| > t(0.975, nA+nB−2)); '
                   'window Welch t-test + Cohen\'s d with bootstrap 95% CI; between-session d of the '
                   'bootstrapped mismatch. Same RNG (numpy default_rng) as compute_mmn_erp.py.',
-                  style: TextStyle(fontSize: 10, color: _muted),
+                  style: TextStyle(fontSize: 10, color: CcsTheme.resolve(_muted)),
                 ),
               ]),
             ],
@@ -899,9 +902,9 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
         // The run button stays visible however far the settings are scrolled.
         Container(
           padding: const EdgeInsets.all(10),
-          decoration: const BoxDecoration(
-            color: _card,
-            border: Border(top: BorderSide(color: _border)),
+          decoration:  BoxDecoration(
+            color: CcsTheme.resolve(_card, background: true),
+            border: Border(top: BorderSide(color: CcsTheme.resolve(_border, border: true))),
           ),
           child: Row(
             children: [
@@ -940,8 +943,8 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
     return Container(
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        border: Border(left: BorderSide(color: color, width: 3)),
-        color: const Color(0xFFF8F9FB),
+        border: Border(left: BorderSide(color: CcsTheme.resolve(color, border: true), width: 3)),
+        color: CcsTheme.resolve(const Color(0xFFF8F9FB), background: true),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -954,7 +957,7 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
                 '$n epochs',
                 style: TextStyle(
                   fontSize: 11,
-                  color: n == 0 ? const Color(0xFFD97706) : _muted,
+                  color: CcsTheme.resolve(n == 0 ? const Color(0xFFD97706) : _muted),
                 ),
               ),
             ],
@@ -963,7 +966,7 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
           if (counts.isEmpty)
             Text(
               'Markers: ${markers.join(', ')}',
-              style: const TextStyle(fontSize: 10, color: _muted),
+              style:  TextStyle(fontSize: 10, color: CcsTheme.resolve(_muted)),
             )
           else
             Wrap(
@@ -979,7 +982,7 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
                       style: const TextStyle(fontSize: 10),
                     ),
                     selected: markerListContains(markers, e.key),
-                    selectedColor: color.withValues(alpha: 0.35),
+                    selectedColor: CcsTheme.resolve(color.withValues(alpha: 0.35), background: true),
                     onSelected: _running
                         ? null
                         : (sel) {
@@ -1009,16 +1012,16 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          color: _card,
+          color: CcsTheme.resolve(_card, background: true),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           child: Row(
             children: [
-              const Icon(Icons.show_chart, color: _accent, size: 18),
+               Icon(Icons.show_chart, color: CcsTheme.resolve(_accent), size: 18),
               const SizedBox(width: 8),
-              const Text(
+               Text(
                 'ERP Analysis',
                 style: TextStyle(
-                  color: Color(0xFF1E293B),
+                  color: CcsTheme.resolve(Color(0xFF1E293B)),
                   fontWeight: FontWeight.bold,
                 ),
               ),
@@ -1028,12 +1031,12 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
                   _status,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: _muted, fontSize: 11),
+                  style:  TextStyle(color: CcsTheme.resolve(_muted), fontSize: 11),
                 ),
               ),
               IconButton(
                 tooltip: 'Zoom out',
-                icon: const Icon(Icons.zoom_out, size: 18, color: _muted),
+                icon:  Icon(Icons.zoom_out, size: 18, color: CcsTheme.resolve(_muted)),
                 onPressed: an == null
                     ? null
                     : () =>
@@ -1041,7 +1044,7 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
               ),
               IconButton(
                 tooltip: 'Zoom in',
-                icon: const Icon(Icons.zoom_in, size: 18, color: _muted),
+                icon:  Icon(Icons.zoom_in, size: 18, color: CcsTheme.resolve(_muted)),
                 onPressed: an == null
                     ? null
                     : () =>
@@ -1059,11 +1062,11 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
         if (_running) LinearProgressIndicator(value: _progress, minHeight: 3),
         if (_warnings.isNotEmpty)
           Container(
-            color: const Color(0x33F59E0B),
+            color: CcsTheme.resolve(const Color(0x33F59E0B), background: true),
             padding: const EdgeInsets.all(6),
             child: Text(
               _warnings.join('\n'),
-              style: const TextStyle(color: Color(0xFFB45309), fontSize: 11),
+              style:  TextStyle(color: CcsTheme.resolve(Color(0xFFB45309)), fontSize: 11),
             ),
           ),
         TabBar(
@@ -1079,10 +1082,10 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
         ),
         Expanded(
           child: an == null
-              ? const Center(
+              ?  Center(
                   child: Text(
                     'Pick the files and conditions, then Compute.',
-                    style: TextStyle(color: _muted),
+                    style: TextStyle(color: CcsTheme.resolve(_muted)),
                   ),
                 )
               : TabBarView(
@@ -1107,10 +1110,10 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
         final fitW = (cons.maxWidth - 24).clamp(200.0, 4000.0);
         final dpi = fitW * _zoom / wIn;
         final size = Size(wIn * dpi, hIn * dpi);
-        Widget paint = CustomPaint(
+        Widget paint = ScientificPlotSurface(child: CustomPaint(
           size: size,
           painter: _FigurePainter(fig, dpi, hover ? _hover : null),
-        );
+        ));
         if (hover && fig is ErpWaveformFigure) {
           paint = MouseRegion(
             onHover: (e) {
@@ -1178,31 +1181,31 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
                   point
                       ? 'Nearest acquired sample: ${(topo.pointSeconds * 1000).toStringAsFixed(1)} ms'
                       : 'Average: ${(an.settings.winStart * 1000).toStringAsFixed(0)}–${(an.settings.winEnd * 1000).toStringAsFixed(0)} ms',
-                  style: const TextStyle(color: _muted, fontSize: 11),
+                  style:  TextStyle(color: CcsTheme.resolve(_muted), fontSize: 11),
                 ),
               ),
             ],
           ),
         ),
-        const Padding(
+         Padding(
           padding: EdgeInsets.symmetric(horizontal: 12),
           child: Align(
             alignment: Alignment.centerLeft,
             child: Text(
               'Condition statistics are Welch independent-samples tests across epochs. Rings mark electrodes surviving Benjamini–Hochberg FDR q < 0.05.',
-              style: TextStyle(color: _muted, fontSize: 10),
+              style: TextStyle(color: CcsTheme.resolve(_muted), fontSize: 10),
             ),
           ),
         ),
         Expanded(
-          child: labels.length < 3
-              ? const Center(
+          child: labels.length < 4
+              ?  Center(
                   child: Text(
-                    'At least 3 standard 10–20 scalp channels are required.',
-                    style: TextStyle(color: _muted),
+                    'At least 4 standard 10–20 scalp channels are required.',
+                    style: TextStyle(color: CcsTheme.resolve(_muted)),
                   ),
                 )
-              : CustomPaint(
+              : ScientificPlotSurface(child: CustomPaint(
                   painter: _ErpTopoPainter(
                     labels: labels,
                     maps: [a, b, diff, t],
@@ -1215,7 +1218,7 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
                     ],
                   ),
                   size: Size.infinite,
-                ),
+                )),
         ),
       ],
     );
@@ -1224,12 +1227,12 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
   Widget _statsTable(ErpAnalysis an) {
     final s = an.settings;
     String f(double v, [int d = 3]) => v.toStringAsFixed(d);
-    const hs = TextStyle(
-      color: _muted,
+    final hs = TextStyle(
+      color: CcsTheme.resolve(_muted),
       fontSize: 11,
       fontWeight: FontWeight.bold,
     );
-    const cs = TextStyle(color: Color(0xFF1E293B), fontSize: 11);
+    final cs = TextStyle(color: CcsTheme.resolve(Color(0xFF1E293B)), fontSize: 11);
     final names = shortSessionNames([for (final r in an.results) r.fileLabel]);
     return ListView(
       padding: const EdgeInsets.all(12),
@@ -1239,7 +1242,7 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
           '${(s.baselineStart * 1000).round()}–${(s.baselineEnd * 1000).round()} ms · '
           '${s.componentName} window ${(s.winStart * 1000).round()}–${(s.winEnd * 1000).round()} ms · '
           '${s.nPerm} permutations · ${s.nBoot} bootstrap · seed ${s.seed}',
-          style: const TextStyle(color: _muted, fontSize: 11),
+          style:  TextStyle(color: CcsTheme.resolve(_muted), fontSize: 11),
         ),
         const SizedBox(height: 8),
         SingleChildScrollView(
@@ -1323,7 +1326,7 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
         ),
         const SizedBox(height: 14),
         if (an.between.isNotEmpty) ...[
-          const Text(
+          Text(
             "Between-session Cohen's d of the mismatch (B − A)",
             style: hs,
           ),
@@ -1335,11 +1338,11 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
             ),
         ],
         const SizedBox(height: 14),
-        const Text('All clusters (any p)', style: hs),
+        Text('All clusters (any p)', style: hs),
         for (var i = 0; i < an.results.length; i++)
           Text(
             '${names[i]}: ${an.results[i].clusters.isEmpty ? 'none above threshold' : an.results[i].clusters.map((c) => '${f(an.results[i].times[c.startIdx])}–${f(an.results[i].times[c.endIdx.clamp(0, an.results[i].times.length - 1)])} s (mass ${c.mass.toStringAsFixed(1)}, p=${c.pValue.toStringAsFixed(3)})').join('; ')}',
-            style: const TextStyle(color: _muted, fontSize: 10),
+            style:  TextStyle(color: CcsTheme.resolve(_muted), fontSize: 10),
           ),
       ],
     );
@@ -1378,122 +1381,21 @@ class _ErpTopoPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final columns = size.width >= 760 ? 4 : 2;
     final rows = (maps.length / columns).ceil();
-    final cellW = size.width / columns;
-    final cellH = size.height / rows;
-    final positions = [
-      for (final label in labels)
-        Offset(
-          kStandard1020Topo[label]![0] / .105,
-          -kStandard1020Topo[label]![1] / .105,
-        ),
-    ];
-    for (var mapIndex = 0; mapIndex < maps.length; mapIndex++) {
-      final col = mapIndex % columns;
-      final row = mapIndex ~/ columns;
-      final cell = Rect.fromLTWH(col * cellW, row * cellH, cellW, cellH);
-      final radius = math.min(cellW * .40, cellH * .34);
-      final center = Offset(cell.center.dx, cell.top + cellH * .51);
-      final values = maps[mapIndex];
-      var scale = 1e-12;
-      for (final value in values) {
-        if (value.isFinite) scale = math.max(scale, value.abs());
-      }
-      const resolution = 54;
-      final tile = radius * 2 / resolution;
-      for (var iy = 0; iy < resolution; iy++) {
-        final y = -1 + (iy + .5) * 2 / resolution;
-        for (var ix = 0; ix < resolution; ix++) {
-          final x = -1 + (ix + .5) * 2 / resolution;
-          if (x * x + y * y > 1) continue;
-          var weighted = 0.0;
-          var weights = 0.0;
-          for (var i = 0; i < positions.length; i++) {
-            if (!values[i].isFinite) continue;
-            final dx = x - positions[i].dx;
-            final dy = y - positions[i].dy;
-            final d2 = dx * dx + dy * dy;
-            final weight = d2 < 1e-6 ? 1e9 : 1 / math.pow(d2, 1.5);
-            weighted += values[i] * weight;
-            weights += weight;
-          }
-          final v = weights == 0 ? 0.0 : weighted / weights / scale;
-          canvas.drawRect(
-            Rect.fromLTWH(
-              center.dx + x * radius - tile / 2,
-              center.dy + y * radius - tile / 2,
-              tile + .6,
-              tile + .6,
-            ),
-            Paint()..color = _erpDiverging(v),
-          );
-        }
-      }
-      final outline = Paint()
-        ..color = const Color(0xFFE2E8F0)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.4;
-      canvas.drawCircle(center, radius, outline);
-      canvas.drawPath(
-        Path()
-          ..moveTo(center.dx - radius * .12, center.dy - radius * .98)
-          ..lineTo(center.dx, center.dy - radius * 1.13)
-          ..lineTo(center.dx + radius * .12, center.dy - radius * .98),
-        outline,
-      );
-      for (var i = 0; i < positions.length; i++) {
-        final point = Offset(
-          center.dx + positions[i].dx * radius,
-          center.dy + positions[i].dy * radius,
-        );
-        canvas.drawCircle(point, 1.6, Paint()..color = Colors.white);
-        if (i < pValues.length && pValues[i].isFinite && pValues[i] < .05) {
-          canvas.drawCircle(
-            point,
-            4.0,
-            Paint()
-              ..color = const Color(0xFF111827)
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 1.2,
-          );
-        }
-      }
-      final title = TextPainter(
-        text: TextSpan(
-          text: titles[mapIndex],
-          style: const TextStyle(
-            color: Color(0xFF1E293B),
-            fontWeight: FontWeight.w600,
-            fontSize: 12,
-          ),
-        ),
-        maxLines: 1,
-        ellipsis: '…',
-        textDirection: TextDirection.ltr,
-      )..layout(maxWidth: cellW - 20);
-      title.paint(
-        canvas,
-        Offset(cell.center.dx - title.width / 2, cell.top + 8),
-      );
-      final range = TextPainter(
-        text: TextSpan(
-          text:
-              '−${scale.toStringAsFixed(2)}    0    +${scale.toStringAsFixed(2)}',
-          style: const TextStyle(color: _muted, fontSize: 9),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      range.paint(
-        canvas,
-        Offset(cell.center.dx - range.width / 2, center.dy + radius + 8),
-      );
+    final cellW = size.width / columns, cellH = size.height / rows;
+    final voltageScale = maps.take(3).expand((v) => v).where((v) => v.isFinite)
+        .fold<double>(.01, (scale, value) => math.max(scale, value.abs()));
+    final selected = {for (var i = 0; i < math.min(labels.length, pValues.length); i++)
+      if (pValues[i].isFinite && pValues[i] < .05) labels[i]};
+    for (var index = 0; index < maps.length; index++) {
+      canvas.save();
+      canvas.translate((index % columns) * cellW, (index ~/ columns) * cellH);
+      ErpWorkbenchTopoPainter(
+        {'labels': labels, 'profile': {}}, customTitle: titles[index],
+        valuesOverride: maps[index], scaleOverride: index < 3 ? voltageScale : null,
+        showPValues: false, selectedChannels: selected,
+      ).paint(canvas, Size(cellW, cellH));
+      canvas.restore();
     }
-  }
-
-  Color _erpDiverging(double value) {
-    final v = value.clamp(-1.0, 1.0);
-    return v < 0
-        ? Color.lerp(const Color(0xFF2563EB), Colors.white, v + 1)!
-        : Color.lerp(Colors.white, const Color(0xFFDC2626), v)!;
   }
 
   @override

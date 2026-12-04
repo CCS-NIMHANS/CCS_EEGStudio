@@ -1,3 +1,4 @@
+import 'theme.dart';
 import 'recording_storage.dart';
 import 'recording_save_dialog.dart';
 import 'dart:math' as math;
@@ -302,11 +303,11 @@ class _PreparationState extends State<RecordingPreparationDialog> {
                     height: 64,
                     width: double.infinity,
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF8F9FB),
+                      color: CcsTheme.resolve(const Color(0xFFF8F9FB), background: true),
                       borderRadius: BorderRadius.circular(6),
                       border: Border.all(color: const Color(0xFFCBD5E1)),
                     ),
-                    child: CustomPaint(
+                    child: ScientificPlotSurface(child: CustomPaint(
                       painter: _CropOverviewPainter(
                         recording: widget.recording,
                         timeOrigin: timeOrigin,
@@ -326,7 +327,7 @@ class _PreparationState extends State<RecordingPreparationDialog> {
                               )
                             : null,
                       ),
-                    ),
+                    )),
                   ),
                 );
               },
@@ -370,7 +371,7 @@ class _PreparationState extends State<RecordingPreparationDialog> {
               ),
             ],
             if (error != null)
-              Text(error!, style: const TextStyle(color: Colors.redAccent)),
+              Text(error!, style:  TextStyle(color: CcsTheme.resolve(Colors.redAccent))),
           ],
         ),
       ),

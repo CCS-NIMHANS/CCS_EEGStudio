@@ -1,3 +1,4 @@
+import '../theme.dart';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -337,7 +338,7 @@ class _ErspItcPanelState extends State<ErspItcPanel> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Card(
-            color: const Color(0xFFFFFFFF),
+            color: CcsTheme.resolve(const Color(0xFFFFFFFF), background: true),
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Wrap(
@@ -453,7 +454,7 @@ class _ErspItcPanelState extends State<ErspItcPanel> {
           if (_status.isNotEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Text(_status, style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
+              child: Text(_status, style:  TextStyle(fontSize: 12, color: CcsTheme.resolve(Color(0xFF475569)))),
             ),
           if (res != null) ...[
             const SizedBox(height: 8),
@@ -596,7 +597,7 @@ class _ErspItcPanelState extends State<ErspItcPanel> {
       height: 290,
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: CcsTheme.resolve(Colors.white, background: true),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: const Color(0xFFCBD5E1)),
       ),
@@ -605,10 +606,10 @@ class _ErspItcPanelState extends State<ErspItcPanel> {
         children: [
           Text(
             title,
-            style: const TextStyle(
+            style:  TextStyle(
               fontWeight: FontWeight.bold,
               fontSize: 12,
-              color: Color(0xFF0F172A),
+              color: CcsTheme.resolve(Color(0xFF0F172A)),
             ),
           ),
           const SizedBox(height: 4),
@@ -616,7 +617,7 @@ class _ErspItcPanelState extends State<ErspItcPanel> {
             child: MouseRegion(
               onHover: (e) => onHover(e.localPosition),
               onExit: (_) => onHover(null),
-              child: CustomPaint(
+              child: ScientificPlotSurface(child: CustomPaint(
                 painter: _TimeFreqPainter(
                   times: times,
                   freqs: freqs,
@@ -632,7 +633,7 @@ class _ErspItcPanelState extends State<ErspItcPanel> {
                   roiFmaxHz: double.tryParse(_topoFmaxCtrl.text.trim()) ?? 40.0,
                 ),
                 child: const SizedBox.expand(),
-              ),
+              )),
             ),
           ),
         ],
@@ -676,11 +677,11 @@ class _ErspItcPanelState extends State<ErspItcPanel> {
         height: 230,
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: CcsTheme.resolve(Colors.white, background: true),
           borderRadius: BorderRadius.circular(8),
           border: Border.all(color: const Color(0xFFCBD5E1)),
         ),
-        child: CustomPaint(
+        child: ScientificPlotSurface(child: CustomPaint(
           painter: ErpWorkbenchTopoPainter(
             {
               'labels': topoLabels,
@@ -695,7 +696,7 @@ class _ErspItcPanelState extends State<ErspItcPanel> {
             selectedChannels: selectedSet,
           ),
           child: const SizedBox.expand(),
-        ),
+        )),
       );
     }
 
@@ -709,7 +710,7 @@ class _ErspItcPanelState extends State<ErspItcPanel> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Card(
-          color: const Color(0xFFFFFFFF),
+          color: CcsTheme.resolve(const Color(0xFFFFFFFF), background: true),
           margin: const EdgeInsets.only(bottom: 8),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -718,9 +719,9 @@ class _ErspItcPanelState extends State<ErspItcPanel> {
               runSpacing: 6,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                const Text(
+                 Text(
                   'Topo Window:',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFFD97706)),
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: CcsTheme.resolve(Color(0xFFD97706))),
                 ),
                 SizedBox(
                   width: 92,
@@ -830,7 +831,7 @@ class _ErspItcPanelState extends State<ErspItcPanel> {
     ]..sort((a, b) => a.idx.compareTo(b.idx));
 
     return Card(
-      color: const Color(0xFFF0F4F8),
+      color: CcsTheme.resolve(const Color(0xFFF0F4F8), background: true),
       child: Padding(
         padding: const EdgeInsets.all(10),
         child: Column(
@@ -867,15 +868,15 @@ class _ErspItcPanelState extends State<ErspItcPanel> {
                       height: 28,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: tr.cond == widget.conditionAName
+                        color: CcsTheme.resolve(tr.cond == widget.conditionAName
                             ? const Color(0xFF1E3A8A)
-                            : const Color(0xFF991B1B),
+                            : const Color(0xFF991B1B), background: true),
                         borderRadius: BorderRadius.circular(4),
                         border: Border.all(color: const Color(0xFFCBD5E1)),
                       ),
                       child: Text(
                         '${tr.idx + 1}',
-                        style: const TextStyle(fontSize: 9, color: Colors.white),
+                        style:  TextStyle(fontSize: 9, color: CcsTheme.resolve(Colors.white)),
                       ),
                     ),
                   ),

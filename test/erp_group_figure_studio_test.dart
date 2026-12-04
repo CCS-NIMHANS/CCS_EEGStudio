@@ -5,6 +5,32 @@ import 'package:ccs_eeg_app/src/erp/group_figure_studio.dart';
 import 'package:ccs_eeg_app/src/group_statistics_plots.dart';
 
 void main() {
+  testWidgets('missing Python exposes actionable and copyable error details', (tester) async {
+    final directory = Directory.systemTemp.createTempSync('erp_python_error');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    tester.view.physicalSize = const Size(1400, 1100);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(MaterialApp(home: ErpGroupFigureStudio(
+      inspection: const {'headers': ['participant_id','Condition'], 'rows': [],
+        'factor_levels': {'Condition': ['Standard','Rare']}},
+      csvPath: '${directory.path}/measurements.csv',
+      config: const StatsPlotLayoutConfig(), levelOrder: const {}, excludedLevels: const {},
+      findPython: () async => null,
+    )));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Generate publication figures'));
+    await tester.tap(find.text('Generate publication figures'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Open / copy error details'));
+    await tester.tap(find.text('Open / copy error details')); await tester.pumpAndSettle();
+    expect(find.text('ERP plotting error'), findsOneWidget);
+    expect(find.textContaining('py -3 -m pip install'), findsOneWidget);
+    expect(find.text('Copy details'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets(
     'publication studio offers regrouping, model modes and time-frequency parameters',
     (tester) async {
@@ -36,6 +62,11 @@ void main() {
       );
       expect(find.text('Grouped ERP publication studio'), findsOneWidget);
       expect(find.text('Lines / cohorts'), findsOneWidget);
+      await tester.tap(find.text('Conditions + differences'));
+      await tester.pumpAndSettle();
+      expect(find.text('Conditions to plot:'), findsOneWidget);
+      expect(ErpGroupFigureStudio.savedSettingsByFolder.values.any(
+        (s) => s.plotDifferences && s.includeConditionErps), isTrue);
       await tester.tap(find.text('ERP grand averages'));
       await tester.pumpAndSettle();
       expect(find.text('rERP coefficients'), findsOneWidget);

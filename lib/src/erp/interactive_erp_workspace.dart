@@ -1,3 +1,5 @@
+import 'plot_style.dart';
+import '../theme.dart';
 import 'linked_review_profile.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -21,18 +23,14 @@ import 'stim_epoch_panel.dart';
 import 'protocol_tools.dart';
 import 'workbench_figures.dart';
 
-const List<Color> _erpCondColors = [
-  Color(0xFF3B82F6), // Blue: Condition A
-  Color(0xFFEF4444), // Red: Condition B
-  Color(0xFF10B981), // Emerald: Condition C
-  Color(0xFFF59E0B), // Amber: Condition D
-];
+const _erpCondColors = ErpPlotStyle.conditionColors;
 
 /// One interactive path: protocol -> browse/review trials -> live averages.
 /// Advanced statistics remain in the workbench and consume accepted trials.
 class InteractiveErpWorkspace extends StatefulWidget {
   const InteractiveErpWorkspace({
     super.key,
+    this.showSidePanel = true,
     required this.recording,
     required this.config,
     required this.onOpenRecording,
@@ -41,6 +39,7 @@ class InteractiveErpWorkspace extends StatefulWidget {
     this.onSelectRecording,
     this.onRunOnAllFiles,
   });
+  final bool showSidePanel;
   final EegRecording? recording;
   final AnalysisConfig config;
   final VoidCallback onOpenRecording;
@@ -379,7 +378,7 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
                                         margin: imageAligned ? EdgeInsets.zero : const EdgeInsets.fromLTRB(12, 2, 12, 6),
                                         padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
                                         decoration: BoxDecoration(
-                                          color: const Color(0xFFF0F4F8),
+                                          color: CcsTheme.resolve(const Color(0xFFF0F4F8), background: true),
                                           borderRadius: BorderRadius.circular(8),
                                           border: Border.all(color: const Color(0xFFCBD5E1)),
                                         ),
@@ -402,32 +401,32 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
                                                         Container(
                                                           width: 12,
                                                           height: 3,
-                                                          color: _erpCondColors[i % _erpCondColors.length],
+                                                          color: CcsTheme.resolve(_erpCondColors[i % _erpCondColors.length], background: true),
                                                         ),
                                                         const SizedBox(width: 4),
                                                         Text(
                                                           '${session.conditions[i]} (n=${session.counts[session.conditions[i]]})',
                                                           style: TextStyle(
                                                             fontSize: 11,
-                                                            color: _erpCondColors[i % _erpCondColors.length],
+                                                            color: CcsTheme.resolve(_erpCondColors[i % _erpCondColors.length]),
                                                           ),
                                                         ),
                                                       ],
                                                     ),
                                                   ),
                                                 if (session.conditions.length >= 2)
-                                                  const Row(
+                                                   Row(
                                                     mainAxisSize: MainAxisSize.min,
                                                     children: [
                                                       SizedBox(
                                                         width: 12,
                                                         height: 3,
-                                                        child: ColoredBox(color: Color(0xFF475569)),
+                                                        child: ColoredBox(color: CcsTheme.resolve(Color(0xFF475569), background: true)),
                                                       ),
                                                       SizedBox(width: 4),
                                                       Text(
                                                         'Difference (B − A)',
-                                                        style: TextStyle(fontSize: 11, color: Color(0xFF475569)),
+                                                        style: TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF475569))),
                                                       ),
                                                     ],
                                                   ),
@@ -435,7 +434,7 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
                                             ),
                                             const SizedBox(height: 6),
                                             Expanded(
-                                              child: CustomPaint(
+                                              child: ScientificPlotSurface(child: CustomPaint(
                                                 painter: _AveragePainter(
                                                   session,
                                                   _channel,
@@ -445,7 +444,7 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
                                                   windowEndMs: _winEndMs,
                                                 ),
                                                 child: const SizedBox.expand(),
-                                              ),
+                                              )),
                                             ),
                                           ],
                                         ),
@@ -615,18 +614,18 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: const BoxDecoration(
-        color: Color(0xFFF0F4F8),
-        border: Border(bottom: BorderSide(color: Color(0xFFCBD5E1))),
+      decoration:  BoxDecoration(
+        color: CcsTheme.resolve(Color(0xFFF0F4F8), background: true),
+        border: Border(bottom: BorderSide(color: CcsTheme.resolve(Color(0xFFCBD5E1), border: true))),
       ),
       child: Wrap(
         spacing: 8,
         runSpacing: 4,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          const Text(
+           Text(
             'Active Recording:',
-            style: TextStyle(fontSize: 11, color: Color(0xFF1E293B), fontWeight: FontWeight.w600),
+            style: TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF1E293B)), fontWeight: FontWeight.w600),
           ),
           for (final rec in recs)
             ChoiceChip(
@@ -637,20 +636,20 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
                     ? Icons.auto_fix_high
                     : Icons.graphic_eq,
                 size: 14,
-                color: rec.path == input.path
+                color: CcsTheme.resolve(rec.path == input.path
                     ? const Color(0xFF1E293B)
                     : (rec.path.contains('_clean')
                           ? const Color(0xFF16A34A)
-                          : const Color(0xFF475569)),
+                          : const Color(0xFF475569))),
               ),
               label: Text(
                 '${rec.path.split(RegExp(r'[/\\]')).last} (${rec.labels.length} ch · ${rec.sampleRate.round()} Hz)',
                 style: const TextStyle(fontSize: 11),
               ),
               selected: rec.path == input.path,
-              selectedColor: rec.path.contains('_clean')
+              selectedColor: CcsTheme.resolve(rec.path.contains('_clean')
                   ? const Color(0xFF166534)
-                  : const Color(0xFF1D4ED8),
+                  : const Color(0xFF1D4ED8), background: true),
               onSelected: widget.onSelectRecording == null || _busy
                   ? null
                   : (_) => widget.onSelectRecording!(rec),
@@ -707,7 +706,7 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
       return Container(
         margin: const EdgeInsets.only(bottom: 10),
         decoration: BoxDecoration(
-          color: active ? const Color(0xFF3B6EA5).withValues(alpha: 0.12) : const Color(0xFFFFFFFF),
+          color: CcsTheme.resolve(active ? const Color(0xFF3B6EA5).withValues(alpha: 0.12) : const Color(0xFFFFFFFF), background: true),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: active ? const Color(0xFF3B6EA5) : const Color(0xFFCBD5E1),
@@ -730,9 +729,9 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: done
+                        color: CcsTheme.resolve(done
                             ? const Color(0xFF16A34A).withValues(alpha: 0.25)
-                            : (active ? const Color(0xFF3B6EA5).withValues(alpha: 0.15) : const Color(0xFFE2E8F0)),
+                            : (active ? const Color(0xFF3B6EA5).withValues(alpha: 0.15) : const Color(0xFFE2E8F0)), background: true),
                         border: Border.all(
                           color: done
                               ? const Color(0xFF22C55E)
@@ -740,7 +739,7 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
                         ),
                       ),
                       child: done
-                          ? const Icon(Icons.check, size: 13, color: Color(0xFF4ADE80))
+                          ?  Icon(Icons.check, size: 13, color: CcsTheme.resolve(Color(0xFF4ADE80)))
                           : Text('$step', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                     ),
                     const SizedBox(width: 10),
@@ -751,7 +750,7 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
                           Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                           Text(
                             subtitle,
-                            style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                            style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF64748B))),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -773,7 +772,7 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
               ),
             ),
             if (active && body != null) ...[
-              const Divider(height: 1, color: Color(0xFFCBD5E1)),
+               Divider(height: 1, color: CcsTheme.resolve(Color(0xFFCBD5E1), border: true)),
               Padding(padding: const EdgeInsets.all(10), child: body),
             ],
           ],
@@ -794,7 +793,7 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
         const SizedBox(height: 4),
         Text(
           input.path.split(RegExp(r'[/\\]')).last,
-          style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+          style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF64748B))),
         ),
         const SizedBox(height: 8),
         OutlinedButton.icon(
@@ -813,7 +812,7 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
         Text(input.isEpoched
           ? '${input.epochCount} saved trials detected. Trial boundaries and condition labels are restored automatically.'
           : 'Continuous EEG · ${input.markers.length} events. Create trials below, or open a saved epoch file. Cleaned EEG alone does not contain saved trials.',
-          style: const TextStyle(fontSize: 11, color: Color(0xFF475569))),
+          style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF475569)))),
         const SizedBox(height: 12),
         stepCard(
           step: 1,
@@ -868,7 +867,7 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(
                       'Click shaded epochs on the EEG plot to enable/disable ($enabledShadeCount/${shades.length} active).',
-                      style: const TextStyle(fontSize: 11, color: const Color(0xFF0284C7)),
+                      style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(const Color(0xFF0284C7))),
                     ),
                   ),
               ] else
@@ -899,7 +898,7 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
               ? null
               : () => _openMeasurements(targetTab: 0, targetStep: 2),
           body: session == null
-              ? const Text('Create epochs in Step 1 to begin reviewing.', style: TextStyle(fontSize: 12, color: Color(0xFF64748B)))
+              ?  Text('Create epochs in Step 1 to begin reviewing.', style: TextStyle(fontSize: 12, color: CcsTheme.resolve(Color(0xFF64748B))))
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -1072,11 +1071,11 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
         ),
         if (_busy) const LinearProgressIndicator(),
         if (_dirty)
-          const Text(
+           Text(
             'Protocol changed — click Update Epochs to apply.',
-            style: TextStyle(color: Colors.orange, fontSize: 12),
+            style: TextStyle(color: CcsTheme.resolve(Colors.orange), fontSize: 12),
           ),
-        Text(_status, style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
+        Text(_status, style:  TextStyle(fontSize: 12, color: CcsTheme.resolve(Color(0xFF475569)))),
       ],
     );
     return Column(
@@ -1085,11 +1084,14 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
         Expanded(
           child: Row(
             children: [
-              SizedBox(
+              Offstage(
+                offstage: !widget.showSidePanel,
+                child: SizedBox(
                 width: 340,
                 child: AbsorbPointer(absorbing: _busy, child: sidebar),
               ),
-              const VerticalDivider(width: 1),
+              ),
+              if (widget.showSidePanel) const VerticalDivider(width: 1),
               Expanded(
                 child: (_activeStep == 1 && !input.isEpoched) || session == null
                     ? (!input.isEpoched
@@ -1097,18 +1099,18 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
                               children: [
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                  decoration: const BoxDecoration(
-                                    color: Color(0xFFF0F4F8),
-                                    border: Border(bottom: BorderSide(color: Color(0xFFCBD5E1))),
+                                  decoration:  BoxDecoration(
+                                    color: CcsTheme.resolve(Color(0xFFF0F4F8), background: true),
+                                    border: Border(bottom: BorderSide(color: CcsTheme.resolve(Color(0xFFCBD5E1), border: true))),
                                   ),
                                   child: Row(
                                     children: [
-                                      const Icon(Icons.layers, size: 16, color: const Color(0xFF0284C7)),
+                                       Icon(Icons.layers, size: 16, color: CcsTheme.resolve(const Color(0xFF0284C7))),
                                       const SizedBox(width: 8),
                                       Expanded(
                                         child: Text(
                                           'Protocol Epoch Preview: $enabledShadeCount/${shades.length} epochs enabled · Click any shaded epoch on the EEG plot to enable/disable it',
-                                          style: const TextStyle(fontSize: 12, color: Color(0xFF475569)),
+                                          style:  TextStyle(fontSize: 12, color: CcsTheme.resolve(Color(0xFF475569))),
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
@@ -1357,7 +1359,7 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
                                     ],
                                     onChanged: (value) => setState(() => _butterflySource = value),
                                   ),
-                                const Text('Baseline (ms):', style: TextStyle(fontSize: 11, color: Color(0xFF475569))),
+                                 Text('Baseline (ms):', style: TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF475569)))),
                                 SizedBox(
                                   width: 62,
                                   child: TextField(
@@ -1366,7 +1368,7 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
                                     style: const TextStyle(fontSize: 12),
                                   ),
                                 ),
-                                const Text('to', style: TextStyle(fontSize: 11, color: Color(0xFF475569))),
+                                 Text('to', style: TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF475569)))),
                                 SizedBox(
                                   width: 62,
                                   child: TextField(
@@ -1413,11 +1415,11 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
                                                       margin: const EdgeInsets.fromLTRB(12, 2, 12, 2),
                                                       padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
                                                       decoration: BoxDecoration(
-                                                        color: Colors.white,
+                                                        color: CcsTheme.resolve(Colors.white, background: true),
                                                         borderRadius: BorderRadius.circular(8),
                                                         border: Border.all(color: const Color(0xFFCBD5E1)),
                                                       ),
-                                                      child: CustomPaint(
+                                                      child: ScientificPlotSurface(child: CustomPaint(
                                                         painter: ErpButterflyPainter(
                                                           title: _butterflySource == 'trial' ? 'Single-trial butterfly' : 'ERP average butterfly · ${session.conditions.contains(_butterflySource) ? _butterflySource : session.conditions.first}',
                                                           times: [
@@ -1433,11 +1435,11 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
                                                                   includedChannels: _includedChannels,
                                                                 ),
                                                           highlightedChannel: input.labels[_channel],
-                                                          negativeUp: true,
+                                                          negativeUp: false,
                                                           windowSec: [_winStartMs / 1000.0, _winEndMs / 1000.0],
                                                         ),
                                                         child: const SizedBox.expand(),
-                                                      ),
+                                                      )),
                                                     )
                                                   : EegViewer(
                                                       key: ValueKey(
@@ -1468,7 +1470,7 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
                                     margin: const EdgeInsets.fromLTRB(0, 2, 12, 6),
                                     padding: const EdgeInsets.all(8),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFFF0F4F8),
+                                      color: CcsTheme.resolve(const Color(0xFFF0F4F8), background: true),
                                       borderRadius: BorderRadius.circular(8),
                                       border: Border.all(color: const Color(0xFFCBD5E1)),
                                     ),
@@ -1476,10 +1478,10 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
                                       children: [
                                         Text(
                                           'Pick Channel: ${input.labels[_channel]}',
-                                          style: const TextStyle(
+                                          style:  TextStyle(
                                             fontSize: 11,
                                             fontWeight: FontWeight.bold,
-                                            color: const Color(0xFF0284C7),
+                                            color: CcsTheme.resolve(const Color(0xFF0284C7)),
                                           ),
                                         ),
                                         const SizedBox(height: 4),
@@ -1512,9 +1514,9 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
                                             return OutlinedButton.icon(
                                               style: OutlinedButton.styleFrom(
                                                 visualDensity: VisualDensity.compact,
-                                                foregroundColor: isIncluded
+                                                foregroundColor: CcsTheme.resolve(isIncluded
                                                     ? const Color(0xFFD97706)
-                                                    : const Color(0xFF16A34A),
+                                                    : const Color(0xFF16A34A)),
                                               ),
                                               onPressed: () {
                                                 setState(() {
@@ -1684,7 +1686,7 @@ class _AveragePainter extends CustomPainter {
       canvas.drawPath(
         diffPath,
         Paint()
-          ..color = const Color(0xFF475569)
+          ..color = ErpPlotStyle.differenceColor
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.6,
       );

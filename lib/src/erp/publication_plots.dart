@@ -1,3 +1,4 @@
+import '../theme.dart';
 import 'dart:io';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -118,7 +119,7 @@ class _ErpPublicationPlotsViewState extends State<ErpPublicationPlotsView> {
   _InteractionLayout _interactionLayout =
       _InteractionLayout.byConditionXElectrode;
   int _selectedComponentIndex = 0; // For Fig 3/5 interaction plot
-  bool _negativeUp = true;
+  bool _negativeUp = false;
   bool _academicMonochrome = false;
   bool _showSemBands = true;
   bool _showPeakCallouts = false;
@@ -341,7 +342,7 @@ class _ErpPublicationPlotsViewState extends State<ErpPublicationPlotsView> {
                       key: _repaintBoundaryKey,
                       child: Container(
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: CcsTheme.resolve(Colors.white, background: true),
                           boxShadow: [
                             BoxShadow(
                               color: Colors.black.withValues(alpha: 0.08),
@@ -370,7 +371,7 @@ class _ErpPublicationPlotsViewState extends State<ErpPublicationPlotsView> {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      color: Theme.of(context).colorScheme.surface,
+      color: CcsTheme.resolve(Theme.of(context).colorScheme.surface, background: true),
       child: Wrap(
         spacing: 8,
         runSpacing: 8,
@@ -424,7 +425,7 @@ class _ErpPublicationPlotsViewState extends State<ErpPublicationPlotsView> {
             icon: const Icon(Icons.auto_graph, size: 17),
             label: const Text('LMM / GLM Stats & eTFCE'),
             style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFF047857),
+              backgroundColor: CcsTheme.resolve(const Color(0xFF047857), background: true),
             ),
           ),
         ],
@@ -438,12 +439,12 @@ class _ErpPublicationPlotsViewState extends State<ErpPublicationPlotsView> {
       child: ListView(
         padding: const EdgeInsets.all(12),
         children: [
-          const Text(
+           Text(
             'FIGURE SETTINGS',
             style: TextStyle(
               fontWeight: FontWeight.bold,
               fontSize: 12,
-              color: Colors.blueGrey,
+              color: CcsTheme.resolve(Colors.blueGrey),
             ),
           ),
           const SizedBox(height: 6),
@@ -480,12 +481,12 @@ class _ErpPublicationPlotsViewState extends State<ErpPublicationPlotsView> {
               onChanged: (v) => setState(() => _showPeakCallouts = v),
             ),
             const Divider(height: 16),
-            const Text(
+             Text(
               'AXIS LIMITS (DISPLAY ONLY)',
               style: TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 11.5,
-                color: Colors.blueGrey,
+                color: CcsTheme.resolve(Colors.blueGrey),
               ),
             ),
             const SizedBox(height: 6),
@@ -677,12 +678,12 @@ class _ErpPublicationPlotsViewState extends State<ErpPublicationPlotsView> {
             ),
           ],
           const SizedBox(height: 12),
-          const Text(
+           Text(
             'ELECTRODES (ROWS)',
             style: TextStyle(
               fontWeight: FontWeight.bold,
               fontSize: 12,
-              color: Colors.blueGrey,
+              color: CcsTheme.resolve(Colors.blueGrey),
             ),
           ),
           const SizedBox(height: 6),
@@ -708,12 +709,12 @@ class _ErpPublicationPlotsViewState extends State<ErpPublicationPlotsView> {
             ],
           ),
           const SizedBox(height: 16),
-          const Text(
+           Text(
             'COMPONENT WINDOWS',
             style: TextStyle(
               fontWeight: FontWeight.bold,
               fontSize: 12,
-              color: Colors.blueGrey,
+              color: CcsTheme.resolve(Colors.blueGrey),
             ),
           ),
           for (final comp in _components)
@@ -758,7 +759,7 @@ class _ErpPublicationPlotsViewState extends State<ErpPublicationPlotsView> {
         return SizedBox(
           width: math.max(840.0, _conditions.length * 260.0 + 100.0),
           height: 185.0 * _selectedElectrodes.length + 110.0,
-          child: CustomPaint(
+          child: ScientificPlotSurface(child: CustomPaint(
             painter: PublicationWaveformGridPainter(
               files: activeFiles,
               groups: groups,
@@ -776,13 +777,13 @@ class _ErpPublicationPlotsViewState extends State<ErpPublicationPlotsView> {
               yMinUv: _customYMinUv,
               yMaxUv: _customYMaxUv,
             ),
-          ),
+          )),
         );
       case 1:
         return SizedBox(
           width: math.max(840.0, groups.length * _conditions.length * 115.0 + 140.0),
           height: 160.0 * _components.length + 100.0,
-          child: CustomPaint(
+          child: ScientificPlotSurface(child: CustomPaint(
             painter: PublicationTopomapGridPainter(
               files: activeFiles,
               groups: groups,
@@ -793,7 +794,7 @@ class _ErpPublicationPlotsViewState extends State<ErpPublicationPlotsView> {
               colormap: _colormap,
               customLimitUv: _customTopoLimitUv,
             ),
-          ),
+          )),
         );
       case 2:
       default:
@@ -805,7 +806,7 @@ class _ErpPublicationPlotsViewState extends State<ErpPublicationPlotsView> {
         return SizedBox(
           width: 860,
           height: 410,
-          child: CustomPaint(
+          child: ScientificPlotSurface(child: CustomPaint(
             painter: PublicationInteractionPlotPainter(
               files: activeFiles,
               groups: groups,
@@ -818,7 +819,7 @@ class _ErpPublicationPlotsViewState extends State<ErpPublicationPlotsView> {
               monochrome: _academicMonochrome,
               layoutMode: _interactionLayout.index,
             ),
-          ),
+          )),
         );
     }
   }
@@ -2152,25 +2153,7 @@ class PublicationTopomapGridPainter extends CustomPainter {
   }
 
   void _drawColorbar(Canvas canvas, Rect box, double vmin, double vmax) {
-    final lut = kMplColormaps[colormap] ?? kMplColormaps['RdBu_r']!;
-    final stops = [
-      for (var i = 0; i <= 8; i++)
-        Color(lut[((1.0 - i / 8.0) * (lut.length - 1)).round()]),
-    ];
-    final gradient = ui.Gradient.linear(
-      Offset(box.left, box.top),
-      Offset(box.left, box.bottom),
-      stops,
-      [for (var i = 0; i <= 8; i++) i / 8.0],
-    );
-    canvas.drawRect(box, Paint()..shader = gradient);
-    canvas.drawRect(
-      box,
-      Paint()
-        ..color = Colors.black
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.5,
-    );
+    paintColorbar(canvas, box, cmap: colormap);
 
     erpText(
       canvas,

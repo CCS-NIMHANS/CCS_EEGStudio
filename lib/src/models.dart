@@ -88,6 +88,16 @@ class EegRecording {
   final double? sourceDurationSeconds;
   final String path;
   final String? dataPath;
+  /// Saved source provenance is authoritative, including custom atlases whose
+  /// region names do not use the Desikan hemisphere suffixes.
+  bool get isSourceSpace {
+    if (completedStages.contains('source')) return true;
+    final summary = provenance['summary'];
+    if (summary is Map && summary['source_localized'] == true) return true;
+    return labels.isNotEmpty &&
+        labels.every((label) => label.endsWith('-lh') || label.endsWith('-rh'));
+  }
+
   final double sampleRate;
   final List<String> labels;
   final List<Float32List> preview;

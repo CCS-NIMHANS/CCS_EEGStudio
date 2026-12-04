@@ -1,3 +1,4 @@
+import 'theme.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -377,15 +378,15 @@ class _ConfigurableStatsPlotWidgetState
           activeFilter == null
               ? 'Corrected contrast details · ${significant.length} significant'
               : 'Corrected contrast details · ${significant.length} ${widget.config.factorLabel(activeFilter)} (${allSignificant.length} total significant)',
-          style: const TextStyle(
+          style:  TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w600,
-            color: Color(0xFF1E293B),
+            color: CcsTheme.resolve(Color(0xFF1E293B)),
           ),
         ),
         subtitle: Text(
           subtitleText,
-          style: const TextStyle(fontSize: 11.5, color: Color(0xFF475569)),
+          style:  TextStyle(fontSize: 11.5, color: CcsTheme.resolve(Color(0xFF475569))),
         ),
         children: [
           Padding(
@@ -395,13 +396,13 @@ class _ConfigurableStatsPlotWidgetState
               children: [
                 Text(
                   'Post-hoc comparisons: adjusted p < .05 (${significant.length} shown of ${widget.posthocs.length} tested). Simple effects apply only to the named cohort/session cells; marginal contrasts collapse other factors.',
-                  style: const TextStyle(fontSize: 11, color: Color(0xFF334155)),
+                  style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF334155))),
                 ),
                 const SizedBox(height: 4),
                 if (significant.isEmpty)
-                  const Text(
+                   Text(
                     'No significant adjusted pairwise contrasts for this filter.',
-                    style: TextStyle(fontSize: 11, color: Color(0xFF475569)),
+                    style: TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF475569))),
                   ),
                 for (final p in significant)
                   Text(() {
@@ -422,7 +423,7 @@ class _ConfigurableStatsPlotWidgetState
                         ? '**'
                         : '*';
                     return '$mark ${widget.config.factorLabel(factor)}: ${widget.config.levelLabel(factor, "${p['group_a']}")} ↔ ${widget.config.levelLabel(factor, "${p['group_b']}")} · ${context.isEmpty ? 'marginal' : context} · adjusted p=${q.toStringAsPrecision(3)}';
-                  }(), style: const TextStyle(fontSize: 11, color: Color(0xFF0F766E))),
+                  }(), style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF0F766E)))),
               ],
             ),
           ),
@@ -485,7 +486,7 @@ class _ConfigurableStatsPlotWidgetState
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: const Color(0xFFF8F9FB),
+        color: CcsTheme.resolve(const Color(0xFFF8F9FB), background: true),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
           color: widget.isDummyPreview
@@ -507,25 +508,25 @@ class _ConfigurableStatsPlotWidgetState
                   ),
                   margin: const EdgeInsets.only(right: 8),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFD97706).withValues(alpha: 0.18),
+                    color: CcsTheme.resolve(const Color(0xFFD97706).withValues(alpha: 0.18), background: true),
                     borderRadius: BorderRadius.circular(4),
                   ),
-                  child: const Text(
+                  child:  Text(
                     'SAMPLE DUMMY PREVIEW',
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.bold,
-                      color: Color(0xFFB45309),
+                      color: CcsTheme.resolve(Color(0xFFB45309)),
                     ),
                   ),
                 ),
               Expanded(
                 child: Text(
                   '${widget.metricName}  ·  X: ${widget.config.factorLabel(widget.config.xFactor)}  |  Lines/Hue: ${widget.config.factorLabel(widget.config.seriesFactor)}  |  Cols: ${widget.config.factorLabel(widget.config.facetColFactor)}${widget.config.facetRowFactor != null ? "  |  Rows: ${widget.config.factorLabel(widget.config.facetRowFactor)}" : ""}',
-                  style: const TextStyle(
+                  style:  TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFF1E293B),
+                    color: CcsTheme.resolve(Color(0xFF1E293B)),
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -535,9 +536,9 @@ class _ConfigurableStatsPlotWidgetState
                     widget.config.seriesFactor != null &&
                     widget.config.xFactor != widget.config.seriesFactor) ...[
                   const SizedBox(width: 8),
-                  const Text(
+                   Text(
                     'Compare:',
-                    style: TextStyle(fontSize: 11, color: Color(0xFF475569)),
+                    style: TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF475569))),
                   ),
                   const SizedBox(width: 4),
                   SegmentedButton<String>(
@@ -580,9 +581,9 @@ class _ConfigurableStatsPlotWidgetState
                   ),
                 ],
                 const SizedBox(width: 8),
-                const Text(
+                 Text(
                   'Brackets:',
-                  style: TextStyle(fontSize: 11, color: Color(0xFF475569)),
+                  style: TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF475569))),
                 ),
                 const SizedBox(width: 6),
                 SegmentedButton<StatsBracketMode>(
@@ -645,15 +646,15 @@ class _ConfigurableStatsPlotWidgetState
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFEFF6FF),
+                    color: CcsTheme.resolve(const Color(0xFFEFF6FF), background: true),
                     borderRadius: BorderRadius.circular(5),
                     border: Border.all(color: const Color(0xFFBFDBFE)),
                   ),
                   child: Text(
                     'Active brackets: $filterText ($sigFiltered sig. of ${widget.posthocs.length} tested)${widget.contrastSummary != null ? "  ·  ${widget.contrastSummary}" : ""}',
-                    style: const TextStyle(
+                    style:  TextStyle(
                       fontSize: 11,
-                      color: Color(0xFF1E3A8A),
+                      color: CcsTheme.resolve(Color(0xFF1E3A8A)),
                     ),
                   ),
                 );
@@ -669,7 +670,7 @@ class _ConfigurableStatsPlotWidgetState
               children: [
                 Text(
                   '${widget.config.factorLabel(widget.config.seriesFactor)}:',
-                  style: const TextStyle(fontSize: 11, color: Color(0xFF475569)),
+                  style:  TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF475569))),
                 ),
                 for (var s = 0; s < seriesLevels.length; s++)
                   Row(
@@ -679,10 +680,10 @@ class _ConfigurableStatsPlotWidgetState
                         width: 10,
                         height: 10,
                         decoration: BoxDecoration(
-                          color: Color(
+                          color: CcsTheme.resolve(Color(
                             widget.config.seriesColors[seriesLevels[s]] ??
                                 _palette[s % _palette.length].toARGB32(),
-                          ),
+                          ), background: true),
                           shape: BoxShape.circle,
                         ),
                       ),
@@ -692,9 +693,9 @@ class _ConfigurableStatsPlotWidgetState
                           widget.config.seriesFactor,
                           seriesLevels[s],
                         ),
-                        style: const TextStyle(
+                        style:  TextStyle(
                           fontSize: 11,
-                          color: Color(0xFF1E293B),
+                          color: CcsTheme.resolve(Color(0xFF1E293B)),
                         ),
                       ),
                     ],
@@ -740,12 +741,12 @@ class _ConfigurableStatsPlotWidgetState
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w600,
-                            color: Color(0xFF3B6EA5),
+                            color: CcsTheme.resolve(Color(0xFF3B6EA5)),
                           ),
                           overflow: TextOverflow.ellipsis,
                         ),
                       Expanded(
-                        child: CustomPaint(
+                        child: ScientificPlotSurface(child: CustomPaint(
                           size: Size.infinite,
                           painter: _FacetPlotPainter(
                             xLevels: xLevels
@@ -787,7 +788,7 @@ class _ConfigurableStatsPlotWidgetState
                               xIdx: xIdx,
                             ),
                           ),
-                        ),
+                        )),
                       ),
                     ],
                   ),
@@ -803,10 +804,10 @@ class _ConfigurableStatsPlotWidgetState
                         quarterTurns: 3,
                         child: Text(
                           '${widget.config.factorLabel(widget.config.facetRowFactor)}: ${widget.config.levelLabel(widget.config.facetRowFactor, rowLevels[r])}',
-                          style: const TextStyle(
+                          style:  TextStyle(
                             fontSize: 10.5,
                             fontWeight: FontWeight.bold,
-                            color: Color(0xFF475569),
+                            color: CcsTheme.resolve(Color(0xFF475569)),
                           ),
                         ),
                       ),

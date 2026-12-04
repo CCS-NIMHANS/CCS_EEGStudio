@@ -1,3 +1,4 @@
+import 'theme.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
@@ -37,7 +38,7 @@ Widget icaOcularDiagnostic(EegRecording rec) {
     padding: const EdgeInsets.symmetric(vertical: 6),
     child: Text(
       '${icaOcularOutcome(rec)}. Strongest Eye score ${(100 * best).toStringAsFixed(1)}%${cutoff == null ? '' : '; tested threshold ${(100 * cutoff).toStringAsFixed(1)}%'}.${none && (report['blink_events'] as num? ?? 0) > 0 ? ' Blink detection does not mean removal: review the candidate component and threshold.' : ''}',
-      style: TextStyle(fontSize: 12, color: none ? Colors.orange : null),
+      style: TextStyle(fontSize: 12, color: CcsTheme.resolve(none ? Colors.orange : null)),
     ),
   );
 }
@@ -164,10 +165,10 @@ class _IcaReviewState extends State<_IcaReview> {
               'Total removed (all stages): $totalRemovedBoth component(s) · '
               'This stage: ${removed.length}/$count removed'
               '${varLost == null ? '' : ' · ~${varLost.toStringAsFixed(1)}% signal variance removed'}',
-              style: const TextStyle(
+              style:  TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: Color(0xFF0284C7),
+                color: CcsTheme.resolve(Color(0xFF0284C7)),
               ),
             ),
           ),
@@ -218,16 +219,16 @@ class _IcaReviewState extends State<_IcaReview> {
                             majorLabel(i),
                             style: TextStyle(
                               fontSize: 11.5,
-                              color: isRemoved ? const Color(0xFFDC2626) : null,
+                              color: CcsTheme.resolve(isRemoved ? const Color(0xFFDC2626) : null),
                             ),
                           ),
                           leading: Icon(
                             isRemoved
                                 ? Icons.cancel
                                 : Icons.check_circle,
-                            color: isRemoved
+                            color: CcsTheme.resolve(isRemoved
                                 ? const Color(0xFFDC2626)
-                                : const Color(0xFF16A34A),
+                                : const Color(0xFF16A34A)),
                             size: 18,
                           ),
                           onTap: () => setState(() => component = i),
@@ -538,7 +539,7 @@ class _ComponentTimelineState extends State<_ComponentTimeline> {
                 : null,
             child: SizedBox(
               height: 150,
-              child: CustomPaint(painter: _TracePainter(values, widget.fixedLimit)),
+              child: ScientificPlotSurface(child: CustomPaint(painter: _TracePainter(values, widget.fixedLimit))),
             ),
           ),
         ),
@@ -595,12 +596,12 @@ class _ComponentMap extends StatelessWidget {
       ];
       if (indices.length < 4)
         return const Center(child: Text('Scalp positions unavailable'));
-      return CustomPaint(
+      return ScientificPlotSurface(child: CustomPaint(
         painter: _MapPainter(
           TopoInterpolator.forChannels([for (final i in indices) labels[i]]),
           [for (final i in indices) values[i]],
         ),
-      );
+      ));
     } catch (_) {
       return const Center(
         child: Text('Scalp map unavailable for this montage'),

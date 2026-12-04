@@ -15,6 +15,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import traceback
 import numpy as np
 import matplotlib
 
@@ -78,6 +79,8 @@ def participant(value):
 def _discover_ccserp_paths(options):
     folder = Path(options['folder'])
     paths = sorted(folder.glob('*_erp_results.ccserp'))
+    if not paths and options.get('mode') != 'remeasure_table':
+        paths = sorted((folder / 'Details' / 'Recordings').glob('*_erp_results.ccserp'))
     if not paths:
         paths = sorted(folder.glob('*.ccserp'))
     if not paths and (folder / 'erp_results.json').exists():
@@ -315,12 +318,13 @@ def _draw_unfold_topo(
     radius,
     cmap,
     limit,
+    smooth=False,
 ):
     """Draws a crisp UnfoldMakie / MNE-style filled-contour scalp topography."""
     zz_flat = interp_weights @ z
     zz = zz_flat.reshape(xx.shape)
     zz = np.ma.masked_where(head_mask, zz)
-    levels = np.linspace(-limit, limit, 13)
+    levels = np.linspace(-limit, limit, 257 if smooth else 13)
     clip_circle = Circle((0, 0), radius, transform=ax.transData)
     cf = ax.contourf(
         xx,
@@ -332,18 +336,19 @@ def _draw_unfold_topo(
     )
     for col in getattr(cf, 'collections', []):
         col.set_clip_path(clip_circle)
-    cs = ax.contour(
-        xx,
-        yy,
-        zz,
-        levels=levels,
-        colors='white',
-        linestyles=':',
-        linewidths=0.7,
-        alpha=0.85,
-    )
-    for col in getattr(cs, 'collections', []):
-        col.set_clip_path(clip_circle)
+    if not smooth:
+        cs = ax.contour(
+            xx,
+            yy,
+            zz,
+            levels=levels,
+            colors='white',
+            linestyles=':',
+            linewidths=0.7,
+            alpha=0.85,
+        )
+        for col in getattr(cs, 'collections', []):
+            col.set_clip_path(clip_circle)
 
     # Head outline, nose, and ears
     ax.add_patch(
@@ -903,6 +908,7 @@ def _remeasure_table(records, options, output, metadata_allowed):
 
 
 def render(options):
+    plot_style = options.get('plot_style', {})
     mode = options.get('mode', 'erp')
     if mode == 'stats_plot':
         return _render_stats_plot(options)
@@ -1012,6 +1018,9 @@ def render(options):
         'erp',
         'topo',
     ]
+    include_conditions = bool(options.get('include_condition_erps', False))
+    selected_conds = options.get('selected_conditions') or []
+    condition_erps = [c for c in raw_conditions if not selected_conds or c in selected_conds]
     diff_pairs = []
     if plot_diff:
         for pair in options.get('difference_pairs', []):
@@ -1023,11 +1032,10 @@ def render(options):
             base = 'Freq' if 'Freq' in raw_conditions else raw_conditions[0]
             diff_pairs = [(c, base) for c in raw_conditions if c != base]
         conditions = [f'{cb} − {ca}' for cb, ca in diff_pairs]
+        if include_conditions:
+            conditions = condition_erps + conditions
     else:
-        conditions = raw_conditions
-        selected_conds = options.get('selected_conditions') or []
-        if selected_conds:
-            conditions = [c for c in conditions if c in selected_conds]
+        conditions = condition_erps
 
     if mode in ['rerp', 'ml']:
         conditions = [options.get('predictor', 'class') if mode == 'rerp' else 'AUC']
@@ -1190,7 +1198,8 @@ def render(options):
                             continue
                         grids[key] = grid
                         accumulated.setdefault((key, person), []).append(wave)
-                continue
+                if not include_conditions:
+                    continue
 
             condition = str(row.get('Condition', ''))
             if mode in ['erp', 'topo'] and condition not in conditions:
@@ -1369,6 +1378,12 @@ def render(options):
 
     rows = ordered([key[0] for key in cells], row_factor)
     facets = ordered([key[1] for key in cells], facet_factor)
+    if (series_factor and series_factor.casefold() in {"group", "cohort"} and
+            options.get("include_unassigned") is False):
+        assigned = {key: value for key, value in cells.items()
+                    if str(key[2]).strip().casefold() not in {"unknown", "unassigned", ""}}
+        if assigned:
+            cells = assigned
     series = ordered([key[2] for key in cells], series_factor)
     conditions = [c for c in conditions if any(k[3] == c for k in cells)]
 
@@ -1376,6 +1391,7 @@ def render(options):
     plt.rcParams.update(
         {
             'font.size': font_size,
+            'font.family': plot_style.get('font_family', 'DejaVu Sans'),
             'svg.fonttype': 'none',
             'pdf.fonttype': 42,
         }
@@ -1508,6 +1524,7 @@ def render(options):
                         radius=radius,
                         cmap=cmap_name,
                         limit=limit,
+                        smooth=options.get("smooth_scalp_maps", False),
                     )
                     if rk == 'series':
                         ax.text(
@@ -1703,8 +1720,8 @@ def render(options):
                     ax.axvspan(
                         win_start,
                         win_end,
-                        color='#6366F1',
-                        alpha=0.10,
+                        color=plot_style.get('window_color', '#F59E0B'),
+                        alpha=0.18,
                         linewidth=0,
                         zorder=0,
                     )
@@ -1721,6 +1738,20 @@ def render(options):
                         else np.zeros_like(mean)
                     )
                     color = _resolve_color(palette, serie, si)
+                    if not series_factor:
+                        condition_colors = plot_style.get('condition_colors', ['#2563EB', '#DC2626', '#16A34A', '#9333EA'])
+                        color = (plot_style.get('difference_color', '#475569')
+                                 if condition not in raw_conditions else
+                                 condition_colors[raw_conditions.index(condition) % len(condition_colors)])
+                    times = np.asarray(grids[key])
+                    rendered_mean = mean
+                    smoothing = float(options.get("smoothing_ms", 0))
+                    if smoothing > 0 and len(times) > 1:
+                        span = float(np.median(np.diff(times)))
+                        if span > 0:
+                            from scipy.ndimage import uniform_filter1d
+                            width = min(len(mean), max(1, round(smoothing / span)))
+                            rendered_mean = uniform_filter1d(mean, size=width, mode="nearest")
                     disp_name = label(series_factor, serie)
                     legend_entries.setdefault(
                         serie,
@@ -1730,15 +1761,14 @@ def render(options):
                     if len(values) > prev_n:
                         legend_entries[serie] = (prev_c, prev_n_lbl, len(values))
 
-                    times = np.asarray(grids[key])
                     ax.plot(
                         times,
-                        mean,
+                        rendered_mean,
                         color=color,
                         lw=float(options.get('line_width', 1.5)),
                     )
                     band = options.get('error', 'SEM')
-                    if band != 'None':
+                    if band != 'None' and smoothing <= 0:
                         spread = sem * (
                             stats.t.ppf(0.975, len(values) - 1)
                             if band == '95% CI' and len(values) > 1
@@ -1776,9 +1806,9 @@ def render(options):
                 if options.get('y_min') is not None or options.get('y_max') is not None:
                     ax.set_ylim(options.get('y_min'), options.get('y_max'))
                 if ri == nrows - 1:
-                    ax.set_xlabel('Time (ms)')
+                    ax.set_xlabel(plot_style.get('time_label', 'Time (ms)'))
                 if ci_grid == 0:
-                    ax.set_ylabel('AUC' if mode == 'ml' else 'µV')
+                    ax.set_ylabel('AUC' if mode == 'ml' else plot_style.get('amplitude_label', 'Amplitude (µV)'))
 
                 title = ' · '.join(
                     v
@@ -1801,12 +1831,12 @@ def render(options):
                     )
                 ax.spines[['right', 'top']].set_visible(False)
 
-        if options.get('negative_up', True) and mode != 'ml':
+        if options.get('negative_up', False) and mode != 'ml':
             axes[0, 0].yaxis.set_inverted(True)
 
         roi_text = ', '.join(raw_channels) if raw_channels else 'Cz'
         title_prefix = (
-            'Grand Average ERP Differences'
+            ('Grand Average ERPs and Differences' if include_conditions else 'Grand Average ERP Differences')
             if (mode == 'erp' and plot_diff)
             else (
                 'Grand Average ERPs'
@@ -1848,16 +1878,20 @@ def render(options):
 
     stem = output / f'GrandAverage_{mode}'
     paths = []
-    for suffix in ['png', 'svg', 'pdf']:
+    preview = bool(options.get('preview_only'))
+    for suffix in (['png'] if preview else ['png', 'svg', 'pdf']):
         path = stem.with_suffix('.' + suffix)
         fig.savefig(
             path,
-            dpi=int(options.get('dpi', 300)),
+            dpi=120 if preview else int(options.get('dpi', 300)),
             facecolor='white',
             bbox_inches='tight',
         )
         paths.append(str(path))
     plt.close(fig)
+    if preview:
+        return dict(paths=paths, warnings=list(dict.fromkeys(warnings)),
+                    n_matched_files=len(records))
     if export_rows:
         with stem.with_suffix('.csv').open('w', newline='', encoding='utf-8') as stream:
             writer = csv.writer(stream)
@@ -1897,5 +1931,5 @@ if __name__ == '__main__':
             json.dumps(result, allow_nan=False), encoding='utf-8'
         )
     except Exception as error:
-        print(str(error), file=sys.stderr)
+        traceback.print_exc()
         sys.exit(1)

@@ -1,11 +1,12 @@
+import 'dart:ui' as ui;
+
+import '../ui_settings.dart';
 // lib/src/topostats/topo_paint.dart
 //
 // Stand-alone MNE-style topomap painter (same interpolation, head outline
 // and colormaps as the TopoStats figure) for reports and thumbnails.
 
 import 'dart:math' as math;
-import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
 
@@ -21,12 +22,12 @@ void paintTopomap(
   List<double> values, {
   required double vmin,
   required double vmax,
-  String cmap = 'viridis',
+  String cmap = 'RdBu_r',
   bool sensors = true,
   List<bool>? highlight,
   double outlineWidth = 1.0,
-  bool fittedHead = false,
-  bool contours = false,
+  bool fittedHead = true,
+  bool contours = true,
 }) {
   final lut = kMplColormaps[cmap] ?? kMplColormaps['viridis']!;
   final radius = interp.outlines.clipRadius;
@@ -58,146 +59,232 @@ void paintTopomap(
   final v = [for (final x in values) x.isFinite ? x : fill];
   final z = interp.grid(v);
 
-  int colorFor(double x) {
-    if (x.isNaN) return 0;
-    final span = vmax - vmin;
-    final n = span == 0 ? 0.5 : (x - vmin) / span;
-    return lut[(n * 256).floor().clamp(0, 255)].toSigned(32);
-  }
-
-  final res = interp.res;
-  final nodes = res + 2;
-  final dx = 2 * cr / res;
-  final coords = Float64List(nodes);
-  for (var i = 0; i < nodes; i++) {
-    coords[i] = i == 0 ? -cr : (i == nodes - 1 ? cr : -cr + (i - 0.5) * dx);
-  }
-  final pos = Float32List(nodes * nodes * 2);
-  final col = Int32List(nodes * nodes);
-  for (var j = 0; j < nodes; j++) {
-    final zj = (j - 1).clamp(0, res - 1);
-    for (var i = 0; i < nodes; i++) {
-      final zi = (i - 1).clamp(0, res - 1);
-      final p = j * nodes + i;
-      pos[2 * p] = coords[i];
-      pos[2 * p + 1] = coords[j];
-      col[p] = colorFor(z[zj * res + zi]);
-    }
-  }
-  final idx = Uint16List((nodes - 1) * (nodes - 1) * 6);
-  var q = 0;
-  for (var j = 0; j < nodes - 1; j++) {
-    for (var i = 0; i < nodes - 1; i++) {
-      final a = j * nodes + i, b = a + 1, c = a + nodes, d = c + 1;
-      idx[q++] = a;
-      idx[q++] = b;
-      idx[q++] = d;
-      idx[q++] = a;
-      idx[q++] = d;
-      idx[q++] = c;
-    }
-  }
-  final verts = ui.Vertices.raw(
-    ui.VertexMode.triangles,
-    pos,
-    colors: col,
-    indices: idx,
-  );
-
   canvas.save();
   canvas.translate(ax.left - lim.x0 * k, ax.top + lim.y1 * k);
   canvas.scale(k, -k);
-  canvas.save();
-  canvas.clipPath(
-    Path()..addOval(Rect.fromCircle(center: Offset.zero, radius: cr)),
+  paintScalpField(
+    canvas,
+    cr,
+    z,
+    interp.res,
+    lut,
+    vmin,
+    vmax,
+    pixel: 1 / k,
+    contours: contours,
   );
-  canvas.drawVertices(verts, BlendMode.dst, Paint());
-  if (contours && vmax > vmin) {
-    final pen = Paint()
-      ..color = const Color(0x55000000)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = .55 / k;
-    for (var level = 1; level < 7; level++) {
-      final threshold = vmin + (vmax - vmin) * level / 7;
-      for (var j = 0; j < res - 1; j++) {
-        for (var i = 0; i < res - 1; i++) {
-          final ids = [
-            j * res + i,
-            j * res + i + 1,
-            (j + 1) * res + i + 1,
-            (j + 1) * res + i,
-          ];
-          final corners = [
-            Offset(-cr + (i + .5) * dx, -cr + (j + .5) * dx),
-            Offset(-cr + (i + 1.5) * dx, -cr + (j + .5) * dx),
-            Offset(-cr + (i + 1.5) * dx, -cr + (j + 1.5) * dx),
-            Offset(-cr + (i + .5) * dx, -cr + (j + 1.5) * dx),
-          ];
-          final crossings = <Offset>[];
-          for (var e = 0; e < 4; e++) {
-            final next = (e + 1) % 4;
-            final a = z[ids[e]], b = z[ids[next]];
-            if (a.isFinite &&
-                b.isFinite &&
-                (a < threshold) != (b < threshold)) {
-              crossings.add(
-                Offset.lerp(
-                  corners[e],
-                  corners[next],
-                  (threshold - a) / (b - a),
-                )!,
-              );
-            }
-          }
-          if (crossings.length == 2)
-            canvas.drawLine(crossings[0], crossings[1], pen);
-        }
-      }
-    }
-  }
-  canvas.restore();
+  paintScalpOutline(canvas, cr, outlineWidth / k);
   if (sensors) {
-    final dot = Paint()..color = const Color(0xFF000000);
-    final ring = Paint()
-      ..color = const Color(0xFF000000)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.8 / k;
-    for (var c = 0; c < interp.pos.length; c++) {
-      final p = interp.pos[c];
-      canvas.drawCircle(Offset(p.x, p.y), 0.9 / k, dot);
-      if (highlight != null && c < highlight.length && highlight[c]) {
-        canvas.drawCircle(Offset(p.x, p.y), 2.6 / k, ring);
-      }
+    for (var i = 0; i < interp.pos.length; i++) {
+      final p = interp.pos[i];
+      paintScalpSensor(
+        canvas,
+        Offset(p.x, p.y),
+        cr,
+        1 / k,
+        highlighted: highlight != null && i < highlight.length && highlight[i],
+      );
     }
-  }
-  final ol = Paint()
-    ..color = const Color(0xFF000000)
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = outlineWidth / k
-    ..strokeJoin = StrokeJoin.round;
-  final o = interp.outlines;
-  for (final line in [o.head, o.nose, o.earLeft, o.earRight]) {
-    final scale = fittedHead ? cr / o.radius : 1.0;
-    final p = Path()..moveTo(line.first.x * scale, line.first.y * scale);
-    for (final pt in line.skip(1)) {
-      p.lineTo(pt.x * scale, pt.y * scale);
-    }
-    canvas.drawPath(p, ol);
   }
   canvas.restore();
 }
 
-/// Vertical colourbar with min / max labels drawn by [label].
-void paintColorbar(Canvas canvas, Rect r, {String cmap = 'viridis'}) {
-  final lut = kMplColormaps[cmap] ?? kMplColormaps['viridis']!;
-  for (var i = 0; i < 64; i++) {
-    final c = Color(lut[(i * 256 / 64).floor().clamp(0, 255)]);
-    final y1 = r.bottom - r.height * i / 64;
-    final y0 = r.bottom - r.height * (i + 1) / 64;
-    canvas.drawRect(
-      Rect.fromLTRB(r.left, y0 - 0.3, r.right, y1 + 0.3),
-      Paint()..color = c,
+const scalpBands = 12;
+const _ink = Color(0xFF0F172A);
+
+Color scalpBandColor(List<int> lut, int band) =>
+    Color(lut[((band + .5) * lut.length / scalpBands).floor()]);
+
+/// Draw linearly interpolated bands on a triangulated square sample grid.
+void paintScalpField(
+  Canvas canvas,
+  double radius,
+  List<double> grid,
+  int res,
+  List<int> lut,
+  double min,
+  double max, {
+  required double pixel,
+  bool contours = true,
+}) {
+  final disc = Rect.fromCircle(center: Offset.zero, radius: radius);
+  canvas.save();
+  canvas.clipPath(Path()..addOval(disc));
+  if (max > min) {
+    final step = 2 * radius / (res - 1);
+    final points = List.generate(
+      grid.length,
+      (i) => Offset(-radius + i % res * step, -radius + (i ~/ res) * step),
     );
+    if (UiSettings.instance.smoothScalpMaps) {
+      final colors = [
+        for (final value in grid)
+          value.isFinite
+              ? Color(
+                  lut[((value - min) / (max - min) * (lut.length - 1))
+                      .round()
+                      .clamp(0, lut.length - 1)],
+                )
+              : const Color(0x00000000),
+      ];
+      final indices = <int>[];
+      void addTriangle(int a, int b, int c) {
+        if (grid[a].isFinite && grid[b].isFinite && grid[c].isFinite) {
+          indices.addAll([a, b, c]);
+        }
+      }
+
+      for (var y = 0; y < res - 1; y++) {
+        for (var x = 0; x < res - 1; x++) {
+          final a = y * res + x;
+          addTriangle(a, a + 1, a + res + 1);
+          addTriangle(a, a + res + 1, a + res);
+        }
+      }
+      canvas.drawVertices(
+        ui.Vertices(
+          ui.VertexMode.triangles,
+          points,
+          colors: colors,
+          indices: indices,
+        ),
+        BlendMode.dst,
+        Paint(),
+      );
+      canvas.restore();
+      return;
+    }
+    final bands = List.generate(scalpBands, (_) => Path());
+    final dots = Path();
+    void triangle(int a, int b, int c) {
+      final ids = [a, b, c];
+      final values = [grid[a], grid[b], grid[c]];
+      if (!values.every((value) => value.isFinite)) return;
+      int band(double value) => ((value - min) / (max - min) * scalpBands)
+          .floor()
+          .clamp(0, scalpBands - 1);
+      final first = band(values.reduce(math.min));
+      final last = band(values.reduce(math.max));
+      // The lowest layer covers the triangle. Higher layers cover only
+      // the portion above their threshold.
+      bands[first].addPolygon([points[a], points[b], points[c]], true);
+      for (var i = first + 1; i <= last; i++) {
+        final threshold = min + (max - min) * i / scalpBands;
+        final polygon = <Offset>[];
+        final crossings = <Offset>[];
+        for (var j = 0; j < 3; j++) {
+          final next = (j + 1) % 3;
+          final from = points[ids[j]];
+          final to = points[ids[next]];
+          final inside = values[j] >= threshold;
+          if (inside) polygon.add(from);
+          if (inside != (values[next] >= threshold)) {
+            final point = Offset.lerp(
+              from,
+              to,
+              (threshold - values[j]) / (values[next] - values[j]),
+            )!;
+            polygon.add(point);
+            crossings.add(point);
+          }
+        }
+        bands[i].addPolygon(polygon, true);
+        if (contours && crossings.length == 2) {
+          final mid = Offset.lerp(crossings.first, crossings.last, .5)!;
+          dots.addOval(Rect.fromCircle(center: mid, radius: .3 * pixel));
+        }
+      }
+    }
+
+    for (var y = 0; y < res - 1; y++) {
+      for (var x = 0; x < res - 1; x++) {
+        final a = y * res + x;
+        triangle(a, a + 1, a + res + 1);
+        triangle(a, a + res + 1, a + res);
+      }
+    }
+    for (var i = 0; i < scalpBands; i++) {
+      canvas.drawPath(
+        bands[i],
+        Paint()
+          ..isAntiAlias = false
+          ..color = scalpBandColor(lut, i),
+      );
+    }
+    if (contours)
+      canvas.drawPath(dots, Paint()..color = const Color(0xBFFFFFFF));
+  } else {
+    canvas.drawRect(
+      disc,
+      Paint()..color = scalpBandColor(lut, scalpBands ~/ 2),
+    );
+  }
+  canvas.restore();
+}
+
+void paintScalpOutline(Canvas canvas, double r, double width) {
+  final pen = Paint()
+    ..color = _ink
+    ..style = PaintingStyle.stroke
+    ..strokeJoin = StrokeJoin.round
+    ..strokeWidth = width;
+  canvas.drawCircle(Offset.zero, r, pen);
+  canvas.drawPath(
+    Path()
+      ..moveTo(-.085 * r, .996 * r)
+      ..lineTo(0, 1.13 * r)
+      ..lineTo(.085 * r, .996 * r),
+    pen,
+  );
+  for (final side in [-1, 1]) {
+    canvas.drawPath(
+      Path()
+        ..moveTo(side * .99 * r, .14 * r)
+        ..quadraticBezierTo(side * 1.15 * r, 0, side * .99 * r, -.14 * r),
+      pen,
+    );
+  }
+}
+
+void paintScalpSensor(
+  Canvas canvas,
+  Offset point,
+  double radius,
+  double pixel, {
+  bool highlighted = false,
+  double? highlightRadius,
+  double? highlightWidth,
+}) {
+  if (point.distance > radius * 1.02) return;
+  final size = radius * .028;
+  canvas.drawCircle(point, size, Paint()..color = const Color(0xFFFFFFFF));
+  final ring = Paint()
+    ..color = _ink
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = .65 * pixel;
+  canvas.drawCircle(point, size, ring);
+  if (highlighted) {
+    ring.strokeWidth = highlightWidth ?? 1.1 * pixel;
+    canvas.drawCircle(
+      point,
+      highlightRadius ?? math.max(size * 1.8, 2.6 * pixel),
+      ring,
+    );
+  }
+}
+
+/// Vertical colourbar with min / max labels drawn by [label].
+void paintColorbar(Canvas canvas, Rect r, {String cmap = 'RdBu_r'}) {
+  final lut = kMplColormaps[cmap] ?? kMplColormaps['viridis']!;
+  final smooth = UiSettings.instance.smoothScalpMaps;
+  final steps = smooth ? 128 : scalpBands;
+  for (var i = 0; i < steps; i++) {
+    final c = smooth
+        ? Color(lut[(i * (lut.length - 1) / (steps - 1)).round()])
+        : scalpBandColor(lut, i);
+    final y1 = r.bottom - r.height * i / steps;
+    final y0 = r.bottom - r.height * (i + 1) / steps;
+    canvas.drawRect(Rect.fromLTRB(r.left, y0, r.right, y1), Paint()..color = c);
   }
   canvas.drawRect(
     r,

@@ -5,6 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 void main() {
+  Finder module(String label) => find.byWidgetPredicate((widget) =>
+      widget is Text && RegExp(r'^\d+\. ' + RegExp.escape(label) + r'$')
+          .hasMatch(widget.data ?? ''));
+
   testWidgets(
     'ERP has one epoch and averaging workspace with optional cleaning',
     (tester) async {
@@ -29,20 +33,20 @@ void main() {
       await tester.tap(find.text('ERP Analysis').last);
       await tester.pumpAndSettle();
       expect(find.text('Epochs'), findsNothing);
-      expect(find.text('Epochs & ERP'), findsOneWidget);
+      expect(module('Epochs & ERP'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('erp-order-false')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Epoch → Clean').last);
       await tester.pumpAndSettle();
       expect(
-        tester.getTopLeft(find.text('Epochs & ERP')).dx,
-        lessThan(tester.getTopLeft(find.text('Preprocess')).dx),
+        tester.getTopLeft(module('Epochs & ERP')).dx,
+        lessThan(tester.getTopLeft(module('Preprocess')).dx),
       );
       await tester.tap(find.byKey(const ValueKey('erp-order-true')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Clean → Epoch').last);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Preprocess'));
+      await tester.tap(module('Preprocess'));
       await tester.pumpAndSettle();
       expect(find.text('Next: Define events & create epochs'), findsOneWidget);
       await tester.tap(find.text('Next: Define events & create epochs'));

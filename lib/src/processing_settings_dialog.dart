@@ -1,3 +1,4 @@
+import 'theme.dart';
 import 'reference_channel_picker.dart';
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
@@ -446,12 +447,12 @@ Future<bool> showProcessingSettings(
                         'ICA cleaning (choose the algorithm in the Preprocessing panel)',
                         style: TextStyle(fontWeight: FontWeight.w600),
                       ),
-                      const Padding(
+                       Padding(
                         padding: EdgeInsets.only(top: 4, bottom: 6),
                         child: Text(
                           'Decomposition copy high-pass filter: 1.0 Hz FIR (reuses main filter if ≥ 1.0 Hz). '
                           'Stage 2 safety caps: stops if >10% of components or >30% of signal variance would be removed.',
-                          style: TextStyle(fontSize: 11, color: Color(0xFF475569)),
+                          style: TextStyle(fontSize: 11, color: CcsTheme.resolve(Color(0xFF475569), background: false, border: false)),
                         ),
                       ),
                       CheckboxListTile(
@@ -686,19 +687,19 @@ Future<bool> showProcessingSettings(
                         margin: const EdgeInsets.only(top: 8, bottom: 8),
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFF0F4F8),
+                          color: CcsTheme.resolve(const Color(0xFFF0F4F8), background: true, border: false),
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(color: const Color(0xFFCBD5E1)),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
+                             Text(
                               'Publication Model Specification',
                               style: TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w600,
-                                color: Color(0xFF0284C7),
+                                color: CcsTheme.resolve(Color(0xFF0284C7), background: false, border: false),
                               ),
                             ),
                             const SizedBox(height: 4),
@@ -707,7 +708,7 @@ Future<bool> showProcessingSettings(
                               'Conductivities: $condLabel\n'
                               'Atlas map: $atlasLabel\n'
                               'Inverse: ${sourceMethod.toUpperCase()} · fixed surface-normal orientations · SNR $snrVal (λ² = ${lambda2.toStringAsFixed(4)}) · $covLabel',
-                              style: const TextStyle(fontSize: 10.5, color: Color(0xFF475569), height: 1.35),
+                              style:  TextStyle(fontSize: 10.5, color: CcsTheme.resolve(Color(0xFF475569), background: false, border: false), height: 1.35),
                             ),
                           ],
                         ),
@@ -903,7 +904,7 @@ Future<bool> showProcessingSettings(
                     _FrequencyBandEditor(controller: bands),
                 ],
                 if (error != null)
-                  Text(error!, style: const TextStyle(color: Color(0xFFDC2626))),
+                  Text(error!, style:  TextStyle(color: CcsTheme.resolve(Color(0xFFDC2626), background: false, border: false))),
               ],
             ),
           ),

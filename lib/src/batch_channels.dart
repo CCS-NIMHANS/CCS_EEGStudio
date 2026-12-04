@@ -8,25 +8,97 @@ String suggestedEegName(String input) => input
 
 /// Standard LiveAmp 32 / ActiCAP 32-channel montage layout.
 const List<String> kLiveAmp32ActiCapLabels = [
-  'Fp1', 'Fz', 'F3', 'F7', 'FT9', 'FC5', 'FC1', 'C3', 'T7', 'TP9',
-  'CP5', 'CP1', 'Pz', 'P3', 'P7', 'O1', 'Oz', 'O2', 'P4', 'P8',
-  'TP10', 'CP6', 'CP2', 'Cz', 'C4', 'T8', 'FT10', 'FC6', 'FC2', 'F4',
-  'F8', 'Fp2',
+  'Fp1',
+  'Fz',
+  'F3',
+  'F7',
+  'FT9',
+  'FC5',
+  'FC1',
+  'C3',
+  'T7',
+  'TP9',
+  'CP5',
+  'CP1',
+  'Pz',
+  'P3',
+  'P7',
+  'O1',
+  'Oz',
+  'O2',
+  'P4',
+  'P8',
+  'TP10',
+  'CP6',
+  'CP2',
+  'Cz',
+  'C4',
+  'T8',
+  'FT10',
+  'FC6',
+  'FC2',
+  'F4',
+  'F8',
+  'Fp2',
 ];
 
 /// Standard 10-20 32-channel layout.
 const List<String> kStandard32Labels = [
-  'Fp1', 'Fp2', 'F7', 'F3', 'Fz', 'F4', 'F8', 'FC5',
-  'FC1', 'FC2', 'FC6', 'T7', 'C3', 'Cz', 'C4', 'T8',
-  'TP9', 'CP5', 'CP1', 'CP2', 'CP6', 'TP10', 'P7', 'P3',
-  'Pz', 'P4', 'P8', 'PO9', 'O1', 'Oz', 'O2', 'PO10',
+  'Fp1',
+  'Fp2',
+  'F7',
+  'F3',
+  'Fz',
+  'F4',
+  'F8',
+  'FC5',
+  'FC1',
+  'FC2',
+  'FC6',
+  'T7',
+  'C3',
+  'Cz',
+  'C4',
+  'T8',
+  'TP9',
+  'CP5',
+  'CP1',
+  'CP2',
+  'CP6',
+  'TP10',
+  'P7',
+  'P3',
+  'Pz',
+  'P4',
+  'P8',
+  'PO9',
+  'O1',
+  'Oz',
+  'O2',
+  'PO10',
 ];
 
 /// Standard 10-20 19-channel clinical layout.
 const List<String> kStandard19Labels = [
-  'Fp1', 'Fp2', 'F7', 'F3', 'Fz', 'F4', 'F8', 'T7',
-  'C3', 'Cz', 'C4', 'T8', 'P7', 'P3', 'Pz', 'P4',
-  'P8', 'O1', 'O2',
+  'Fp1',
+  'Fp2',
+  'F7',
+  'F3',
+  'Fz',
+  'F4',
+  'F8',
+  'T7',
+  'C3',
+  'Cz',
+  'C4',
+  'T8',
+  'P7',
+  'P3',
+  'Pz',
+  'P4',
+  'P8',
+  'O1',
+  'O2',
 ];
 
 class BatchChannels {
@@ -57,6 +129,8 @@ class BatchChannels {
   }
 
   EegRecording apply(EegRecording r) {
+    // Scalp montage selections must never rename or discard atlas regions.
+    if (r.isSourceSpace) return r;
     final lowerNames = <String, String>{
       for (final e in names.entries) e.key.trim().toLowerCase(): e.value,
     };
@@ -74,17 +148,16 @@ class BatchChannels {
       final raw = r.labels[i];
       final rawLower = raw.trim().toLowerCase();
       final normLower = suggestedEegName(raw).toLowerCase();
-      String? name =
-          names[raw] ?? lowerNames[rawLower] ?? normNames[normLower];
+      String? name = names[raw] ?? lowerNames[rawLower] ?? normNames[normLower];
+      // Already named channels keep their identity even when their order differs
+      // from the recording used to configure a numbered montage.
+      name ??= targetValuesLower[rawLower] ?? targetValuesLower[normLower];
       if (name == null && byIndex.isNotEmpty) {
         final parsedNum = parseChannelNumber(raw);
-        if (parsedNum != null && byIndex.containsKey(parsedNum)) {
+        if (parsedNum != null) {
           name = byIndex[parsedNum];
-        } else if (byIndex.containsKey(i + 1)) {
-          name = byIndex[i + 1];
         }
       }
-      name ??= targetValuesLower[rawLower];
       if (name == null || name.trim().isEmpty) continue;
       if (labels.any((x) => x.toLowerCase() == name!.trim().toLowerCase()))
         throw StateError('Duplicate mapped channel: $name');

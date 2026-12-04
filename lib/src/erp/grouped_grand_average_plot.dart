@@ -1,8 +1,11 @@
+import 'plot_style.dart';
+import '../theme.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import 'workbench_figures.dart';
+import 'review_math.dart';
 
 /// Displays grouped Grand Average ERP waveforms (mean ± SEM) split by any
 /// user-defined factor (e.g. Group, Session, Site) directly inside Stage 4.
@@ -17,7 +20,10 @@ class GroupedGrandAveragePlot extends StatefulWidget {
     required this.windowStartMs,
     required this.windowEndMs,
     this.selectedChannel,
-    this.negativeUp = true,
+    this.participantLabel,
+    this.negativeUp = false,
+    this.axisLimits = const {},
+    this.smoothingMs = 0,
   });
 
   final List<Map<String, dynamic>> files;
@@ -25,10 +31,13 @@ class GroupedGrandAveragePlot extends StatefulWidget {
   final Map<String, Map<String, String>> fileFactors;
   final Map<String, String> participantGroups;
   final String? selectedChannel;
+  final String? participantLabel;
   final List<String> roiLabels;
   final double windowStartMs;
   final double windowEndMs;
   final bool negativeUp;
+  final Map<String, dynamic> axisLimits;
+  final double smoothingMs;
 
   @override
   State<GroupedGrandAveragePlot> createState() =>
@@ -40,6 +49,8 @@ class _GroupedGrandAveragePlotState extends State<GroupedGrandAveragePlot> {
   // false: Panels = Factor levels, Lines = Conditions
   bool _panelsByCondition = true;
   bool _showSem = true;
+  bool _showDifferences = false;
+  bool _showUnknown = false;
 
   static const _palette = [
     Color(0xFF0072B2), // Okabe-Ito Blue
@@ -147,10 +158,12 @@ class _GroupedGrandAveragePlotState extends State<GroupedGrandAveragePlot> {
     final condSet = <String>{};
     final levelSet = <String>{};
     // (level, cond) -> list of waves
-    final cellWaves = <String, Map<String, List<List<double>>>>{};
+    final cellWaves = <String, Map<String, Map<String, List<List<double>>>>>{};
 
+    final hasAssigned = widget.files.any((f) => _resolveFactorLevel(f).toLowerCase() != 'unknown');
     for (final f in widget.files) {
       final level = _resolveFactorLevel(f);
+      if (!_showUnknown && hasAssigned && level.toLowerCase() == 'unknown') continue;
       levelSet.add(level);
       final chans = f['channel_conditions'] as Map?;
       final condKeys = <String>[
@@ -163,14 +176,30 @@ class _GroupedGrandAveragePlotState extends State<GroupedGrandAveragePlot> {
             '${erpMap(f['profile'])['b_name'] ?? 'B'}',
         ],
       ];
+      final waves = <String, List<double>>{};
       for (final ck in condKeys) {
-        final w = _extractWaveForTarget(f, ck, targetLabels);
-        if (w == null || w.length != timesMs.length) continue;
-        condSet.add(ck);
-        cellWaves
-            .putIfAbsent(level, () => {})
-            .putIfAbsent(ck, () => [])
-            .add(w);
+        final wave = _extractWaveForTarget(f, ck, targetLabels);
+        if (wave != null && wave.length == timesMs.length) waves[ck] = wave;
+      }
+      if (_showDifferences) {
+        final keys = waves.keys.toList();
+        for (var a = 0; a < keys.length; a++) {
+          for (var b = a + 1; b < keys.length; b++) {
+            final keyA = keys[a], keyB = keys[b];
+            waves['$keyB − $keyA'] = [
+              for (var i = 0; i < timesMs.length; i++)
+                waves[keyB]![i] - waves[keyA]![i],
+            ];
+          }
+        }
+      }
+      for (final entry in waves.entries) {
+        condSet.add(entry.key);
+        final subject = '${f['subject'] ?? ''}'.trim();
+        final participant = subject.isEmpty ? '${f['path'] ?? widget.files.indexOf(f)}' : subject;
+        cellWaves.putIfAbsent(level, () => {})
+            .putIfAbsent(entry.key, () => {})
+            .putIfAbsent(participant, () => []).add(entry.value);
       }
     }
 
@@ -190,7 +219,15 @@ class _GroupedGrandAveragePlotState extends State<GroupedGrandAveragePlot> {
     var yMaxAbs = 1.0;
     for (final lv in levels) {
       for (final ck in conditions) {
-        final waves = cellWaves[lv]?[ck] ?? const [];
+        final recordings = cellWaves[lv]?[ck]?.values ?? const <List<List<double>>>[];
+        final waves = [
+          for (final participant in recordings)
+            if (participant.length == 1)
+              participant.single
+            else
+              List.generate(timesMs.length, (t) =>
+                  participant.fold(0.0, (sum, wave) => sum + wave[t]) / participant.length),
+        ];
         if (waves.isEmpty) continue;
         final n = waves.length;
         final nT = timesMs.length;
@@ -236,7 +273,7 @@ class _GroupedGrandAveragePlotState extends State<GroupedGrandAveragePlot> {
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: CcsTheme.resolve(Colors.white, background: true),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: const Color(0xFFCBD5E1)),
       ),
@@ -245,8 +282,8 @@ class _GroupedGrandAveragePlotState extends State<GroupedGrandAveragePlot> {
         children: [
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: const BoxDecoration(
-              color: Color(0xFFF1F5F9),
+            decoration:  BoxDecoration(
+              color: CcsTheme.resolve(Color(0xFFF1F5F9), background: true),
               borderRadius: BorderRadius.vertical(top: Radius.circular(7)),
             ),
             child: Wrap(
@@ -255,11 +292,11 @@ class _GroupedGrandAveragePlotState extends State<GroupedGrandAveragePlot> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
-                  'Grouped Grand Average by ${widget.splitFactor} · ${widget.selectedChannel != null ? "Electrode: ${widget.selectedChannel}" : "ROI: ${targetLabels.join(", ")}"}',
-                  style: const TextStyle(
+                  '${widget.participantLabel == null ? 'Grand average by ${widget.splitFactor}' : '${widget.participantLabel} · ${widget.splitFactor} comparison'} · ${widget.selectedChannel != null ? "Electrode: ${widget.selectedChannel}" : "ROI: ${targetLabels.join(", ")}"}',
+                  style:  TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 12,
-                    color: Color(0xFF0F172A),
+                    color: CcsTheme.resolve(Color(0xFF0F172A)),
                   ),
                 ),
                 SegmentedButton<bool>(
@@ -284,6 +321,16 @@ class _GroupedGrandAveragePlotState extends State<GroupedGrandAveragePlot> {
                       setState(() => _panelsByCondition = s.first),
                 ),
                 FilterChip(
+                  label: const Text('Add paired differences'),
+                  selected: _showDifferences,
+                  onSelected: (value) => setState(() => _showDifferences = value),
+                ),
+                FilterChip(
+                  label: const Text('Include unassigned group'),
+                  selected: _showUnknown,
+                  onSelected: (value) => setState(() => _showUnknown = value),
+                ),
+                FilterChip(
                   visualDensity: VisualDensity.compact,
                   label: const Text('± SEM', style: TextStyle(fontSize: 11)),
                   selected: _showSem,
@@ -305,15 +352,15 @@ class _GroupedGrandAveragePlotState extends State<GroupedGrandAveragePlot> {
                       Container(
                         width: 14,
                         height: 3,
-                        color: _palette[i % _palette.length],
+                        color: CcsTheme.resolve((_panelsByCondition ? _palette : ErpPlotStyle.conditionColors)[i % (_panelsByCondition ? _palette.length : ErpPlotStyle.conditionColors.length)], background: true),
                       ),
                       const SizedBox(width: 5),
                       Text(
                         '${lineKeys[i]} (n=${lineCounts[lineKeys[i]] ?? 0})',
-                        style: const TextStyle(
+                        style:  TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
-                          color: Color(0xFF0F172A),
+                          color: CcsTheme.resolve(Color(0xFF0F172A)),
                         ),
                       ),
                     ],
@@ -361,7 +408,7 @@ class _GroupedGrandAveragePlotState extends State<GroupedGrandAveragePlot> {
                                             return (
                                               label: lk,
                                               color:
-                                                  _palette[i % _palette.length],
+                                                  (_panelsByCondition ? _palette : ErpPlotStyle.conditionColors)[i % (_panelsByCondition ? _palette.length : ErpPlotStyle.conditionColors.length)],
                                               mean: cell?.mean,
                                               sem: cell?.sem,
                                             );
@@ -396,7 +443,7 @@ class _GroupedGrandAveragePlotState extends State<GroupedGrandAveragePlot> {
   }) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: CcsTheme.resolve(Colors.white, background: true),
         border: Border.all(color: const Color(0xFFE2E8F0)),
         borderRadius: BorderRadius.circular(6),
       ),
@@ -405,23 +452,25 @@ class _GroupedGrandAveragePlotState extends State<GroupedGrandAveragePlot> {
         children: [
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: const BoxDecoration(
-              color: Color(0xFFF8FAFC),
+            decoration:  BoxDecoration(
+              color: CcsTheme.resolve(Color(0xFFF8FAFC), background: true),
               borderRadius: BorderRadius.vertical(top: Radius.circular(5)),
             ),
             child: Text(
               title,
               textAlign: TextAlign.center,
-              style: const TextStyle(
+              style:  TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.bold,
-                color: Color(0xFF0F172A),
+                color: CcsTheme.resolve(Color(0xFF0F172A)),
               ),
             ),
           ),
           Expanded(
-            child: CustomPaint(
+            child: ScientificPlotSurface(child: CustomPaint(
               painter: _GroupedPanelPainter(
+                axisLimits: widget.axisLimits,
+                smoothingMs: widget.smoothingMs,
                 timesMs: timesMs,
                 yMaxAbs: yMaxAbs,
                 traces: traces,
@@ -430,7 +479,7 @@ class _GroupedGrandAveragePlotState extends State<GroupedGrandAveragePlot> {
                 negativeUp: widget.negativeUp,
                 showSem: _showSem,
               ),
-            ),
+            )),
           ),
         ],
       ),
@@ -447,6 +496,8 @@ class _GroupedPanelPainter extends CustomPainter {
     required this.winEndMs,
     required this.negativeUp,
     required this.showSem,
+    required this.axisLimits,
+    required this.smoothingMs,
   });
 
   final List<double> timesMs;
@@ -459,6 +510,8 @@ class _GroupedPanelPainter extends CustomPainter {
   final double winEndMs;
   final bool negativeUp;
   final bool showSem;
+  final Map<String, dynamic> axisLimits;
+  final double smoothingMs;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -471,13 +524,17 @@ class _GroupedPanelPainter extends CustomPainter {
     final plotW = math.max(1.0, size.width - leftPad - rightPad);
     final plotH = math.max(1.0, size.height - topPad - bottomPad);
 
-    final tMin = timesMs.first;
-    final tMax = timesMs.last;
+    final x = erpNumbers(axisLimits['x_limits']);
+    final tMin = x.length == 2 ? x.first * 1000 : timesMs.first;
+    final tMax = x.length == 2 ? x.last * 1000 : timesMs.last;
     final tSpan = math.max(1e-6, tMax - tMin);
     double xOf(double ms) => leftPad + ((ms - tMin) / tSpan) * plotW;
 
+    final y = erpNumbers(axisLimits['y_limits']);
+    final low = y.length == 2 ? y.first : -yMaxAbs;
+    final high = y.length == 2 ? y.last : yMaxAbs;
     double yOf(double uv) {
-      final norm = (uv / yMaxAbs).clamp(-1.0, 1.0);
+      final norm = 2 * (uv - low) / (high - low) - 1;
       final signed = negativeUp ? norm : -norm;
       return topPad + plotH * 0.5 * (1.0 + signed);
     }
@@ -516,13 +573,18 @@ class _GroupedPanelPainter extends CustomPainter {
       );
     }
 
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(leftPad, topPad, plotW, plotH));
     // Waveforms + SEM ribbons
     for (final tr in traces) {
-      final mean = tr.mean;
+      final raw = tr.mean;
+      final mean = raw == null || smoothingMs <= 0
+          ? raw
+          : smoothErp(raw, timesMs.map((t) => t / 1000).toList(), smoothingMs);
       final sem = tr.sem;
       if (mean == null || mean.length != timesMs.length) continue;
 
-      if (showSem && sem != null && sem.length == timesMs.length) {
+      if (showSem && smoothingMs <= 0 && sem != null && sem.length == timesMs.length) {
         final band = Path();
         for (var i = 0; i < timesMs.length; i++) {
           final x = xOf(timesMs[i]);
@@ -561,8 +623,9 @@ class _GroupedPanelPainter extends CustomPainter {
       );
     }
 
+    canvas.restore();
     // Y ticks
-    for (final uv in [yMaxAbs, 0.0, -yMaxAbs]) {
+    for (final uv in [high, (low + high) / 2, low]) {
       final tp = TextPainter(
         text: TextSpan(
           text: uv.toStringAsFixed(1),
