@@ -3,9 +3,12 @@ import 'dart:io';
 
 String erpAnalysisFolderForTable(String csvPath) {
   final parent = File(csvPath).parent;
-  if (!parent.path.endsWith('Group_Statistics')) return parent.path;
+  final separator = RegExp(r'[/\\]');
+  if (parent.path.split(separator).last != 'Group_Statistics') {
+    return parent.path;
+  }
   final above = parent.parent;
-  return above.path.endsWith('${Platform.pathSeparator}Details')
+  return above.path.split(separator).last == 'Details'
       ? above.parent.path
       : above.path;
 }

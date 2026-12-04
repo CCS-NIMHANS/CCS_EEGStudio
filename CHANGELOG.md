@@ -4,6 +4,27 @@ All notable CCS EEG Studio changes are documented here. Version headings are
 also the source for GitHub Release notes, so a tagged release is rejected when
 its matching section is missing.
 
+## [1.2.72]
+
+### ERP review and repeated sessions
+
+- Open a parent folder of saved ERP analyses to compare sessions for the same participant or across participants. Session labels carry through to statistics. Use a common ROI, measurement window and peak sign for session comparisons.
+- Review separate stimulus conditions and a paired B − A difference before measuring. Choose the ROI and window on the grand average, then carry measurements directly into statistics. Positive voltage points up by default.
+- Open recordings from multiple folders, filter by filename keywords, and reopen saved ERP analyses from the batch header. ERP reports lead with the waveform and scalp maps.
+
+### Feature extraction and plots
+
+- Extract features at multiple epoch durations into a single CSV. Choose the extraction duration in Plots & Report to keep each trace and scalp map on the correct time grid.
+- Hover highlights stay transparent, and dense event markers are reduced for readability.
+- Grouped ERP previews use a lightweight PNG path. Axis limits and display smoothing apply to grouped waveforms, and publication plots can expand for inspection.
+
+### Appearance and desktop updates
+
+- Switch between Light, Dark and System themes from the app. File → UI settings saves the accent palette, text size and contour-band or smooth scalp maps. Collapse side panels or use Focus view for more room.
+- Improved Windows Python discovery and copyable publishing errors. Use **Updates** in the app header to install the versioned build for your platform.
+
+- Fixed analysis-folder lookup for Windows paths that use forward slashes.
+
 ## [1.2.71]
 
 ### ERP review and repeated sessions

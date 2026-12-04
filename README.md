@@ -16,13 +16,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Latest release v1.2.71" src="https://img.shields.io/badge/Release-v1.2.71-2563eb"></a>
+  <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Latest release v1.2.72" src="https://img.shields.io/badge/Release-v1.2.72-2563eb"></a>
   <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/actions/workflows/build.yml"><img alt="Build desktop apps" src="https://github.com/CCS-NIMHANS/CCS_EEGStudio/actions/workflows/build.yml/badge.svg"></a>
   <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Download for macOS, Windows, and Linux" src="https://img.shields.io/badge/Downloads-macOS%20%7C%20Windows%20%7C%20Linux-16a34a"></a>
 </p>
 
 <p align="center">
-  <b>Current version: 1.2.71</b> ·
+  <b>Current version: 1.2.72</b> ·
   <a href="docs/wiki/Home.md"><b>Visual Wiki</b></a> ·
   <a href="CHANGELOG.md"><b>Release Notes</b></a> ·
   <a href="docs/methods_and_validation.md"><b>Methods &amp; Validation</b></a> ·
@@ -71,7 +71,7 @@ Non-admin users can install/update per-user without `sudo` (see [Server Controls
 
 ---
 
-## What's new in v1.2.71
+## What's new in v1.2.72
 
 - **Repeated-session ERP review.** Open a parent folder containing saved ERP analyses. Use **Within subject** to compare sessions for one participant and **Across subjects** for session grand averages. Use **Continue to statistics** to carry the session and participant fields into the model.
 - **Guided ERP workflow.** Load raw or cleaned EEG, define stimulus events and B − A, review condition averages to choose the ROI and window, then measure. Waveforms default to positive up.
