@@ -10,9 +10,17 @@ This policy documents how official binary releases of **CCS EEG Studio** (`https
 
 | Platform | Signing Authority / Mechanism | Scope |
 | :--- | :--- | :--- |
-| **Windows** (`.exe` app binaries, bundled `.dll`s, Inno Setup installer) | **SignPath Foundation** (`SignPath.io` open-source Authenticode EV certificate) | Eliminates Windows 11 Smart App Control blocks and Microsoft Defender SmartScreen warnings |
+| **Windows** (`.exe` app binaries, bundled `.dll`s, Inno Setup installer) | **SignPath Foundation** (`SignPath.io` open-source Authenticode EV certificate) | Provides a verified Authenticode publisher signature when SignPath is configured |
 | **macOS** (`.app` inside `.zip` & `.dmg`) | **Apple Developer ID Application** (Team `Y445J7MR4Q` — Arun Sasidharan) + **Hardened Runtime** + **Apple Notarization** & stapling | Eliminates macOS Gatekeeper quarantine warnings without requiring terminal commands |
 | **Linux** (`.deb`, `.rpm`, `.tar.gz`) | GitHub Release `SHA256SUMS.txt` checksums verified in CI | Reproducible static musl engine + AlmaLinux 9 Docker RPM smoke check |
+
+## Configure Windows Signing
+
+The GitHub installer and the in-app updater use the Inno Setup EXE. Microsoft Partner Center signs the MSIX after Microsoft Store certification. For the GitHub EXE, use the repository's SignPath integration. [Microsoft code signing options](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options)
+
+1. In SignPath, connect this repository as a trusted GitHub build system. Configure the `ccs-eeg-studio` project with a `release-signing` policy and the `app-binaries` and `installer` artifact configurations. Grant the automation account permission to submit to that policy. [SignPath GitHub setup](https://docs.signpath.io/trusted-build-systems/github)
+2. In the repository's **Settings → Secrets and variables → Actions**, add `SIGNPATH_API_TOKEN` and `SIGNPATH_ORG_ID` as repository secrets. Use the SignPath submitter token and SignPath organization ID. [Repository Actions secrets](https://github.com/CCS-NIMHANS/CCS_EEGStudio/settings/secrets/actions)
+3. Run **Build desktop apps** from the Actions tab using **Run workflow** to exercise signing on a maintainer-selected ref. Approve the SignPath requests if the policy requires approval. Check that **Verify and stage signed Windows installer** completes and logs `Installer signature status: Valid` before tagging the next release.
 
 ## Build Environment & Trust Model
 
