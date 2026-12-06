@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'models.dart';
 import 'topostats/topostats_engine.dart' show splitFeatureCsvLine;
 
@@ -77,22 +78,70 @@ Future<void> appendFeatureEvents(File file, EegRecording recording) async {
 }
 
 List<Map<String, dynamic>> readFeatureEvents(String path) {
+  final file = File(path);
+  if (!file.existsSync()) return const [];
   final events = <String, Map<String, dynamic>>{};
-  // CSV exports contain single-line JSON (newlines are JSON escaped).
+  final seenRaw = <String>{};
+  final raf = file.openSync();
   var index = -1;
-  for (final line in File(path).readAsLinesSync()) {
-    if (index == -1) {
-      index = splitFeatureCsvLine(line).indexOf('event_markers');
-      if (index < 0) return [];
-      continue;
+  try {
+    const chunkBytes = 256 * 1024;
+    final buf = Uint8List(chunkBytes);
+    final carry = <int>[];
+
+    void processBytes(List<int> slice) {
+      if (slice.isEmpty) return;
+      final line = utf8.decode(slice, allowMalformed: true).trimRight();
+      if (line.isEmpty) return;
+      if (index == -1) {
+        index = splitFeatureCsvLine(line).indexOf('event_markers');
+        return;
+      }
+      if (index < 0) return;
+      final fields = splitFeatureCsvLine(line);
+      if (fields.length <= index) return;
+      final raw = fields[index].trim();
+      if (raw.isEmpty || raw == '[]' || !seenRaw.add(raw)) return;
+      try {
+        final decoded = jsonDecode(raw) as List;
+        for (final value in decoded) {
+          final event = Map<String, dynamic>.from(value as Map);
+          events[jsonEncode(event)] = event;
+        }
+      } catch (_) {}
     }
-    final fields = splitFeatureCsvLine(line);
-    if (fields.length <= index || fields[index].isEmpty) continue;
-    final decoded = jsonDecode(fields[index]) as List;
-    for (final value in decoded) {
-      final event = Map<String, dynamic>.from(value as Map);
-      events[jsonEncode(event)] = event;
+
+    while (true) {
+      final n = raf.readIntoSync(buf);
+      if (n <= 0) break;
+      var start = 0;
+      for (var i = 0; i < n; i++) {
+        if (buf[i] == 10) {
+          if (carry.isEmpty) {
+            processBytes(Uint8List.sublistView(buf, start, i));
+          } else {
+            carry.addAll(Uint8List.sublistView(buf, start, i));
+            processBytes(carry);
+            carry.clear();
+          }
+          if (index == -2) break;
+          start = i + 1;
+        }
+      }
+      if (index < 0 && index != -1) break;
+      if (start < n) {
+        carry.addAll(Uint8List.sublistView(buf, start, n));
+      }
     }
+    if (carry.isNotEmpty && index >= 0) {
+      processBytes(carry);
+    }
+  } finally {
+    raf.closeSync();
   }
-  return events.values.toList();
+  return events.values.toList()..sort(
+    (a, b) => (a['onset_s'] as num).toDouble().compareTo(
+      (b['onset_s'] as num).toDouble(),
+    ),
+  );
 }

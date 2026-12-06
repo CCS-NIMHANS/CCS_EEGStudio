@@ -16,13 +16,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Latest release v1.2.72" src="https://img.shields.io/badge/Release-v1.2.72-2563eb"></a>
+  <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Latest release v1.2.73" src="https://img.shields.io/badge/Release-v1.2.73-2563eb"></a>
   <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/actions/workflows/build.yml"><img alt="Build desktop apps" src="https://github.com/CCS-NIMHANS/CCS_EEGStudio/actions/workflows/build.yml/badge.svg"></a>
   <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Download for macOS, Windows, and Linux" src="https://img.shields.io/badge/Downloads-macOS%20%7C%20Windows%20%7C%20Linux-16a34a"></a>
 </p>
 
 <p align="center">
-  <b>Current version: 1.2.72</b> ·
+  <b>Current version: 1.2.73</b> ·
   <a href="docs/wiki/Home.md"><b>Visual Wiki</b></a> ·
   <a href="CHANGELOG.md"><b>Release Notes</b></a> ·
   <a href="docs/methods_and_validation.md"><b>Methods &amp; Validation</b></a> ·
@@ -38,16 +38,21 @@
 | Platform | Package | Direct Download |
 | :--- | :--- | :--- |
 | **macOS** | Universal (Apple Silicon + Intel) ZIP (macOS 12+) | [CCSEEGStudio-macos.zip](https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest/download/CCSEEGStudio-macos.zip) |
-| **Windows** | 64-bit Installer (Windows 10/11) | [CCSEEGStudio-Installer.exe](https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest/download/CCSEEGStudio-Installer.exe) |
+| **Windows (Recommended, signed)** | Microsoft Store (Windows 10/11; periodic stable milestones) | Search **CCS EEG Studio** in Microsoft Store |
+| **Windows (Direct `.exe`, unsigned)** | 64-bit Installer (Windows 10/11; latest daily/direct releases) | [CCSEEGStudio-Installer.exe](https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest/download/CCSEEGStudio-Installer.exe) |
 | **Linux (Debian / Ubuntu)** | amd64 `.deb` | [CCSEEGStudio-linux-amd64.deb](https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest/download/CCSEEGStudio-linux-amd64.deb) |
 | **Linux (RHEL / AlmaLinux)** | x86_64 `.rpm` | [CCSEEGStudio-linux-x86_64.rpm](https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest/download/CCSEEGStudio-linux-x86_64.rpm) |
 
-> 📦 Checksums (`SHA256SUMS.txt`) and all assets are on the **[GitHub Releases Page](https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest)**. Choose **Updates** in the app header, then **Download & update**. macOS uses the universal ZIP, Windows opens the x64 installer, and Linux uses the x86-64 per-user bundle. Close the active analysis before replacing the app.
->
-> 🔐 When available, Windows code signing is provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) (see [Code Signing Policy](CODE_SIGNING_POLICY.md)).
+> 📦 Checksums (`SHA256SUMS.txt`) and all assets are on the **[GitHub Releases Page](https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest)**. Choose **Updates** in the app header, then **Download & update** (Microsoft Store installs update through the Microsoft Store; direct `.exe` installs update via the verified GitHub installer). macOS uses the universal ZIP, and Linux uses the x86-64 per-user bundle. Close the active analysis before replacing the app.
 
 <details>
-<summary><b>🍏 macOS Gatekeeper Setup & 🐧 Multi-User Linux Server Install</b></summary>
+<summary><b>🪟 Windows SmartScreen, 🍏 macOS Gatekeeper & 🐧 Multi-User Linux Server Install</b></summary>
+
+**Windows (Direct `.exe` SmartScreen warning):**
+The direct GitHub installer (`CCSEEGStudio-Installer.exe`) is unsigned and verified via `SHA256SUMS.txt`. When downloading or launching it:
+1. If your browser (Edge/Chrome) flags the download, select **Keep** / **Keep anyway**.
+2. When **Windows Defender SmartScreen** shows *"Windows protected your PC"*, click **More info** → **Run anyway**.
+3. Prefer zero security prompts? Install **CCS EEG Studio** from the **Microsoft Store** (signed by Microsoft upon Store certification).
 
 **macOS (first launch):**
 ```sh
@@ -71,12 +76,22 @@ Non-admin users can install/update per-user without `sudo` (see [Server Controls
 
 ---
 
-## What's new in v1.2.72
+## What's new in v1.2.73
+
+- **Native Rust + Dart ML, TreeSHAP & Crossnobis State Analysis.** Run state decoding, out-of-sample TreeSHAP, single/multi-subject common-scale 2D Metric MDS, Concentric-Ring Polar Impact profiles, and interactive **All Features** inspection natively without Python or Matplotlib. Automatically uses all extracted time windows (`[1s]`, `[2s]`, `[4s]`, `[8s]`, `[16s]`) and supports one-click **Reload Existing / Load Saved…** for previously saved runs.
+- **Faster Feature Plots & Reliable Multi-Window Switching.** Native Rust CSV parsing and State Dynamics computation accelerate loading, keep `.ccsanalysis` metadata intact, show readable event marker labels and live progress indicators, and let you switch `Feature` and `Extraction window` anytime without stalling.
+- **External Marker Import & Alignment.** Use **Import / Align Markers** in the EEG viewer to import CSV/TSV/XLSX event tables with PsychoPy/E-Prime/custom alignment and time-unit conversion.
+- **Individuals QC, Factor Spreadsheet & Store Update Routing.** Inspect/exclude individual participants in Grand Average, edit factor tables in an inline **Spreadsheet** tab, pick explicit `Cond B − Cond A` differences in Grouped ERP Figure Studio, and update seamlessly via Microsoft Store or verified GitHub Releases.
+
+<details>
+<summary><b>Previously in v1.2.72</b></summary>
 
 - **Repeated-session ERP review.** Open a parent folder containing saved ERP analyses. Use **Within subject** to compare sessions for one participant and **Across subjects** for session grand averages. Use **Continue to statistics** to carry the session and participant fields into the model.
 - **Guided ERP workflow.** Load raw or cleaned EEG, define stimulus events and B − A, review condition averages to choose the ROI and window, then measure. Waveforms default to positive up.
 - **Multi-window features.** Enter several extraction durations in seconds. In **Plots & Report**, select **Extraction window** to plot one duration at a time.
 - **Appearance.** Use **File → UI settings** for light, dark or system mode, text size, accent palette and contour or smooth scalp maps. Use the toolbar controls to collapse panels or enter Focus view.
+
+</details>
 
 <details>
 <summary><b>Previously in v1.2.69</b></summary>

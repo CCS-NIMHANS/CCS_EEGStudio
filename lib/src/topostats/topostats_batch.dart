@@ -11,6 +11,7 @@
 // is expanded to all of its sibling sessions. Pooled batch CSVs that carry
 // several recordings in a `filename` column are split first.
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -41,10 +42,60 @@ String _dir(String p) {
 /// Splits a pooled CSV by its `filename` column into per-recording
 /// `<filename>.features.csv` files under [tmpDir]. Returns [path] unchanged
 /// when it holds a single recording.
+bool _hasMultipleFilenames(String path, int iFile, String fallbackKey) {
+  final raf = File(path).openSync();
+  try {
+    final len = raf.lengthSync();
+    if (len < 2 * 1024 * 1024) return true; // small file: standard fast split
+    String? firstKey;
+    bool checkSlice(Uint8List bytes, {required bool skipFirstLine, required bool atEof}) {
+      var lineStart = 0;
+      var skipped = !skipFirstLine;
+      for (var i = 0; i <= bytes.length; i++) {
+        if (i < bytes.length && bytes[i] != 10) continue;
+        if (i == bytes.length && !atEof) break; // Ignore incomplete trailing line
+        if (i > lineStart) {
+          final line = utf8.decode(bytes.sublist(lineStart, i), allowMalformed: true).trim();
+          if (!skipped) {
+            skipped = true;
+          } else if (line.isNotEmpty) {
+            final cols = line.contains('"') ? splitFeatureCsvLine(line) : line.split(',');
+            if (cols.length > iFile) {
+              var key = cols[iFile].trim();
+              if (key.isEmpty || key == 'NA') key = fallbackKey;
+              firstKey ??= key;
+              if (key != firstKey) return true;
+            }
+          }
+        }
+        lineStart = i + 1;
+      }
+      return false;
+    }
+
+    const sampleSize = 64 * 1024;
+    final head = raf.readSync(math.min(sampleSize, len));
+    if (checkSlice(head, skipFirstLine: true, atEof: len <= sampleSize)) return true;
+    if (len > sampleSize) {
+      raf.setPositionSync(math.max(0, len - sampleSize));
+      final tail = raf.readSync(sampleSize);
+      if (checkSlice(tail, skipFirstLine: true, atEof: true)) return true;
+    }
+    return false;
+  } finally {
+    raf.closeSync();
+  }
+}
+
 List<String> splitPooledFeatureCsv(String path, String tmpDir) {
   final header = readCsvHeader(path);
   final iFile = header.indexOf('filename');
   if (iFile < 0) return [path];
+
+  final isBatchCsv = _base(path).toLowerCase() == 'batch_features.csv';
+  if (!isBatchCsv && !_hasMultipleFilenames(path, iFile, _base(path))) {
+    return [path];
+  }
   final lines = File(path).readAsLinesSync();
   final byFile = <String, StringBuffer>{};
   for (var i = 1; i < lines.length; i++) {
@@ -76,6 +127,10 @@ List<String> splitPooledFeatureCsv(String path, String tmpDir) {
         .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
     final p = '$tmpDir${Platform.pathSeparator}$stem.features.csv';
     File(p).writeAsStringSync(buf.toString());
+    final sidecar = File('$path.ccsanalysis');
+    if (sidecar.existsSync()) {
+      sidecar.copySync('$p.ccsanalysis');
+    }
     out.add(p);
   });
   return out;

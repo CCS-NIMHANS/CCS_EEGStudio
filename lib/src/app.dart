@@ -60,6 +60,8 @@ import 'topostats_analysis.dart';
 import 'microstate_analysis.dart';
 import 'physio_events.dart';
 import 'physio_events_dialog.dart';
+import 'marker_import_dialog.dart';
+import 'ml_shap_workbench.dart';
 import 'preprocessing_outcome_log.dart';
 import 'update_checker.dart';
 
@@ -2291,6 +2293,44 @@ class _FeatureHomeState extends State<FeatureHome>
     );
   }
 
+  Future<void> _openMarkerImportDialog([EegRecording? preferred]) async {
+    final target = preferred ?? _activeRecording;
+    if (target == null || _running) return;
+    await showMarkerImportDialog(
+      context: context,
+      recording: target,
+      onApplyToRecording: (combinedMarkers, provMeta) {
+        final updatedProv = Map<String, dynamic>.from(target.provenance)
+          ..['marker_import'] = provMeta;
+        EegRecording? updateRec(EegRecording? r) {
+          if (r == null || r.path != target.path) return r;
+          return r.copyWith(markers: combinedMarkers, provenance: updatedProv);
+        }
+
+        setState(() {
+          _raw = updateRec(_raw);
+          _interactivePreview = updateRec(_interactivePreview);
+          _finalizedPreview = updateRec(_finalizedPreview);
+          _preprocessed = updateRec(_preprocessed);
+          _directInput = updateRec(_directInput);
+          _source = updateRec(_source);
+          for (var i = 0; i < _openedRecordings.length; i++) {
+            if (_openedRecordings[i].path == target.path) {
+              _openedRecordings[i] = _openedRecordings[i].copyWith(
+                markers: combinedMarkers,
+                provenance: updatedProv,
+              );
+            }
+          }
+        });
+        _log(
+          '✓ Updated markers on ${_shortName(target.path)} '
+          '(${combinedMarkers.length} total markers; mode=${provMeta['marker_import_mode']})',
+        );
+      },
+    );
+  }
+
   Future<void> _runPreprocessing() async {
     if (_running || _raw == null) return;
     if (_cfg.extractPhysioEvents && _raw != null) {
@@ -2754,6 +2794,21 @@ class _FeatureHomeState extends State<FeatureHome>
           body: ConnectivityView(csvPaths: candidates),
         ),
       ),
+    );
+  }
+
+  void _openMlShapWorkbench() {
+    final batch = _resolveBatchPlotInputs();
+    final candidates = <String>[
+      if (batch.isNotEmpty)
+        ...batch
+      else if (_featuresCsv != null && File(_featuresCsv!).existsSync())
+        _featuresCsv!,
+    ];
+    showMlShapWorkbench(
+      context,
+      initialCsvPaths: candidates,
+      initialMarkers: _activeRecording?.markers ?? const [],
     );
   }
 
@@ -4332,6 +4387,7 @@ class _FeatureHomeState extends State<FeatureHome>
                         },
                         onRequestEpochs: _epochActiveRecording,
                         onExtractPhysioEvents: () => _openPhysioEventsDialog(),
+                        onImportMarkers: () => _openMarkerImportDialog(),
                         onEpochsGenerated: (epoched) {
                           if (_running) return;
                           setState(() => _preprocessed = epoched);
@@ -5523,6 +5579,23 @@ class _FeatureHomeState extends State<FeatureHome>
               style: OutlinedButton.styleFrom(
                 foregroundColor: CcsTheme.resolve(_accentAmber),
                 side: BorderSide(color: CcsTheme.resolve(_accentAmber.withValues(alpha: 0.5), border: true)),
+                padding: const EdgeInsets.symmetric(vertical: 9),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _running ? null : _openMlShapWorkbench,
+              icon: const Icon(Icons.psychology_outlined, size: 14),
+              label: const Text(
+                'ML & SHAP State Analysis…',
+                style: TextStyle(fontSize: 12),
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: CcsTheme.resolve(_accentPurple),
+                side: BorderSide(color: CcsTheme.resolve(_accentPurple.withValues(alpha: 0.5), border: true)),
                 padding: const EdgeInsets.symmetric(vertical: 9),
               ),
             ),

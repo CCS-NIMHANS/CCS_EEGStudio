@@ -90,6 +90,7 @@ class EegViewer extends StatefulWidget {
     this.onEpochsGenerated,
     this.onRequestEpochs,
     this.onExtractPhysioEvents,
+    this.onImportMarkers,
     required this.selection,
     required this.onSelectionChanged,
     this.autoscaleByDefault = false,
@@ -128,6 +129,7 @@ class EegViewer extends StatefulWidget {
   final ValueChanged<EegRecording>? onEpochsGenerated;
   final VoidCallback? onRequestEpochs;
   final VoidCallback? onExtractPhysioEvents;
+  final VoidCallback? onImportMarkers;
 
   final ViewerSelection selection;
   final ValueChanged<ViewerSelection> onSelectionChanged;
@@ -548,6 +550,14 @@ class _EegViewerState extends State<EegViewer> {
                 Icons.bolt,
                 false,
                 widget.onExtractPhysioEvents!,
+              ),
+            if (!(_controlsExpanded && !_waveformFocus) &&
+                widget.onImportMarkers != null)
+              toggle(
+                'Import Markers',
+                Icons.add_location_alt_outlined,
+                false,
+                widget.onImportMarkers!,
               ),
           ],
         ),
@@ -1085,6 +1095,21 @@ class _EegViewerState extends State<EegViewer> {
             backgroundColor: CcsTheme.resolve(CcsTheme.surface, background: true),
             side:  BorderSide(color: CcsTheme.resolve(CcsTheme.border, border: true)),
             onPressed: widget.onExtractPhysioEvents,
+          ),
+        if (widget.onImportMarkers != null)
+          ActionChip(
+            avatar: Icon(
+              Icons.add_location_alt_outlined,
+              size: 14,
+              color: CcsTheme.resolve(CcsTheme.accentBlue),
+            ),
+            label: Text(
+              'Import / Align Markers',
+              style: TextStyle(fontSize: 12, color: CcsTheme.resolve(CcsTheme.text)),
+            ),
+            backgroundColor: CcsTheme.resolve(CcsTheme.surface, background: true),
+            side: BorderSide(color: CcsTheme.resolve(CcsTheme.border, border: true)),
+            onPressed: widget.onImportMarkers,
           ),
       ],
     );

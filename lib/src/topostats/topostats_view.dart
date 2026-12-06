@@ -11,7 +11,9 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import '../feature_events.dart' show readFeatureEvents;
 import '../filtered_file_picker.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -19,6 +21,9 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import 'glass_brain_paint.dart';
+import '../ml_shap_charts.dart';
+import '../ml_shap_engine.dart';
+import '../ml_shap_workbench.dart';
 import 'mpl_colormaps.dart';
 import 'topo_interp.dart' show isStandard1020Channel;
 import 'topostats_engine.dart';
@@ -31,6 +36,40 @@ import '../theme.dart';
 import '../media/media_sync_service.dart' show SyncedMediaSegment;
 import '../media/synced_media_panel.dart'
     show MediaSyncController, SessionAlignedAudioPainter, TrackingSeriesPainter, SpeechTrackingMethod;
+
+List<String> _prepareFeatureCsvsWorkerSync(({List<String> seed, String scratchPath}) arg) =>
+    prepareSessionFeatureCsvs(arg.seed, arg.scratchPath);
+
+Future<List<String>> _prepareFeatureCsvsInWorker(
+  List<String> seed,
+  String scratchPath,
+) => compute(_prepareFeatureCsvsWorkerSync, (seed: seed, scratchPath: scratchPath));
+
+(List<String>, List<String>) _readFeatureMetaWorkerSync(String firstFile) {
+  List<String> feats = const [];
+  List<String> detCh = const [];
+  try {
+    final cols = numericFeatureColumns(firstFile);
+    feats = [
+      ...kReferenceFeatureList.where(cols.contains),
+      ...cols.where((c) => !kReferenceFeatureList.contains(c)),
+    ];
+  } catch (_) {}
+  try {
+    detCh = detectChannels(firstFile);
+  } catch (_) {}
+  return (feats, detCh);
+}
+
+Future<(List<String>, List<String>)> _readFeatureMetaInWorker(
+  String firstFile,
+) => compute(_readFeatureMetaWorkerSync, firstFile);
+
+List<Map<String, dynamic>> _readFeatureEventsWorkerSync(String path) =>
+    readFeatureEvents(path);
+
+Future<List<Map<String, dynamic>>> _readFeatureEventsInWorker(String path) =>
+    compute(_readFeatureEventsWorkerSync, path);
 
 // Design tokens (CCS Studio Light Clinical palette)
 const _bg = CcsTheme.bg;
@@ -120,15 +159,19 @@ class _TopoStatsViewState extends State<TopoStatsView> {
 
   void _syncAnalysisWindows(Iterable<String> paths) {
     Set<double>? common;
+    final allWindows = <double>{};
     for (final path in paths) {
       if (!File(path).existsSync()) continue;
       final durations = _fileWindowLengths.putIfAbsent(
         path, () => featureAnalysisWindowLengths(path),
       );
       if (durations.isEmpty) continue;
-      common = common == null ? durations.toSet() : common.intersection(durations.toSet());
+      final dSet = durations.toSet();
+      allWindows.addAll(dSet);
+      common = common == null ? dSet : common.intersection(dSet);
     }
-    _availableWindows = (common?.toList() ?? <double>[])..sort();
+    final resolved = (common != null && common.isNotEmpty) ? common : allWindows;
+    _availableWindows = resolved.toList()..sort();
     final selected = _availableWindows.contains(_s.analysisWindowSeconds)
         ? _s.analysisWindowSeconds
         : _availableWindows.firstOrNull;
@@ -139,6 +182,9 @@ class _TopoStatsViewState extends State<TopoStatsView> {
   final Map<String, TopoStatsResult> _cache = {};
 
   bool _running = false;
+  bool _rerunRequested = false;
+  bool _loadingFiles = false;
+  String _loadingMsg = '';
   double _progress = 0;
   String _status = '';
   String? _error;
@@ -159,6 +205,41 @@ class _TopoStatsViewState extends State<TopoStatsView> {
 
   StateDynamicsResult? _stateDynamicsResult;
   String? _selectedStateLabel;
+
+  // Integrated ML, Out-of-Sample SHAP & Crossnobis dock state
+  bool _mlPanelOpen = false;
+  int _mlPanelTab = 0; // 0 = Segments & Run, 1 = Results & Figures
+  double _mlDockHeight = 320.0;
+  bool _mlDockMaximized = false;
+  bool _mlDockUserResized = false;
+  String _mlAnalysisMode = 'single_subject'; // 'single_subject' | 'group'
+  String _mlMarkingMode = 'manual'; // 'manual' | 'relative_to_marker'
+  final Map<String, List<MlSegmentSpec>> _mlSegmentsByPath = {};
+  TopoPlotGroup? _mlFocusedGroup;
+  int _mlFocusedSessionIdx = 0;
+  TopoPlotGroup? _mlDragGroup;
+  int? _mlDragSessionIdx;
+  double? _mlDragStartS;
+  double? _mlDragEndS;
+  final _mlStateCtrl = TextEditingController(text: 'Meditation');
+  final _mlStartSCtrl = TextEditingController(text: '0.0');
+  final _mlEndSCtrl = TextEditingController(text: '120.0');
+  String? _mlAnchorMarker;
+  final _mlOff0Ctrl = TextEditingController(text: '-120.0');
+  final _mlOff1Ctrl = TextEditingController(text: '0.0');
+  bool _mlApplyToAll = true;
+  String _mlSpatialMode = '4_region';
+  int _mlNBlocks = 5;
+  int _mlNPerms = 200;
+  final _mlOutDirCtrl = TextEditingController();
+  bool _mlRunning = false;
+  double _mlProgress = 0;
+  String _mlStatus = 'Drag on a plot or pick markers to define states.';
+  final List<String> _mlLogs = [];
+  void Function()? _mlCancel;
+  MlShapResult? _mlResult;
+  final Map<String, List<MlMarkerItem>> _mlMarkerCache = {};
+  final Set<String> _mlMarkerLoading = {};
 
   TopoFigure _makeFigure(TopoStatsResult r, [TopoPlotGroup? g]) {
     final media = widget.mediaController;
@@ -250,6 +331,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
   @override
   void dispose() {
     _job?.cancel();
+    _mlCancel?.call();
     _sessionScratch?.deleteSync(recursive: true);
     for (final c in [
       _recId,
@@ -267,6 +349,12 @@ class _TopoStatsViewState extends State<TopoStatsView> {
       _vabs,
       _topoW,
       _dpi,
+      _mlStateCtrl,
+      _mlStartSCtrl,
+      _mlEndSCtrl,
+      _mlOff0Ctrl,
+      _mlOff1Ctrl,
+      _mlOutDirCtrl,
     ]) {
       c.dispose();
     }
@@ -327,13 +415,13 @@ class _TopoStatsViewState extends State<TopoStatsView> {
     return i < 0 ? '.' : p.substring(0, i);
   }
 
-  void _setFiles(
+  Future<void> _setFiles(
     List<String> seed, {
     bool autoRun = false,
     bool append = false,
     bool targetActiveGroup = false,
     bool preserveExplicitFiles = false,
-  }) {
+  }) async {
     if (seed.isEmpty && !append && !targetActiveGroup) {
       _clearAll();
       return;
@@ -341,145 +429,176 @@ class _TopoStatsViewState extends State<TopoStatsView> {
     _sessionScratch ??= Directory.systemTemp.createTempSync(
       'ccs_plot_sessions_',
     );
-    if (!append && !targetActiveGroup) {
-      _sourceDir = seed.isEmpty ? null : _dir(seed.first);
-      _groups.clear();
-      _cache.clear();
-      _fileWindowLengths.clear();
+    final scratchPath = _sessionScratch!.path;
+    var totalBytes = 0;
+    for (final p in seed) {
+      try {
+        totalBytes += File(p).lengthSync();
+      } catch (_) {}
     }
-    var prep = prepareSessionFeatureCsvs(seed, _sessionScratch!.path);
+    final useWorker = totalBytes >= 2 * 1024 * 1024;
+    if (useWorker) {
+      await Future<void>.delayed(Duration.zero);
+      if (!mounted) return;
+      setState(() {
+        _loadingFiles = true;
+        _loadingMsg = 'Preparing ${seed.length} feature CSV file(s)…';
+      });
+    }
 
-    if (targetActiveGroup && _currentGroup != null) {
-      final g = _currentGroup!;
-      final combined = {...g.files, ...prep}.toList()..sort();
-      g.files = combined;
-    } else {
-      var overallRid = inferRecId(prep);
-      if (!preserveExplicitFiles && prep.length == 1 && overallRid.isNotEmpty) {
-        final sib = discoverSessionFiles(_dir(prep.first), overallRid);
-        if (sib.length > 1) {
-          prep = sib;
-          overallRid = inferRecId(prep);
-        }
+    try {
+      var prep = useWorker
+          ? await _prepareFeatureCsvsInWorker(seed, scratchPath)
+          : prepareSessionFeatureCsvs(seed, scratchPath);
+      if (!mounted) return;
+
+      if (!append && !targetActiveGroup) {
+        _sourceDir = seed.isEmpty ? null : _dir(seed.first);
+        _groups.clear();
+        _cache.clear();
+        _fileWindowLengths.clear();
       }
 
-      if (overallRid.isNotEmpty) {
-        final existingIdx = _groups.indexWhere(
-          (g) => g.recId == overallRid || g.id == overallRid,
-        );
-        if (existingIdx >= 0 && append) {
-          final existing = _groups[existingIdx];
-          final combined = {...existing.files, ...prep}.toList()..sort();
-          existing.files = combined;
-        } else {
-          final g = TopoPlotGroup(
-            id: overallRid,
-            recId: overallRid,
-            files: List<String>.from(prep),
-          );
-          if (g.files.length > 8) g.disabled.addAll(g.files.skip(8));
-          _groups.add(g);
-        }
+      if (targetActiveGroup && _currentGroup != null) {
+        final g = _currentGroup!;
+        final combined = {...g.files, ...prep}.toList()..sort();
+        g.files = combined;
       } else {
-        final grouped = groupByRecording(prep);
-        if (grouped.isEmpty && prep.isNotEmpty) {
-          final rid = inferRecId(prep);
-          final g = TopoPlotGroup(
-            id: rid.isNotEmpty ? rid : 'group_${_groups.length + 1}',
-            recId: rid,
-            files: List<String>.from(prep),
+        var overallRid = inferRecId(prep);
+        if (!preserveExplicitFiles && prep.length == 1 && overallRid.isNotEmpty) {
+          final sib = discoverSessionFiles(_dir(prep.first), overallRid);
+          if (sib.length > 1) {
+            prep = sib;
+            overallRid = inferRecId(prep);
+          }
+        }
+
+        if (overallRid.isNotEmpty) {
+          final existingIdx = _groups.indexWhere(
+            (g) => g.recId == overallRid || g.id == overallRid,
           );
-          if (g.files.length > 8) g.disabled.addAll(g.files.skip(8));
-          _groups.add(g);
-        } else {
-          grouped.forEach((rid, gFiles) {
-            if (gFiles.isEmpty) return;
-            final existingIdx = _groups.indexWhere(
-              (g) => g.recId == rid || (rid.isNotEmpty && g.id == rid),
+          if (existingIdx >= 0 && append) {
+            final existing = _groups[existingIdx];
+            final combined = {...existing.files, ...prep}.toList()..sort();
+            existing.files = combined;
+          } else {
+            final g = TopoPlotGroup(
+              id: overallRid,
+              recId: overallRid,
+              files: List<String>.from(prep),
             );
-            if (existingIdx >= 0 && append) {
-              final existing = _groups[existingIdx];
-              final combined = {...existing.files, ...gFiles}.toList()..sort();
-              existing.files = combined;
-            } else {
-              final g = TopoPlotGroup(
-                id: rid.isNotEmpty ? rid : 'group_${_groups.length + 1}',
-                recId: rid,
-                files: List<String>.from(gFiles),
+            if (g.files.length > 8) g.disabled.addAll(g.files.skip(8));
+            _groups.add(g);
+          }
+        } else {
+          final grouped = groupByRecording(prep);
+          if (grouped.isEmpty && prep.isNotEmpty) {
+            final rid = inferRecId(prep);
+            final g = TopoPlotGroup(
+              id: rid.isNotEmpty ? rid : 'group_${_groups.length + 1}',
+              recId: rid,
+              files: List<String>.from(prep),
+            );
+            if (g.files.length > 8) g.disabled.addAll(g.files.skip(8));
+            _groups.add(g);
+          } else {
+            grouped.forEach((rid, gFiles) {
+              if (gFiles.isEmpty) return;
+              final existingIdx = _groups.indexWhere(
+                (g) => g.recId == rid || (rid.isNotEmpty && g.id == rid),
               );
-              if (g.files.length > 8) g.disabled.addAll(g.files.skip(8));
-              _groups.add(g);
-            }
-          });
+              if (existingIdx >= 0 && append) {
+                final existing = _groups[existingIdx];
+                final combined = {...existing.files, ...gFiles}.toList()..sort();
+                existing.files = combined;
+              } else {
+                final g = TopoPlotGroup(
+                  id: rid.isNotEmpty ? rid : 'group_${_groups.length + 1}',
+                  recId: rid,
+                  files: List<String>.from(gFiles),
+                );
+                if (g.files.length > 8) g.disabled.addAll(g.files.skip(8));
+                _groups.add(g);
+              }
+            });
+          }
         }
       }
-    }
 
-    if (_selectedGroupIndex >= _groups.length) {
-      _selectedGroupIndex = math.max(0, _groups.length - 1);
-    }
-
-    final allFiles = [for (final g in _groups) ...g.files];
-    if (allFiles.isNotEmpty) {
-      try {
-        final cols = numericFeatureColumns(allFiles.first);
-        final ordered = [
-          ...kReferenceFeatureList.where(cols.contains),
-          ...cols.where((c) => !kReferenceFeatureList.contains(c)),
-        ];
-        _features = ordered;
-      } catch (_) {}
-    }
-
-    var s = _s;
-    if (_features.isNotEmpty && !_features.contains(s.feature)) {
-      s = s.copyWith(feature: _features.first);
-    }
-
-    if (allFiles.isNotEmpty) {
-      try {
-        final det = detectChannels(allFiles.first);
-        final known = det.where(isStandard1020Channel).toList();
-        final chans = known.length >= 3 ? known : det;
-        s = s.copyWith(channels: chans);
-        if (s.reprChan != null && !s.channels.contains(s.reprChan)) {
-          s = s.copyWith(
-            reprChan: s.channels.contains('Fz')
-                ? 'Fz'
-                : (s.channels.isNotEmpty ? s.channels.first : null),
-          );
-        }
-      } catch (_) {}
-    }
-
-    for (final g in _groups) {
-      final names = g.sessionNames;
-      if (names.isNotEmpty &&
-          (g.baselineSession == null ||
-              !names.any((n) => n.contains(g.baselineSession!)))) {
-        g.baselineSession = names.first;
+      if (_selectedGroupIndex >= _groups.length) {
+        _selectedGroupIndex = math.max(0, _groups.length - 1);
       }
-    }
-    if (_currentGroup != null) {
-      s = s.copyWith(
-        recId: _currentGroup!.recId,
-        baselineSession:
-            _currentGroup!.baselineSession ??
-            (_sessionNames.isEmpty ? '' : _sessionNames.first),
+
+      final allFiles = [for (final g in _groups) ...g.files];
+      if (allFiles.isNotEmpty) {
+        final firstFile = allFiles.first;
+        final meta = useWorker
+            ? await _readFeatureMetaInWorker(firstFile)
+            : _readFeatureMetaWorkerSync(firstFile);
+        if (!mounted) return;
+        if (meta.$1.isNotEmpty) _features = meta.$1;
+        var s = _s;
+        if (_features.isNotEmpty && !_features.contains(s.feature)) {
+          s = s.copyWith(feature: _features.first);
+        }
+        if (meta.$2.isNotEmpty) {
+          final known = meta.$2.where(isStandard1020Channel).toList();
+          final chans = known.length >= 3 ? known : meta.$2;
+          s = s.copyWith(channels: chans);
+          if (s.reprChan != null && !s.channels.contains(s.reprChan)) {
+            s = s.copyWith(
+              reprChan: s.channels.contains('Fz')
+                  ? 'Fz'
+                  : (s.channels.isNotEmpty ? s.channels.first : null),
+            );
+          }
+        }
+        _s = s;
+      }
+
+      var s = _s;
+      for (final g in _groups) {
+        final names = g.sessionNames;
+        if (names.isNotEmpty &&
+            (g.baselineSession == null ||
+                !names.any((n) => n.contains(g.baselineSession!)))) {
+          g.baselineSession = names.first;
+        }
+      }
+      if (_currentGroup != null) {
+        s = s.copyWith(
+          recId: _currentGroup!.recId,
+          baselineSession:
+              _currentGroup!.baselineSession ??
+              (_sessionNames.isEmpty ? '' : _sessionNames.first),
+        );
+      }
+
+      _syncAnalysisWindows(_groups.expand((g) => g.activeFiles));
+      _s = s.copyWith(
+        analysisWindowSeconds: _s.analysisWindowSeconds,
+        epochSize: _s.analysisWindowSeconds ?? s.epochSize,
       );
-    }
-
-    setState(() {
-      _s = s;
-      _error = null;
-      _hoverHit = null;
-      _hoverGroup = null;
-    });
-    _syncAnalysisWindows(_groups.expand((g) => g.activeFiles));
-    _syncControllers();
-    if (autoRun && _groups.any((g) => g.activeFiles.isNotEmpty)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _run();
+      setState(() {
+        _loadingFiles = false;
+        _loadingMsg = '';
+        _error = null;
+        _hoverHit = null;
+        _hoverGroup = null;
+      });
+      _syncControllers();
+      if (autoRun && _groups.any((g) => g.activeFiles.isNotEmpty)) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _run();
+        });
+      }
+    } catch (e, st) {
+      debugPrint('[TopoStats._setFiles] ERROR: $e\n$st');
+      if (!mounted) return;
+      setState(() {
+        _loadingFiles = false;
+        _loadingMsg = '';
+        _error = 'Failed to load feature CSVs: $e';
       });
     }
   }
@@ -611,6 +730,11 @@ class _TopoStatsViewState extends State<TopoStatsView> {
       _features = [];
       _stateDynamicsResult = null;
       _selectedStateLabel = null;
+      _mlSegmentsByPath.clear();
+      _mlMarkerCache.clear();
+      _mlMarkerLoading.clear();
+      _mlFocusedGroup = null;
+      _mlResult = null;
       _hoverHit = null;
       _hoverGroup = null;
       _error = null;
@@ -699,9 +823,25 @@ class _TopoStatsViewState extends State<TopoStatsView> {
     _sessionScratch ??= Directory.systemTemp.createTempSync(
       'ccs_plot_sessions_',
     );
-    final prep = paths.isNotEmpty
-        ? prepareSessionFeatureCsvs(paths, _sessionScratch!.path)
-        : <String>[];
+    final scratchPath = _sessionScratch!.path;
+    List<String> prep = <String>[];
+    if (paths.isNotEmpty) {
+      setState(() {
+        _loadingFiles = true;
+        _loadingMsg = 'Preparing ${paths.length} feature CSV file(s)…';
+      });
+      try {
+        prep = await _prepareFeatureCsvsInWorker(paths, scratchPath);
+      } finally {
+        if (mounted) {
+          setState(() {
+            _loadingFiles = false;
+            _loadingMsg = '';
+          });
+        }
+      }
+      if (!mounted) return;
+    }
     final gName = nameCtrl.text.trim().isEmpty
         ? 'Group ${_groups.length + 1}'
         : nameCtrl.text.trim();
@@ -786,7 +926,11 @@ class _TopoStatsViewState extends State<TopoStatsView> {
   // ───────────────────────────────────────────────────────────────────────
 
   Future<void> _run() async {
-    if (_running) return;
+    if (_running) {
+      _rerunRequested = true;
+      _job?.cancel();
+      return;
+    }
     if (_groups.isEmpty) {
       setState(() => _error = 'Select at least one *.features.csv file.');
       return;
@@ -806,11 +950,6 @@ class _TopoStatsViewState extends State<TopoStatsView> {
 
     final activePaths = runnableTargets.expand((g) => g.activeFiles).toList();
     _syncAnalysisWindows(activePaths);
-    if (_availableWindows.isEmpty &&
-        activePaths.any((p) => _fileWindowLengths[p]?.isNotEmpty ?? false)) {
-      setState(() => _error = 'These recordings share no extraction window length.');
-      return;
-    }
     var baseSettings = _readSettings();
     if (_features.isNotEmpty && !_features.contains(baseSettings.feature)) {
       baseSettings = baseSettings.copyWith(feature: _features.first);
@@ -889,10 +1028,14 @@ class _TopoStatsViewState extends State<TopoStatsView> {
             'Computed ${runnableTargets.length} group${runnableTargets.length == 1 ? '' : 's'}  ·  ${(sw.elapsedMilliseconds / 1000).toStringAsFixed(1)} s';
       });
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted && !_rerunRequested) setState(() => _error = '$e');
     } finally {
       _job = null;
       if (mounted) setState(() => _running = false);
+      if (_rerunRequested && mounted) {
+        _rerunRequested = false;
+        _run();
+      }
     }
   }
 
@@ -1204,14 +1347,45 @@ class _TopoStatsViewState extends State<TopoStatsView> {
             child: Column(
               children: [
                 _buildToolbar(),
-                if (_running)
+                if (_running || _loadingFiles)
                   LinearProgressIndicator(
-                    value: _progress <= 0 ? null : _progress,
+                    value: _loadingFiles || _progress <= 0 ? null : _progress,
                     minHeight: 3,
                     color: CcsTheme.resolve(_amber),
                     backgroundColor: CcsTheme.resolve(_card, background: true),
                   ),
-                Expanded(child: _buildCanvas()),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, c) {
+                      final availH = math.max(300.0, c.maxHeight);
+                      final defaultH = _mlPanelTab == 1
+                          ? (availH * 0.68).clamp(360.0, math.max(360.0, availH - 160.0)).toDouble()
+                          : 310.0.clamp(220.0, math.max(220.0, availH * 0.48)).toDouble();
+                      final effectiveH = (_mlDockUserResized ? _mlDockHeight : defaultH)
+                          .clamp(200.0, math.max(240.0, availH - 110.0)).toDouble();
+                      return Column(
+                        children: [
+                          if (!(_mlPanelOpen && _mlDockMaximized))
+                            Expanded(child: _buildCanvas()),
+                          if (_mlPanelOpen)
+                            _mlDockMaximized
+                                ? Expanded(child: _buildMlShapDock(availH: availH))
+                                : _buildMlShapDock(
+                                    height: effectiveH,
+                                    availH: availH,
+                                    onDragDeltaY: (dy) {
+                                      setState(() {
+                                        _mlDockUserResized = true;
+                                        _mlDockHeight = (effectiveH - dy)
+                                            .clamp(200.0, math.max(240.0, availH - 110.0));
+                                      });
+                                    },
+                                  ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
                 _buildStatusBar(),
               ],
             ),
@@ -1300,6 +1474,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
     Map<T, String> items,
     ValueChanged<T> onChanged, {
     String? tip,
+    bool allowWhileRunning = false,
   }) {
     if (items.isEmpty) {
       return InputDecorator(
@@ -1323,7 +1498,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                 child: Text(e.value, overflow: TextOverflow.ellipsis),
               ),
           ],
-          onChanged: _running
+          onChanged: (_running && !allowWhileRunning)
               ? null
               : (v) {
                   if (v != null) onChanged(v);
@@ -1718,6 +1893,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                 _run();
               },
               tip: 'Only rows extracted at this duration are used for the trace and scalp maps.',
+              allowWhileRunning: true,
             )),
 
           _one(
@@ -1734,6 +1910,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                       setState(() => _s = _s.copyWith(feature: v));
                       _run();
                     },
+                    allowWhileRunning: true,
                   ),
           ),
         ]),
@@ -2061,6 +2238,35 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                   ),
                 ),
               ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _toggleMlPanel,
+                  icon: Icon(
+                    _mlPanelOpen ? Icons.keyboard_arrow_down : Icons.psychology_outlined,
+                    size: 15,
+                    color: CcsTheme.resolve(CcsTheme.accentPurple),
+                  ),
+                  label: Text(
+                    _mlPanelOpen ? 'Hide ML & SHAP Dock' : 'ML & SHAP State Analysis',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: CcsTheme.resolve(CcsTheme.accentPurple),
+                    backgroundColor: _mlPanelOpen
+                        ? CcsTheme.resolve(CcsTheme.accentPurple.withValues(alpha: 0.14))
+                        : null,
+                    side: BorderSide(
+                      color: CcsTheme.resolve(
+                        CcsTheme.accentPurple.withValues(alpha: 0.5),
+                        border: true,
+                      ),
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                  ),
+                ),
+              ),
               if (_running) ...[
                 const SizedBox(height: 6),
                 TextButton.icon(
@@ -2134,6 +2340,31 @@ class _TopoStatsViewState extends State<TopoStatsView> {
           if (widget.onAttachMedia != null)
             TextButton.icon(onPressed: _running || _groups.isEmpty ? null : _attachPlotMedia,
               icon: const Icon(Icons.video_library_outlined, size: 17), label: const Text('Add video / audio…')),
+          ActionChip(
+            visualDensity: VisualDensity.compact,
+            backgroundColor: _mlPanelOpen
+                ? CcsTheme.resolve(CcsTheme.accentPurple.withValues(alpha: 0.22))
+                : CcsTheme.resolve(_card, background: true),
+            side: BorderSide(
+              color: _mlPanelOpen
+                  ? CcsTheme.resolve(CcsTheme.accentPurple)
+                  : CcsTheme.resolve(_border, border: true),
+            ),
+            avatar: Icon(
+              Icons.psychology_outlined,
+              size: 16,
+              color: CcsTheme.resolve(CcsTheme.accentPurple),
+            ),
+            label: Text(
+              _mlPanelOpen ? 'ML & SHAP: On' : 'ML & SHAP',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: _mlPanelOpen ? FontWeight.bold : FontWeight.w500,
+                color: CcsTheme.resolve(CcsTheme.accentPurple),
+              ),
+            ),
+            onPressed: _toggleMlPanel,
+          ),
            Icon(Icons.stacked_line_chart, size: 16, color: CcsTheme.resolve(_amber)),
           const SizedBox(width: 6),
           Text(widget.title, style:  TextStyle(color: CcsTheme.resolve(_text), fontWeight: FontWeight.bold, fontSize: 13)),
@@ -2161,7 +2392,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
           _tbButton(
             Icons.chevron_left,
             'Previous feature',
-            _running ? null : () => _stepFeature(-1),
+            () => _stepFeature(-1),
           ),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 220),
@@ -2178,7 +2409,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
           _tbButton(
             Icons.chevron_right,
             'Next feature',
-            _running ? null : () => _stepFeature(1),
+            () => _stepFeature(1),
           ),
           if (widget.mediaController != null &&
               widget.mediaController!.segments.isNotEmpty) ...[
@@ -2443,17 +2674,97 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                     _selectState(hit.stateLabel!);
                   }
                 }
-                final media = widget.mediaController;
-                if (media != null && media.segments.isNotEmpty) {
-                  final hit2 = fig.lineAxisSessionTimeAt(figPt);
-                  if (hit2 != null) {
+                final axisHit = fig.lineAxisSessionTimeAt(figPt);
+                if (axisHit != null) {
+                  if (_mlPanelOpen) {
+                    setState(() {
+                      _mlFocusedGroup = g;
+                      _mlFocusedSessionIdx = axisHit.session;
+                      if (_mlMarkingMode == 'relative_to_marker') {
+                        final events = fig.result.sessions[axisHit.session].events;
+                        if (events.isNotEmpty) {
+                          Map<String, dynamic>? nearest;
+                          var bestDist = double.infinity;
+                          for (final ev in events) {
+                            final onset = (ev['onset_s'] as num?)?.toDouble() ?? 0.0;
+                            final dist = (onset - axisHit.sec).abs();
+                            if (dist < bestDist) {
+                              bestDist = dist;
+                              nearest = ev;
+                            }
+                          }
+                          final lbl = (nearest?['label']?.toString().trim() ?? '').isNotEmpty
+                              ? nearest!['label'].toString()
+                              : (nearest?['type']?.toString() ?? '');
+                          if (lbl.isNotEmpty) _mlAnchorMarker = lbl;
+                        }
+                      } else {
+                        _mlStartSCtrl.text = axisHit.sec.toStringAsFixed(1);
+                      }
+                    });
+                  }
+                  final media = widget.mediaController;
+                  if (media != null && media.segments.isNotEmpty) {
                     media.seekToSessionTime(
-                      fig.result.sessions[hit2.session].path,
-                      hit2.sec,
+                      fig.result.sessions[axisHit.session].path,
+                      axisHit.sec,
                     );
                   }
                 }
               },
+              onHorizontalDragStart: _mlPanelOpen && _mlMarkingMode == 'manual'
+                  ? (d) {
+                      final hit = fig.lineAxisSessionTimeAt(d.localPosition / ppi);
+                      if (hit == null) return;
+                      setState(() {
+                        _mlFocusedGroup = g;
+                        _mlFocusedSessionIdx = hit.session;
+                        _mlDragGroup = g;
+                        _mlDragSessionIdx = hit.session;
+                        _mlDragStartS = hit.sec;
+                        _mlDragEndS = hit.sec;
+                        _mlStartSCtrl.text = hit.sec.toStringAsFixed(1);
+                        _mlEndSCtrl.text = hit.sec.toStringAsFixed(1);
+                      });
+                    }
+                  : null,
+              onHorizontalDragUpdate: _mlPanelOpen && _mlMarkingMode == 'manual'
+                  ? (d) {
+                      if (_mlDragGroup != g || _mlDragSessionIdx == null) return;
+                      final idx = _mlDragSessionIdx!;
+                      if (idx >= fig.lineAxes.length || idx >= fig.result.sessions.length) return;
+                      final ax = fig.lineAxes[idx];
+                      final dur = fig.result.sessions[idx].durationMin * 60.0;
+                      if (ax.width <= 0 || dur <= 0) return;
+                      final pIn = d.localPosition / ppi;
+                      final frac = ((pIn.dx - ax.left) / ax.width).clamp(0.0, 1.0);
+                      final sec = frac * dur;
+                      setState(() {
+                        _mlDragEndS = sec;
+                        final a = math.min(_mlDragStartS ?? sec, sec);
+                        final b = math.max(_mlDragStartS ?? sec, sec);
+                        _mlStartSCtrl.text = a.toStringAsFixed(1);
+                        _mlEndSCtrl.text = b.toStringAsFixed(1);
+                      });
+                    }
+                  : null,
+              onHorizontalDragEnd: _mlPanelOpen && _mlMarkingMode == 'manual'
+                  ? (_) {
+                      if (_mlDragGroup != g || _mlDragSessionIdx == null) return;
+                      final a = math.min(_mlDragStartS ?? 0, _mlDragEndS ?? 0);
+                      final b = math.max(_mlDragStartS ?? 0, _mlDragEndS ?? 0);
+                      setState(() {
+                        if ((b - a).abs() >= 1.0) {
+                          _mlStartSCtrl.text = a.toStringAsFixed(1);
+                          _mlEndSCtrl.text = b.toStringAsFixed(1);
+                        }
+                        _mlDragGroup = null;
+                        _mlDragSessionIdx = null;
+                        _mlDragStartS = null;
+                        _mlDragEndS = null;
+                      });
+                    }
+                  : null,
               child: SizedBox(
                 width: w,
                 height: h,
@@ -2486,6 +2797,18 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                           size: Size(w, h),
                           painter: _FigurePainter(fig, ppi),
                         )),
+                      ),
+                    if (_mlPanelOpen)
+                      CustomPaint(
+                        size: Size(w, h),
+                        painter: _MlSegmentsOverlayPainter(
+                          fig: fig,
+                          ppi: ppi,
+                          segmentsByPath: _mlSegmentsByPath,
+                          dragSessionIdx: _mlDragGroup == g ? _mlDragSessionIdx : null,
+                          dragStartS: _mlDragGroup == g ? _mlDragStartS : null,
+                          dragEndS: _mlDragGroup == g ? _mlDragEndS : null,
+                        ),
                       ),
                     if (isHovered)
                       CustomPaint(
@@ -2541,6 +2864,28 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                     _selectedStateLabel = res.states.firstOrNull?.label;
                   });
                 },
+              ),
+            ],
+          ),
+        );
+      }
+      if (_loadingFiles) {
+        return Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 28,
+                height: 28,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.8,
+                  color: CcsTheme.resolve(_amber),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                _loadingMsg.isNotEmpty ? _loadingMsg : 'Preparing feature CSV files…',
+                style: TextStyle(color: CcsTheme.resolve(_text), fontSize: 13),
               ),
             ],
           ),
@@ -2605,7 +2950,7 @@ class _TopoStatsViewState extends State<TopoStatsView> {
                   padding: const EdgeInsets.only(top: 16),
                   child: SizedBox(
                     width: active.isNotEmpty
-                        ? active.first.figure!.widthIn * ppi
+                        ? math.max(active.first.figure!.widthIn * ppi, math.max(900.0, c.maxWidth - 40))
                         : math.max(900.0, c.maxWidth - 40),
                     child: StateDynamicsView(
                       featureFilePaths: _activeFiles,
@@ -2648,21 +2993,62 @@ class _TopoStatsViewState extends State<TopoStatsView> {
           ),
         );
 
-        return Scrollbar(
-          controller: _hScroll,
-          thumbVisibility: true,
-          child: SingleChildScrollView(
-            controller: _hScroll,
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.all(12),
-            child: Scrollbar(
-              controller: _vScroll,
+        return Stack(
+          children: [
+            Scrollbar(
+              controller: _hScroll,
+              thumbVisibility: true,
               child: SingleChildScrollView(
-                controller: _vScroll,
-                child: content,
+                controller: _hScroll,
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.all(12),
+                child: Scrollbar(
+                  controller: _vScroll,
+                  child: SingleChildScrollView(
+                    controller: _vScroll,
+                    child: content,
+                  ),
+                ),
               ),
             ),
-          ),
+            if (_running || _loadingFiles)
+              Positioned(
+                top: 10,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: CcsTheme.resolve(_card, background: true).withValues(alpha: 0.94),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: CcsTheme.resolve(_amber)),
+                      boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 8)],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: CcsTheme.resolve(_amber),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          _loadingFiles
+                              ? _loadingMsg
+                              : '${_progress > 0 ? "${(_progress * 100).round()}% • " : ""}$_status',
+                          style: TextStyle(color: CcsTheme.resolve(_text), fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
         );
       },
     );
@@ -2691,6 +3077,1016 @@ class _TopoStatsViewState extends State<TopoStatsView> {
             text,
             style:  TextStyle(color: CcsTheme.resolve(_text), fontSize: 11, height: 1.35),
           ),
+        ),
+      ),
+    );
+  }
+
+  List<TopoPlotGroup> get _mlTargetGroups {
+    if (_mlAnalysisMode == 'group') {
+      final list = _groups.where((g) => g.activeFiles.isNotEmpty).toList();
+      if (list.isNotEmpty) return list;
+    }
+    final cur = _mlFocusedGroup ?? _currentGroup ?? (_groups.isNotEmpty ? _groups.first : null);
+    if (cur == null || cur.activeFiles.isEmpty) return const [];
+    return [cur];
+  }
+
+  List<({TopoPlotGroup group, int sessionIdx, TopoSession? session, String path, String label})> get _mlSessionChoices {
+    final out = <({TopoPlotGroup group, int sessionIdx, TopoSession? session, String path, String label})>[];
+    final seenPaths = <String>{};
+    for (final g in _groups) {
+      final r = g.result;
+      if (r != null && r.sessions.isNotEmpty) {
+        for (var i = 0; i < r.sessions.length; i++) {
+          final s = r.sessions[i];
+          if (seenPaths.add(s.path)) {
+            out.add((group: g, sessionIdx: i, session: s, path: s.path, label: '${g.recId} • ${s.name}'));
+          }
+        }
+      } else {
+        for (var i = 0; i < g.activeFiles.length; i++) {
+          final p = g.activeFiles[i];
+          if (seenPaths.add(p)) {
+            out.add((group: g, sessionIdx: i, session: null, path: p, label: '${g.recId} • ${TopoStatsView.baseName(p)}'));
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  ({TopoPlotGroup group, int sessionIdx, TopoSession? session, String path, String label})? get _mlActiveSessionChoice {
+    final choices = _mlSessionChoices;
+    if (choices.isEmpty) return null;
+    final fg = _mlFocusedGroup ?? _currentGroup;
+    for (final c in choices) {
+      if (c.group == fg && c.sessionIdx == _mlFocusedSessionIdx) return c;
+    }
+    for (final c in choices) {
+      if (c.group == fg) return c;
+    }
+    return choices.first;
+  }
+
+  List<MlMarkerItem> _mlMarkersForSession(String path, TopoSession? session) {
+    if (path.isEmpty) return const [];
+    if (session != null && session.events.isNotEmpty) {
+      final sorted = [...session.events]..sort(
+        (a, b) => ((a['onset_s'] as num?)?.toDouble() ?? 0.0).compareTo(
+          (b['onset_s'] as num?)?.toDouble() ?? 0.0,
+        ),
+      );
+      final items = [
+        for (final ev in sorted)
+          MlMarkerItem(
+            description: (ev['label']?.toString().trim() ?? '').isNotEmpty
+                ? ev['label'].toString()
+                : (ev['type']?.toString() ?? ''),
+            type: ev['type']?.toString() ?? '',
+            startSeconds: (ev['onset_s'] as num?)?.toDouble() ?? 0.0,
+          ),
+      ];
+      _mlMarkerCache[path] = items;
+      return items;
+    }
+    final cached = _mlMarkerCache[path];
+    if (cached != null) return cached;
+    if (session == null && !_mlMarkerLoading.contains(path)) {
+      _mlMarkerLoading.add(path);
+      // Load off the UI thread so multi-MB CSVs never stall or crash build().
+      _readFeatureEventsInWorker(path).then((evs) {
+        final items = [
+          for (final ev in evs)
+            MlMarkerItem(
+              description: (ev['label']?.toString().trim() ?? '').isNotEmpty
+                  ? ev['label'].toString()
+                  : (ev['type']?.toString() ?? ''),
+              type: ev['type']?.toString() ?? '',
+              startSeconds: (ev['onset_s'] as num?)?.toDouble() ?? 0.0,
+            ),
+        ];
+        if (!mounted) return;
+        setState(() {
+          _mlMarkerLoading.remove(path);
+          _mlMarkerCache[path] = items;
+        });
+      }).catchError((_) {
+        if (!mounted) return;
+        setState(() {
+          _mlMarkerLoading.remove(path);
+          _mlMarkerCache[path] = const [];
+        });
+      });
+    }
+    return const [];
+  }
+
+  void _toggleMlPanel() {
+    setState(() {
+      _mlPanelOpen = !_mlPanelOpen;
+      if (_mlPanelOpen) {
+        if (_mlGroupsNeedInit()) {
+          _mlAnalysisMode = _groups.length > 1 ? 'group' : 'single_subject';
+        }
+        _mlFocusedGroup ??= _currentGroup ?? (_groups.isNotEmpty ? _groups.first : null);
+        if (_mlOutDirCtrl.text.trim().isEmpty && _activeFiles.isNotEmpty) {
+          _mlOutDirCtrl.text =
+              '${File(_activeFiles.first).parent.path}${Platform.pathSeparator}ML_SHAP_Analysis';
+        }
+      }
+    });
+  }
+
+  bool _mlGroupsNeedInit() => _mlSegmentsByPath.isEmpty && _mlResult == null;
+
+  void _mlAddSegmentSpec(MlSegmentSpec spec, {required String targetPath}) {
+    final targets = _mlApplyToAll
+        ? _mlSessionChoices.map((e) => e.path).toList()
+        : [targetPath];
+    setState(() {
+      for (final p in targets) {
+        final list = _mlSegmentsByPath.putIfAbsent(p, () => []);
+        list.add(
+          MlSegmentSpec(
+            state: spec.state,
+            mode: spec.mode,
+            csvPath: p,
+            sessionIndex: spec.sessionIndex,
+            sessionName: spec.sessionName,
+            startS: spec.startS,
+            endS: spec.endS,
+            markerDesc: spec.markerDesc,
+            offsetStartS: spec.offsetStartS,
+            offsetEndS: spec.offsetEndS,
+            occurrence: spec.occurrence,
+          ),
+        );
+      }
+    });
+  }
+
+  void _mlAddSegmentFromControls() {
+    final active = _mlActiveSessionChoice;
+    if (active == null) return;
+    final st = _mlStateCtrl.text.trim();
+    if (st.isEmpty) return;
+    if (_mlMarkingMode == 'manual') {
+      final a = double.tryParse(_mlStartSCtrl.text.trim()) ?? 0.0;
+      final b = double.tryParse(_mlEndSCtrl.text.trim()) ?? 60.0;
+      if ((b - a).abs() < 1.0) {
+        setState(() => _mlStatus = 'Drag or enter at least a 1 s interval.');
+        return;
+      }
+      _mlAddSegmentSpec(
+        MlSegmentSpec(
+          state: st,
+          mode: 'manual',
+          csvPath: active.path,
+          sessionIndex: active.sessionIdx,
+          sessionName: active.label,
+          startS: math.min(a, b),
+          endS: math.max(a, b),
+        ),
+        targetPath: active.path,
+      );
+    } else {
+      final markers = _mlMarkersForSession(active.path, active.session);
+      final desc = (_mlAnchorMarker?.trim().isNotEmpty == true)
+          ? _mlAnchorMarker!.trim()
+          : (markers.isNotEmpty ? markers.first.description : '');
+      if (desc.isEmpty) {
+        setState(() => _mlStatus = 'No markers found in this recording.');
+        return;
+      }
+      final o0 = double.tryParse(_mlOff0Ctrl.text.trim()) ?? -120.0;
+      final o1 = double.tryParse(_mlOff1Ctrl.text.trim()) ?? 0.0;
+      _mlAddSegmentSpec(
+        MlSegmentSpec(
+          state: st,
+          mode: 'relative_to_marker',
+          csvPath: active.path,
+          sessionIndex: active.sessionIdx,
+          sessionName: active.label,
+          markerDesc: desc,
+          offsetStartS: math.min(o0, o1),
+          offsetEndS: math.max(o0, o1),
+        ),
+        targetPath: active.path,
+      );
+    }
+  }
+
+  void _mlAddQuickPrePostPair() {
+    final active = _mlActiveSessionChoice;
+    if (active == null) return;
+    final markers = _mlMarkersForSession(active.path, active.session);
+    final desc = (_mlAnchorMarker?.trim().isNotEmpty == true)
+        ? _mlAnchorMarker!.trim()
+        : (markers.isNotEmpty ? markers.first.description : '');
+    if (desc.isEmpty) {
+      setState(() => _mlStatus = 'Select or import markers before using [-120..0 & 0..120].');
+      return;
+    }
+    _mlAddSegmentSpec(
+      MlSegmentSpec(
+        state: 'Pre_$desc',
+        mode: 'relative_to_marker',
+        csvPath: active.path,
+        sessionIndex: active.sessionIdx,
+        sessionName: active.label,
+        markerDesc: desc,
+        offsetStartS: -120,
+        offsetEndS: 0,
+      ),
+      targetPath: active.path,
+    );
+    _mlAddSegmentSpec(
+      MlSegmentSpec(
+        state: 'Post_$desc',
+        mode: 'relative_to_marker',
+        csvPath: active.path,
+        sessionIndex: active.sessionIdx,
+        sessionName: active.label,
+        markerDesc: desc,
+        offsetStartS: 0,
+        offsetEndS: 120,
+      ),
+      targetPath: active.path,
+    );
+  }
+
+  Future<void> _runIntegratedMlShap() async {
+    final targets = _mlTargetGroups;
+    if (targets.isEmpty) {
+      setState(() => _mlStatus = 'No plotted feature CSV files loaded.');
+      return;
+    }
+
+    final inputs = <MlSubjectRecordingInput>[];
+    for (final g in targets) {
+      final r = g.result;
+      if (r != null && r.sessions.isNotEmpty) {
+        for (final s in r.sessions) {
+          final segs = _mlSegmentsByPath[s.path] ?? const <MlSegmentSpec>[];
+          if (segs.isNotEmpty) {
+            inputs.add(
+              MlSubjectRecordingInput(
+                subId: g.recId,
+                csvPath: s.path,
+                markers: _mlMarkersForSession(s.path, s),
+                segments: segs,
+              ),
+            );
+          }
+        }
+      } else {
+        for (final p in g.activeFiles) {
+          final segs = _mlSegmentsByPath[p] ?? const <MlSegmentSpec>[];
+          if (segs.isNotEmpty) {
+            inputs.add(
+              MlSubjectRecordingInput(
+                subId: g.recId,
+                csvPath: p,
+                markers: _mlMarkersForSession(p, null),
+                segments: segs,
+              ),
+            );
+          }
+        }
+      }
+    }
+
+    final distinctStates = {
+      for (final inp in inputs)
+        for (final seg in inp.segments) seg.state,
+    };
+    if (inputs.isEmpty || distinctStates.length < 2) {
+      setState(() => _mlStatus = 'Mark at least 2 distinct states on the plot before running.');
+      return;
+    }
+
+    final outDir = _mlOutDirCtrl.text.trim().isNotEmpty
+        ? _mlOutDirCtrl.text.trim()
+        : '${File(inputs.first.csvPath).parent.path}${Platform.pathSeparator}ML_SHAP_Analysis';
+    _mlOutDirCtrl.text = outDir;
+
+    setState(() {
+      _mlRunning = true;
+      _mlProgress = 0.04;
+      _mlStatus = 'Starting Rust ML, TreeSHAP & Crossnobis engine…';
+      _mlLogs.clear();
+      _mlResult = null;
+    });
+
+    try {
+      final res = await MlShapJobRunner.runNativeJob(
+        analysisMode: _mlAnalysisMode,
+        outputDir: outDir,
+        spatialMode: _mlSpatialMode,
+        nBlocks: _mlNBlocks,
+        nPerms: _mlNPerms,
+        inputs: inputs,
+        onCancelReady: (cancel) => _mlCancel = cancel,
+        onProgress: (prog, msg) {
+          if (!mounted) return;
+          setState(() {
+            _mlProgress = prog;
+            _mlStatus = msg;
+          });
+        },
+        onLog: (line) {
+          if (!mounted) return;
+          setState(() {
+            _mlLogs.add(line);
+            if (_mlLogs.length > 200) _mlLogs.removeAt(0);
+          });
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _mlRunning = false;
+        _mlCancel = null;
+        _mlProgress = 1.0;
+        _mlResult = res;
+        _mlPanelTab = 1;
+        if (_mlDockHeight < 420) _mlDockUserResized = false;
+        _mlStatus = 'Complete (${res.subjects.length} subject(s) in ${res.elapsedS.toStringAsFixed(2)}s, Rust engine).';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _mlRunning = false;
+        _mlCancel = null;
+        _mlStatus = 'ML analysis failed: $e';
+      });
+    }
+  }
+
+  Future<void> _loadSavedMlResults([String? explicitPath]) async {
+    try {
+      var target = explicitPath;
+      if (target == null) {
+        final pick = await pickFilteredFiles(
+          context,
+          allowMultiple: false,
+          type: FileType.custom,
+          allowedExtensions: ['json'],
+          dialogTitle: 'Select saved ML & SHAP summary.json',
+        );
+        target = pick?.files.single.path;
+      }
+      if (target == null || target.trim().isEmpty) return;
+      final bundle = await loadSavedMlShapResult(target);
+      if (!mounted) return;
+      setState(() {
+        _mlResult = bundle.result;
+        _mlOutDirCtrl.text = bundle.result.outputDir.isNotEmpty
+            ? bundle.result.outputDir
+            : File(bundle.summaryPath).parent.path;
+        if (bundle.segmentsByPath.isNotEmpty) {
+          final byBase = <String, List<Map<String, dynamic>>>{
+            for (final e in bundle.segmentsByPath.entries)
+              TopoStatsView.baseName(e.key): e.value,
+          };
+          for (final g in _groups) {
+            for (final p in g.files) {
+              final rawSegs = bundle.segmentsByPath[p] ?? byBase[TopoStatsView.baseName(p)];
+              if (rawSegs != null) {
+                _mlSegmentsByPath[p] = [
+                  for (final m in rawSegs) MlSegmentSpec.fromJson(m, csvPath: p),
+                ];
+              }
+            }
+          }
+        }
+        _mlPanelOpen = true;
+        _mlPanelTab = 1;
+        if (_mlDockHeight < 420) _mlDockUserResized = false;
+        _mlStatus = 'Loaded saved ML results (${bundle.result.subjects.length} subject(s)) from ${bundle.summaryPath}';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _mlStatus = 'Failed to load saved results: $e');
+    }
+  }
+
+  Widget _buildMlShapDock({
+    double? height,
+    double availH = 700.0,
+    void Function(double dy)? onDragDeltaY,
+  }) {
+    final active = _mlActiveSessionChoice;
+    final sessionPath = active?.path ?? '';
+    final markers = active == null
+        ? const <MlMarkerItem>[]
+        : _mlMarkersForSession(active.path, active.session);
+    final markerDescs = <String>{
+      for (final m in markers)
+        if (m.description.trim().isNotEmpty) m.description.trim(),
+    }.toList();
+    final safeAnchor = (_mlAnchorMarker != null && markerDescs.contains(_mlAnchorMarker))
+        ? _mlAnchorMarker
+        : (markerDescs.isNotEmpty ? markerDescs.first : null);
+    final currentSegs = _mlSegmentsByPath[sessionPath] ?? const <MlSegmentSpec>[];
+    final totalSegCount = _mlSegmentsByPath.values.fold<int>(0, (a, b) => a + b.length);
+
+    return Container(
+      height: height,
+      decoration: BoxDecoration(
+        color: CcsTheme.resolve(_panel, background: true),
+        border: Border(
+          top: BorderSide(color: CcsTheme.resolve(CcsTheme.accentPurple.withValues(alpha: 0.6))),
+        ),
+      ),
+      child: Column(
+        children: [
+          if (!_mlDockMaximized && onDragDeltaY != null)
+            MouseRegion(
+              cursor: SystemMouseCursors.resizeRow,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onVerticalDragUpdate: (d) => onDragDeltaY(d.delta.dy),
+                child: Container(
+                  height: 8,
+                  color: CcsTheme.resolve(_card, background: true),
+                  alignment: Alignment.center,
+                  child: Container(
+                    width: 44,
+                    height: 3,
+                    decoration: BoxDecoration(
+                      color: CcsTheme.resolve(CcsTheme.accentPurple.withValues(alpha: 0.65)),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          Container(
+            height: 38,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            color: CcsTheme.resolve(_card, background: true),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  Icon(Icons.psychology_outlined, size: 16, color: CcsTheme.resolve(CcsTheme.accentPurple)),
+                  const SizedBox(width: 6),
+                  Text(
+                    'ML, Out-of-Sample SHAP & Crossnobis',
+                    style: TextStyle(color: CcsTheme.resolve(_text), fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(width: 12),
+                  ChoiceChip(
+                    visualDensity: VisualDensity.compact,
+                    label: Text('1. Mark Segments & Run ($totalSegCount)', style: const TextStyle(fontSize: 11)),
+                    selected: _mlPanelTab == 0,
+                    onSelected: (_) => setState(() {
+                      _mlPanelTab = 0;
+                      _mlDockMaximized = false;
+                    }),
+                  ),
+                  const SizedBox(width: 6),
+                  ChoiceChip(
+                    visualDensity: VisualDensity.compact,
+                    label: Text(
+                      _mlResult == null ? '2. Results & Figures' : '2. Results & Figures (${_mlResult!.subjects.length})',
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    selected: _mlPanelTab == 1,
+                    onSelected: (_) => setState(() {
+                      _mlPanelTab = 1;
+                      if (_mlDockHeight < 420) _mlDockUserResized = false;
+                    }),
+                  ),
+                  const SizedBox(width: 12),
+                  SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(value: 'single_subject', label: Text('Single Subject', style: TextStyle(fontSize: 10))),
+                      ButtonSegment(value: 'group', label: Text('Group', style: TextStyle(fontSize: 10))),
+                    ],
+                    selected: {_mlAnalysisMode},
+                    onSelectionChanged: (v) => setState(() => _mlAnalysisMode = v.first),
+                  ),
+                  const SizedBox(width: 8),
+                  if (_availableWindows.length > 1) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: CcsTheme.resolve(CcsTheme.accentCyan.withValues(alpha: 0.14)),
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: CcsTheme.resolve(CcsTheme.accentCyan.withValues(alpha: 0.45))),
+                      ),
+                      child: Text(
+                        'All ${_availableWindows.length} windows (${_availableWindows.map((w) => '${w == w.roundToDouble() ? w.round() : w}s').join(', ')}) → ML features',
+                        style: TextStyle(fontSize: 10, color: CcsTheme.resolve(CcsTheme.accentCyan), fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  TextButton.icon(
+                    onPressed: _mlRunning ? null : () => _loadSavedMlResults(),
+                    icon: const Icon(Icons.history, size: 14),
+                    label: const Text('Load Saved…', style: TextStyle(fontSize: 11)),
+                  ),
+                  TextButton.icon(
+                    onPressed: _mlRunning
+                        ? null
+                        : () => showMlShapWorkbench(context, initialCsvPaths: _activeFiles),
+                    icon: const Icon(Icons.folder_open, size: 14),
+                    label: const Text('Load Other CSVs…', style: TextStyle(fontSize: 11)),
+                  ),
+                  IconButton(
+                    tooltip: _mlDockMaximized ? 'Restore split view' : 'Maximize ML Results',
+                    icon: Icon(_mlDockMaximized ? Icons.close_fullscreen : Icons.open_in_full, size: 15),
+                    onPressed: () => setState(() => _mlDockMaximized = !_mlDockMaximized),
+                  ),
+                  IconButton(
+                    tooltip: 'Hide ML & SHAP Dock',
+                    icon: const Icon(Icons.close, size: 16),
+                    onPressed: () => setState(() {
+                      _mlPanelOpen = false;
+                      _mlDockMaximized = false;
+                    }),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_mlRunning)
+            LinearProgressIndicator(
+              value: _mlProgress <= 0 ? null : _mlProgress,
+              minHeight: 3,
+              color: CcsTheme.resolve(CcsTheme.accentPurple),
+              backgroundColor: CcsTheme.resolve(_bg, background: true),
+            ),
+          Expanded(
+            child: _mlPanelTab == 0
+                ? _buildMlSegmentsTab(
+                    active: active,
+                    markerDescs: markerDescs,
+                    safeAnchor: safeAnchor,
+                    currentSegs: currentSegs,
+                    allMarkers: markers,
+                  )
+                : _buildMlResultsTab(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMlSegmentsTab({
+    required ({TopoPlotGroup group, int sessionIdx, TopoSession? session, String path, String label})? active,
+    required List<String> markerDescs,
+    required String? safeAnchor,
+    required List<MlSegmentSpec> currentSegs,
+    required List<MlMarkerItem> allMarkers,
+  }) {
+    final choices = _mlSessionChoices;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Left column: segment builder
+          Expanded(
+            flex: 6,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (choices.isNotEmpty)
+                        SizedBox(
+                          width: 240,
+                          child: DropdownButtonFormField<String>(
+                            key: ValueKey('ml_sess_${active?.path}_${choices.length}'),
+                            initialValue: choices.any((c) => c.path == active?.path)
+                                ? active?.path
+                                : choices.first.path,
+                            isDense: true,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Session / Subject',
+                              border: OutlineInputBorder(),
+                              contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                            ),
+                            style: TextStyle(color: CcsTheme.resolve(_text), fontSize: 11),
+                            items: [
+                              for (final c in choices)
+                                DropdownMenuItem(
+                                  value: c.path,
+                                  child: Text(c.label, overflow: TextOverflow.ellipsis),
+                                ),
+                            ],
+                            onChanged: (v) {
+                              if (v == null) return;
+                              final found = choices.where((c) => c.path == v).firstOrNull;
+                              if (found != null) {
+                                setState(() {
+                                  _mlFocusedGroup = found.group;
+                                  _mlFocusedSessionIdx = found.sessionIdx;
+                                });
+                              }
+                            },
+                          ),
+                        ),
+                      SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment(value: 'manual', label: Text('Drag Plot (s)', style: TextStyle(fontSize: 11))),
+                          ButtonSegment(value: 'relative_to_marker', label: Text('Relative to Marker', style: TextStyle(fontSize: 11))),
+                        ],
+                        selected: {_mlMarkingMode},
+                        onSelectionChanged: (v) => setState(() => _mlMarkingMode = v.first),
+                      ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Checkbox(
+                            value: _mlApplyToAll,
+                            visualDensity: VisualDensity.compact,
+                            onChanged: (v) => setState(() => _mlApplyToAll = v ?? true),
+                          ),
+                          const Text('Apply to all plotted', style: TextStyle(fontSize: 11)),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      SizedBox(
+                        width: 130,
+                        child: TextField(
+                          controller: _mlStateCtrl,
+                          style: const TextStyle(fontSize: 11),
+                          decoration: const InputDecoration(
+                            labelText: 'State label',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      if (_mlMarkingMode == 'manual') ...[
+                        SizedBox(
+                          width: 82,
+                          child: TextField(
+                            controller: _mlStartSCtrl,
+                            style: const TextStyle(fontSize: 11),
+                            decoration: const InputDecoration(
+                              labelText: 'Start (s)',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 82,
+                          child: TextField(
+                            controller: _mlEndSCtrl,
+                            style: const TextStyle(fontSize: 11),
+                            decoration: const InputDecoration(
+                              labelText: 'End (s)',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                      ] else ...[
+                        SizedBox(
+                          width: 190,
+                          child: DropdownButtonFormField<String>(
+                            key: ValueKey('ml_anchor_${active?.path}_${safeAnchor ?? ""}'),
+                            initialValue: safeAnchor != null && markerDescs.contains(safeAnchor)
+                                ? safeAnchor
+                                : null,
+                            isDense: true,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Anchor marker (or click plot)',
+                              border: OutlineInputBorder(),
+                              contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                            ),
+                            style: TextStyle(color: CcsTheme.resolve(_text), fontSize: 11),
+                            items: [
+                              for (final d in markerDescs)
+                                DropdownMenuItem(value: d, child: Text(d, overflow: TextOverflow.ellipsis)),
+                            ],
+                            onChanged: (v) => setState(() => _mlAnchorMarker = v),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 78,
+                          child: TextField(
+                            controller: _mlOff0Ctrl,
+                            style: const TextStyle(fontSize: 11),
+                            decoration: const InputDecoration(
+                              labelText: 'Off0 (s)',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 78,
+                          child: TextField(
+                            controller: _mlOff1Ctrl,
+                            style: const TextStyle(fontSize: 11),
+                            decoration: const InputDecoration(
+                              labelText: 'Off1 (s)',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        OutlinedButton(
+                          onPressed: _mlAddQuickPrePostPair,
+                          child: const Text('+ [-120..0 & 0..120]', style: TextStyle(fontSize: 11)),
+                        ),
+                      ],
+                      FilledButton.icon(
+                        onPressed: active == null ? null : _mlAddSegmentFromControls,
+                        icon: const Icon(Icons.add, size: 15),
+                        label: const Text('Add Segment', style: TextStyle(fontSize: 11)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (currentSegs.isEmpty)
+                    Text(
+                      _mlMarkingMode == 'manual'
+                          ? 'Tip: Drag horizontally across any feature line plot above to fill Start/End seconds, then click Add Segment.'
+                          : 'Tip: Click near an event marker line on the feature plot above to pick the anchor marker, then click Add Segment.',
+                      style: TextStyle(color: CcsTheme.resolve(_muted), fontSize: 11),
+                    )
+                  else
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        for (var i = 0; i < currentSegs.length; i++)
+                          () {
+                            final seg = currentSegs[i];
+                            final col = MlShapJobRunner.segmentPalette[
+                                seg.state.hashCode.abs() % MlShapJobRunner.segmentPalette.length];
+                            final win = seg.resolveWindow(allMarkers);
+                            final spanTxt = win == null
+                                ? 'marker missing'
+                                : '${win.$1.toStringAsFixed(0)}–${win.$2.toStringAsFixed(0)} s';
+                            return Chip(
+                              visualDensity: VisualDensity.compact,
+                              backgroundColor: col.withValues(alpha: 0.16),
+                              side: BorderSide(color: col.withValues(alpha: 0.65)),
+                              label: Text('${seg.state}: $spanTxt', style: const TextStyle(fontSize: 11)),
+                              onDeleted: () {
+                                setState(() {
+                                  if (_mlApplyToAll) {
+                                    for (final list in _mlSegmentsByPath.values) {
+                                      if (i < list.length && list[i].state == seg.state) {
+                                        list.removeAt(i);
+                                      }
+                                    }
+                                  } else {
+                                    _mlSegmentsByPath[active?.path ?? '']?.removeAt(i);
+                                  }
+                                });
+                              },
+                            );
+                          }(),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          ),
+          VerticalDivider(width: 20, color: CcsTheme.resolve(_border, border: true)),
+          // Right column: ML parameters & run
+          Expanded(
+            flex: 4,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: _mlSpatialMode,
+                          isDense: true,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Spatial Scope',
+                            border: OutlineInputBorder(),
+                            contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                          ),
+                          style: TextStyle(color: CcsTheme.resolve(_text), fontSize: 11),
+                          items: const [
+                            DropdownMenuItem(value: '4_region', child: Text('4 Brain Regions (AP)')),
+                            DropdownMenuItem(value: 'per_channel', child: Text('All Channel-Bands')),
+                          ],
+                          onChanged: (v) => setState(() => _mlSpatialMode = v ?? '4_region'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 75,
+                        child: DropdownButtonFormField<int>(
+                          initialValue: _mlNBlocks,
+                          isDense: true,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'CV Folds',
+                            border: OutlineInputBorder(),
+                            contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                          ),
+                          style: TextStyle(color: CcsTheme.resolve(_text), fontSize: 11),
+                          items: const [3, 4, 5, 6]
+                              .map((n) => DropdownMenuItem(value: n, child: Text('$n')))
+                              .toList(),
+                          onChanged: (v) => setState(() => _mlNBlocks = v ?? 5),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 85,
+                        child: DropdownButtonFormField<int>(
+                          initialValue: _mlNPerms,
+                          isDense: true,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Perms',
+                            border: OutlineInputBorder(),
+                            contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                          ),
+                          style: TextStyle(color: CcsTheme.resolve(_text), fontSize: 11),
+                          items: const [50, 100, 200, 500, 1000]
+                              .map((n) => DropdownMenuItem(value: n, child: Text('$n')))
+                              .toList(),
+                          onChanged: (v) => setState(() => _mlNPerms = v ?? 200),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _mlOutDirCtrl,
+                          style: const TextStyle(fontSize: 11),
+                          decoration: const InputDecoration(
+                            labelText: 'Output Folder',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      OutlinedButton(
+                        onPressed: () async {
+                          final dir = await FilePicker.getDirectoryPath(dialogTitle: 'Select Output Folder');
+                          if (dir != null) setState(() => _mlOutDirCtrl.text = dir);
+                        },
+                        child: const Text('Browse…', style: TextStyle(fontSize: 11)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: _mlRunning ? null : _runIntegratedMlShap,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: CcsTheme.resolve(CcsTheme.accentPurple),
+                            foregroundColor: Colors.white,
+                          ),
+                          icon: _mlRunning
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                )
+                              : const Icon(Icons.play_arrow, size: 16),
+                          label: Text(
+                            _mlRunning
+                                ? 'Running (${(_mlProgress * 100).round()}%)…'
+                                : 'Run ML & SHAP Analysis',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ),
+                      if (!_mlRunning) ...[
+                        () {
+                          final detected = discoverSavedMlSummaryPath(_activeFiles, outputDir: _mlOutDirCtrl.text);
+                          if (detected == null) return const SizedBox.shrink();
+                          return Padding(
+                            padding: const EdgeInsets.only(left: 8),
+                            child: OutlinedButton.icon(
+                              onPressed: () => _loadSavedMlResults(detected),
+                              icon: const Icon(Icons.restore, size: 14),
+                              label: const Text('Reload Existing', style: TextStyle(fontSize: 11)),
+                            ),
+                          );
+                        }(),
+                      ],
+                      if (_mlRunning) ...[
+                        const SizedBox(width: 8),
+                        OutlinedButton(
+                          onPressed: () {
+                            _mlCancel?.call();
+                            setState(() {
+                              _mlRunning = false;
+                              _mlCancel = null;
+                              _mlStatus = 'Cancelled.';
+                            });
+                          },
+                          child: const Text('Cancel', style: TextStyle(fontSize: 11)),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  SelectableText(
+                    _mlRunning && _mlProgress > 0
+                        ? '${(_mlProgress * 100).round()}% • $_mlStatus'
+                        : _mlStatus,
+                    maxLines: 3,
+                    style: TextStyle(
+                      color: _mlStatus.startsWith('ML analysis failed') || _mlStatus.startsWith('Error')
+                          ? CcsTheme.resolve(Colors.redAccent)
+                          : CcsTheme.resolve(_muted),
+                      fontSize: 10.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMlResultsTab() {
+    if (_mlResult == null && _mlLogs.isEmpty) {
+      final detected = discoverSavedMlSummaryPath(_activeFiles, outputDir: _mlOutDirCtrl.text);
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Run ML & SHAP Analysis to view Out-of-Sample TreeSHAP, Confusion Matrix, Crossnobis RDM, and Feature Importance plots.',
+              style: TextStyle(color: CcsTheme.resolve(_muted), fontSize: 12),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              alignment: WrapAlignment.center,
+              children: [
+                if (detected != null)
+                  FilledButton.icon(
+                    onPressed: () => _loadSavedMlResults(detected),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: CcsTheme.resolve(CcsTheme.accentPurple),
+                      foregroundColor: Colors.white,
+                    ),
+                    icon: const Icon(Icons.restore, size: 15),
+                    label: const Text('Reload Saved Results', style: TextStyle(fontSize: 11.5)),
+                  ),
+                OutlinedButton.icon(
+                  onPressed: () => _loadSavedMlResults(),
+                  icon: const Icon(Icons.folder_open, size: 15),
+                  label: const Text('Browse Saved summary.json…', style: TextStyle(fontSize: 11.5)),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+    if (_mlResult != null) {
+      return Padding(
+        padding: const EdgeInsets.all(8),
+        child: MlShapResultsViewer(result: _mlResult!, compact: false),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.all(8),
+      child: SingleChildScrollView(
+        child: SelectableText(
+          _mlLogs.join('\n'),
+          style: TextStyle(fontFamily: 'monospace', fontSize: 10, color: CcsTheme.resolve(_muted)),
         ),
       ),
     );
@@ -3331,4 +4727,117 @@ class _SingleTopoPainter extends CustomPainter {
       fig.paintSingleTopo(canvas, Offset.zero & size, session, window);
   @override
   bool shouldRepaint(_SingleTopoPainter old) => false;
+}
+
+class _MlSegmentsOverlayPainter extends CustomPainter {
+  _MlSegmentsOverlayPainter({
+    required this.fig,
+    required this.ppi,
+    required this.segmentsByPath,
+    this.dragSessionIdx,
+    this.dragStartS,
+    this.dragEndS,
+  });
+
+  final TopoFigure fig;
+  final double ppi;
+  final Map<String, List<MlSegmentSpec>> segmentsByPath;
+  final int? dragSessionIdx;
+  final double? dragStartS;
+  final double? dragEndS;
+
+  List<MlMarkerItem> _toMarkers(TopoSession s) {
+    return [
+      for (final ev in s.events)
+        MlMarkerItem(
+          description: (ev['label']?.toString().trim() ?? '').isNotEmpty
+              ? ev['label'].toString()
+              : (ev['type']?.toString() ?? ''),
+          type: ev['type']?.toString() ?? '',
+          startSeconds: (ev['onset_s'] as num?)?.toDouble() ?? 0.0,
+        ),
+    ];
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sessions = fig.result.sessions;
+    for (var i = 0; i < sessions.length && i < fig.lineAxes.length; i++) {
+      final s = sessions[i];
+      final axIn = fig.lineAxes[i];
+      final durS = s.durationMin * 60.0;
+      if (durS <= 0 || axIn.width <= 0) continue;
+
+      final axPx = Rect.fromLTWH(
+        axIn.left * ppi,
+        axIn.top * ppi,
+        axIn.width * ppi,
+        axIn.height * ppi,
+      );
+      double xForSec(double sec) =>
+          axPx.left + (sec.clamp(0.0, durS) / durS) * axPx.width;
+
+      final segs = segmentsByPath[s.path] ?? const [];
+      if (segs.isNotEmpty) {
+        final markers = _toMarkers(s);
+        for (var idx = 0; idx < segs.length; idx++) {
+          final seg = segs[idx];
+          final win = seg.resolveWindow(markers);
+          if (win == null) continue;
+          final x0 = xForSec(win.$1);
+          final x1 = xForSec(win.$2);
+          if ((x1 - x0).abs() < 1.5) continue;
+          final col = MlShapJobRunner.segmentPalette[
+              seg.state.hashCode.abs() % MlShapJobRunner.segmentPalette.length];
+          final rect = Rect.fromLTRB(
+            math.min(x0, x1),
+            axPx.top,
+            math.max(x0, x1),
+            axPx.bottom,
+          );
+          canvas.drawRect(rect, Paint()..color = col.withValues(alpha: 0.22));
+          canvas.drawRect(
+            rect,
+            Paint()
+              ..color = col.withValues(alpha: 0.85)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.6,
+          );
+          final tp = TextPainter(
+            text: TextSpan(
+              text: seg.state,
+              style: TextStyle(
+                color: col,
+                fontSize: 10,
+                fontWeight: FontWeight.bold,
+                backgroundColor: Colors.black.withValues(alpha: 0.65),
+              ),
+            ),
+            textDirection: TextDirection.ltr,
+          )..layout();
+          tp.paint(canvas, Offset(rect.left + 3, rect.top + 3 + (idx % 3) * 14));
+        }
+      }
+
+      if (dragSessionIdx == i && dragStartS != null && dragEndS != null) {
+        final x0 = xForSec(math.min(dragStartS!, dragEndS!));
+        final x1 = xForSec(math.max(dragStartS!, dragEndS!));
+        final rect = Rect.fromLTRB(x0, axPx.top, x1, axPx.bottom);
+        canvas.drawRect(
+          rect,
+          Paint()..color = CcsTheme.accentPurple.withValues(alpha: 0.28),
+        );
+        canvas.drawRect(
+          rect,
+          Paint()
+            ..color = CcsTheme.accentPurple
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.8,
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_MlSegmentsOverlayPainter old) => true;
 }

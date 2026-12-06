@@ -175,6 +175,20 @@ fn main() -> Result<(), String> {
         }
         return Ok(());
     }
+    if erp_value["job_type"].as_str() == Some("ml_shap") {
+        let ml_job: ccs_eeg_engine::ml_shap::MlShapJob =
+            serde_json::from_value(erp_value.clone()).map_err(err)?;
+        let res = ccs_eeg_engine::ml_shap::run_ml_shap(&ml_job)?;
+        println!("{}", serde_json::to_string(&res).map_err(err)?);
+        return Ok(());
+    }
+    if erp_value["job_type"].as_str() == Some("parse_feature_csvs") {
+        let parse_job: ccs_eeg_engine::feature_csv::ParseFeatureCsvsJob =
+            serde_json::from_value(erp_value.clone()).map_err(err)?;
+        let res = ccs_eeg_engine::feature_csv::run_parse_feature_csvs(&parse_job)?;
+        println!("{}", serde_json::to_string(&res).map_err(err)?);
+        return Ok(());
+    }
     if erp_value["job_type"].as_str() == Some("align_audio") {
         let align_job: speech_tracking::AlignAudioJob =
             serde_json::from_value(erp_value.clone()).map_err(err)?;

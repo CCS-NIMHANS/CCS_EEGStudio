@@ -320,10 +320,13 @@ class _GroupedGrandAveragePlotState extends State<GroupedGrandAveragePlot> {
                   onSelectionChanged: (s) =>
                       setState(() => _panelsByCondition = s.first),
                 ),
-                FilterChip(
-                  label: const Text('Add paired differences'),
-                  selected: _showDifferences,
-                  onSelected: (value) => setState(() => _showDifferences = value),
+                Tooltip(
+                  message: 'Overlay paired ERP difference waveforms (B − A) directly on the plot',
+                  child: FilterChip(
+                    label: const Text('Add paired differences'),
+                    selected: _showDifferences,
+                    onSelected: (value) => setState(() => _showDifferences = value),
+                  ),
                 ),
                 FilterChip(
                   label: const Text('Include unassigned group'),

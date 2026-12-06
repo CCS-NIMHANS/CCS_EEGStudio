@@ -3269,8 +3269,8 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                   onPressed: _isAnalyzing || _isInspecting || _dartInspection == null
                       ? null
                       : _openFactorDesignerInGroupStats,
-                  icon: const Icon(Icons.account_tree_outlined, size: 16),
-                  label: const Text('Factor & Grouping Designer…'),
+                  icon: const Icon(Icons.grid_on_outlined, size: 16),
+                  label: const Text('Groups & Factors (Spreadsheet / Sheet)…'),
                 ),
                 FilledButton.tonalIcon(
                   onPressed: _isAnalyzing || _isInspecting || _dartInspection == null
@@ -3684,11 +3684,282 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                 liveUpdate: false,
               ),
             ],
+            Builder(
+              builder: (context) {
+                final cc = condCol;
+                final condLevels = cc == null
+                    ? const <String>[]
+                    : _conditionLevelsForCol(_dartInspection, cc);
+                if (cc == null || condLevels.length < 2) {
+                  return const SizedBox.shrink();
+                }
+                final pairs = _effectiveErpDiffPairs(_dartInspection, cc);
+                final selA = (_erpDiffCondA != null &&
+                        condLevels.contains(_erpDiffCondA))
+                    ? _erpDiffCondA!
+                    : (pairs.isNotEmpty
+                          ? pairs.first.condA
+                          : (condLevels.contains('Freq')
+                                ? 'Freq'
+                                : condLevels.first));
+                final selB = (_erpDiffCondB != null &&
+                        condLevels.contains(_erpDiffCondB))
+                    ? _erpDiffCondB!
+                    : (pairs.isNotEmpty
+                          ? pairs.first.condB
+                          : (condLevels.contains('Rare') && 'Rare' != selA
+                                ? 'Rare'
+                                : condLevels.firstWhere((c) => c != selA)));
+                final pairKeys = {
+                  for (final p in pairs) '${p.condB} − ${p.condA}',
+                };
+                final nextToAdd = () {
+                  if (selB != selA && !pairKeys.contains('$selB − $selA')) {
+                    return (condB: selB, condA: selA);
+                  }
+                  for (final c in condLevels) {
+                    if (c != selA && !pairKeys.contains('$c − $selA')) {
+                      return (condB: c, condA: selA);
+                    }
+                  }
+                  for (final b in condLevels) {
+                    for (final a in condLevels) {
+                      if (b != a && !pairKeys.contains('$b − $a')) {
+                        return (condB: b, condA: a);
+                      }
+                    }
+                  }
+                  return null;
+                }();
+                return Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          const Text(
+                            'Condition mode:',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          ChoiceChip(
+                            label: const Text(
+                              'All conditions',
+                              style: TextStyle(fontSize: 11),
+                            ),
+                            selected: !_erpDiffMode,
+                            onSelected: _isAnalyzing
+                                ? null
+                                : (_) => setState(() => _erpDiffMode = false),
+                          ),
+                          ChoiceChip(
+                            label: const Text(
+                              'Difference (B − A)',
+                              style: TextStyle(fontSize: 11),
+                            ),
+                            selected: _erpDiffMode,
+                            onSelected: _isAnalyzing
+                                ? null
+                                : (_) => setState(() {
+                                    _erpDiffMode = true;
+                                    _erpDiffCondB ??= selB;
+                                    _erpDiffCondA ??= selA;
+                                    if (_erpDiffPairs.isEmpty &&
+                                        pairs.isNotEmpty) {
+                                      _erpDiffPairs.addAll(pairs);
+                                    }
+                                    if (_erpDiffPairs.length <= 1) {
+                                      _dropCondFactorFromRoles(cc);
+                                    }
+                                  }),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: _isAnalyzing
+                                ? null
+                                : () => _openGroupedFigures(
+                                    includeConditions: true,
+                                  ),
+                            icon: const Icon(Icons.add_chart, size: 15),
+                            label: const Text('Plot conditions + differences'),
+                          ),
+                          if (_erpDiffMode) ...[
+                            SizedBox(
+                              width: 120,
+                              child: DropdownButtonFormField<String>(
+                                key: ValueKey('erp-diff-b-$selB'),
+                                initialValue: selB,
+                                isDense: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'Condition B',
+                                  border: OutlineInputBorder(),
+                                ),
+                                items: [
+                                  for (final lv in condLevels)
+                                    DropdownMenuItem(
+                                      value: lv,
+                                      child: Text(
+                                        _plotConfig.levelLabel(cc, lv),
+                                        style: const TextStyle(fontSize: 11.5),
+                                      ),
+                                    ),
+                                ],
+                                onChanged: (v) {
+                                  if (v == null) return;
+                                  setState(() {
+                                    _erpDiffCondB = v;
+                                    if (_erpDiffPairs.length <= 1 &&
+                                        v != selA) {
+                                      _erpDiffPairs
+                                        ..clear()
+                                        ..add((condB: v, condA: selA));
+                                    }
+                                  });
+                                },
+                              ),
+                            ),
+                            const Text(
+                              '−',
+                              style: TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            SizedBox(
+                              width: 120,
+                              child: DropdownButtonFormField<String>(
+                                key: ValueKey('erp-diff-a-$selA'),
+                                initialValue: selA,
+                                isDense: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'Condition A',
+                                  border: OutlineInputBorder(),
+                                ),
+                                items: [
+                                  for (final lv in condLevels)
+                                    DropdownMenuItem(
+                                      value: lv,
+                                      child: Text(
+                                        _plotConfig.levelLabel(cc, lv),
+                                        style: const TextStyle(fontSize: 11.5),
+                                      ),
+                                    ),
+                                ],
+                                onChanged: (v) {
+                                  if (v == null) return;
+                                  setState(() {
+                                    _erpDiffCondA = v;
+                                    if (_erpDiffPairs.length <= 1 &&
+                                        selB != v) {
+                                      _erpDiffPairs
+                                        ..clear()
+                                        ..add((condB: selB, condA: v));
+                                    }
+                                  });
+                                },
+                              ),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: (!_isAnalyzing && nextToAdd != null)
+                                  ? () => setState(() {
+                                      if (_erpDiffPairs.isEmpty) {
+                                        _erpDiffPairs.addAll(pairs);
+                                      }
+                                      _erpDiffPairs.add(nextToAdd);
+                                      _erpDiffCondB = nextToAdd.condB;
+                                      _erpDiffCondA = nextToAdd.condA;
+                                      if (_erpDiffPairs.length >= 2) {
+                                        if (!_dartFactors.contains(cc)) {
+                                          _dartFactors.add(cc);
+                                        }
+                                        if (_plotConfig.facetColFactor ==
+                                                null &&
+                                            _plotConfig.xFactor != cc &&
+                                            _plotConfig.seriesFactor != cc) {
+                                          _plotConfig = _plotConfig.copyWith(
+                                            facetColFactor: cc,
+                                          );
+                                        }
+                                      }
+                                    })
+                                  : null,
+                              icon: const Icon(Icons.add, size: 14),
+                              label: const Text(
+                                'Add difference',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (_erpDiffMode && pairs.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              'Active differences:',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: CcsTheme.resolve(Color(0xFF475569)),
+                              ),
+                            ),
+                            for (final p in pairs)
+                              InputChip(
+                                label: Text(
+                                  '${_plotConfig.levelLabel(cc, p.condB)} − ${_plotConfig.levelLabel(cc, p.condA)}',
+                                  style: const TextStyle(fontSize: 11),
+                                ),
+                                selected: true,
+                                onDeleted: pairs.length > 1
+                                    ? () => setState(() {
+                                        _erpDiffPairs
+                                          ..clear()
+                                          ..addAll(
+                                            pairs.where(
+                                              (x) =>
+                                                  !(x.condB == p.condB &&
+                                                      x.condA == p.condA),
+                                            ),
+                                          );
+                                        if (_erpDiffPairs.length == 1) {
+                                          _erpDiffCondB =
+                                              _erpDiffPairs.first.condB;
+                                          _erpDiffCondA =
+                                              _erpDiffPairs.first.condA;
+                                          _dropCondFactorFromRoles(cc);
+                                        }
+                                      })
+                                    : null,
+                              ),
+                          ],
+                        ),
+                      ],
+                      if (_erpDiffMode && pairs.length >= 2)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            'Keep Condition selected above to compare differences in one model & plot, or uncheck it to fit separate models per difference.',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: CcsTheme.resolve(Color(0xFF64748B)),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              },
+            ),
             const SizedBox(height: 10),
             ExpansionTile(
-              title: const Text('Optional: Advanced model & ERP difference'),
+              title: const Text('Optional: Advanced model (GLM vs Permutation)'),
               subtitle: const Text(
-                'Switch to permutation test, subtract Condition B − A, or open grand averages',
+                'Switch to permutation test or configure multiple-comparisons correction',
                 style: TextStyle(fontSize: 11.5),
               ),
               children: [
@@ -3800,312 +4071,6 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                             ),
                           ),
                         ],
-                      ),
-                      Builder(
-                        builder: (context) {
-                          final cc = condCol;
-                          final condLevels = cc == null
-                              ? const <String>[]
-                              : _conditionLevelsForCol(_dartInspection, cc);
-                          if (cc == null || condLevels.length < 2) {
-                            return const SizedBox.shrink();
-                          }
-                          final pairs = _effectiveErpDiffPairs(
-                            _dartInspection,
-                            cc,
-                          );
-                          final selA =
-                              (_erpDiffCondA != null &&
-                                  condLevels.contains(_erpDiffCondA))
-                              ? _erpDiffCondA!
-                              : (pairs.isNotEmpty
-                                    ? pairs.first.condA
-                                    : (condLevels.contains('Freq')
-                                          ? 'Freq'
-                                          : condLevels.first));
-                          final selB =
-                              (_erpDiffCondB != null &&
-                                  condLevels.contains(_erpDiffCondB))
-                              ? _erpDiffCondB!
-                              : (pairs.isNotEmpty
-                                    ? pairs.first.condB
-                                    : (condLevels.contains('Rare') &&
-                                              'Rare' != selA
-                                          ? 'Rare'
-                                          : condLevels.firstWhere(
-                                              (c) => c != selA,
-                                            )));
-                          final pairKeys = {
-                            for (final p in pairs) '${p.condB} − ${p.condA}',
-                          };
-                          final nextToAdd = () {
-                            if (selB != selA &&
-                                !pairKeys.contains('$selB − $selA')) {
-                              return (condB: selB, condA: selA);
-                            }
-                            for (final c in condLevels) {
-                              if (c != selA &&
-                                  !pairKeys.contains('$c − $selA')) {
-                                return (condB: c, condA: selA);
-                              }
-                            }
-                            for (final b in condLevels) {
-                              for (final a in condLevels) {
-                                if (b != a && !pairKeys.contains('$b − $a')) {
-                                  return (condB: b, condA: a);
-                                }
-                              }
-                            }
-                            return null;
-                          }();
-                          return Padding(
-                            padding: const EdgeInsets.only(top: 10),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Wrap(
-                                  spacing: 10,
-                                  runSpacing: 6,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    const Text(
-                                      'Condition mode:',
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                    ChoiceChip(
-                                      label: const Text(
-                                        'All conditions',
-                                        style: TextStyle(fontSize: 11),
-                                      ),
-                                      selected: !_erpDiffMode,
-                                      onSelected: _isAnalyzing
-                                          ? null
-                                          : (_) => setState(
-                                              () => _erpDiffMode = false,
-                                            ),
-                                    ),
-                                    ChoiceChip(
-                                      label: const Text(
-                                        'Difference (B − A)',
-                                        style: TextStyle(fontSize: 11),
-                                      ),
-                                      selected: _erpDiffMode,
-                                      onSelected: _isAnalyzing
-                                          ? null
-                                          : (_) => setState(() {
-                                              _erpDiffMode = true;
-                                              _erpDiffCondB ??= selB;
-                                              _erpDiffCondA ??= selA;
-                                              if (_erpDiffPairs.isEmpty &&
-                                                  pairs.isNotEmpty) {
-                                                _erpDiffPairs.addAll(pairs);
-                                              }
-                                              if (_erpDiffPairs.length <= 1) {
-                                                _dropCondFactorFromRoles(cc);
-                                              }
-                                            }),
-                                    ),
-                                    if (_erpDiffMode)
-                                      OutlinedButton(
-                                        onPressed: _isAnalyzing ? null : () =>
-                                            _openGroupedFigures(includeConditions: true),
-                                        child: const Text('Plot conditions + differences'),
-                                      ),
-                                    if (_erpDiffMode) ...[
-                                      SizedBox(
-                                        width: 120,
-                                        child: DropdownButtonFormField<String>(
-                                          key: ValueKey('erp-diff-b-$selB'),
-                                          initialValue: selB,
-                                          isDense: true,
-                                          decoration: const InputDecoration(
-                                            labelText: 'Condition B',
-                                            border: OutlineInputBorder(),
-                                          ),
-                                          items: [
-                                            for (final lv in condLevels)
-                                              DropdownMenuItem(
-                                                value: lv,
-                                                child: Text(
-                                                  _plotConfig.levelLabel(cc, lv),
-                                                  style: const TextStyle(
-                                                    fontSize: 11.5,
-                                                  ),
-                                                ),
-                                              ),
-                                          ],
-                                          onChanged: (v) {
-                                            if (v == null) return;
-                                            setState(() {
-                                              _erpDiffCondB = v;
-                                              if (_erpDiffPairs.length <= 1 &&
-                                                  v != selA) {
-                                                _erpDiffPairs
-                                                  ..clear()
-                                                  ..add((condB: v, condA: selA));
-                                              }
-                                            });
-                                          },
-                                        ),
-                                      ),
-                                      const Text(
-                                        '−',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                      SizedBox(
-                                        width: 120,
-                                        child: DropdownButtonFormField<String>(
-                                          key: ValueKey('erp-diff-a-$selA'),
-                                          initialValue: selA,
-                                          isDense: true,
-                                          decoration: const InputDecoration(
-                                            labelText: 'Condition A',
-                                            border: OutlineInputBorder(),
-                                          ),
-                                          items: [
-                                            for (final lv in condLevels)
-                                              DropdownMenuItem(
-                                                value: lv,
-                                                child: Text(
-                                                  _plotConfig.levelLabel(cc, lv),
-                                                  style: const TextStyle(
-                                                    fontSize: 11.5,
-                                                  ),
-                                                ),
-                                              ),
-                                          ],
-                                          onChanged: (v) {
-                                            if (v == null) return;
-                                            setState(() {
-                                              _erpDiffCondA = v;
-                                              if (_erpDiffPairs.length <= 1 &&
-                                                  selB != v) {
-                                                _erpDiffPairs
-                                                  ..clear()
-                                                  ..add((condB: selB, condA: v));
-                                              }
-                                            });
-                                          },
-                                        ),
-                                      ),
-                                      OutlinedButton.icon(
-                                        onPressed:
-                                            (!_isAnalyzing && nextToAdd != null)
-                                            ? () => setState(() {
-                                                if (_erpDiffPairs.isEmpty) {
-                                                  _erpDiffPairs.addAll(pairs);
-                                                }
-                                                _erpDiffPairs.add(nextToAdd);
-                                                _erpDiffCondB = nextToAdd.condB;
-                                                _erpDiffCondA = nextToAdd.condA;
-                                                if (_erpDiffPairs.length >= 2) {
-                                                  if (!_dartFactors.contains(
-                                                    cc,
-                                                  )) {
-                                                    _dartFactors.add(cc);
-                                                  }
-                                                  if (_plotConfig
-                                                              .facetColFactor ==
-                                                          null &&
-                                                      _plotConfig.xFactor !=
-                                                          cc &&
-                                                      _plotConfig
-                                                              .seriesFactor !=
-                                                          cc) {
-                                                    _plotConfig = _plotConfig
-                                                        .copyWith(
-                                                          facetColFactor: cc,
-                                                        );
-                                                  }
-                                                }
-                                              })
-                                            : null,
-                                        icon: const Icon(Icons.add, size: 14),
-                                        label: const Text(
-                                          'Add difference',
-                                          style: TextStyle(fontSize: 11),
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                                if (_erpDiffMode && pairs.isNotEmpty) ...[
-                                  const SizedBox(height: 8),
-                                  Wrap(
-                                    spacing: 6,
-                                    runSpacing: 6,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    children: [
-                                       Text(
-                                        'Active differences:',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: CcsTheme.resolve(Color(0xFF475569)),
-                                        ),
-                                      ),
-                                      for (final p in pairs)
-                                        InputChip(
-                                          label: Text(
-                                            '${_plotConfig.levelLabel(cc, p.condB)} − ${_plotConfig.levelLabel(cc, p.condA)}',
-                                            style: const TextStyle(
-                                              fontSize: 11,
-                                            ),
-                                          ),
-                                          selected: true,
-                                          onDeleted: pairs.length > 1
-                                              ? () => setState(() {
-                                                  _erpDiffPairs
-                                                    ..clear()
-                                                    ..addAll(
-                                                      pairs.where(
-                                                        (x) =>
-                                                            !(x.condB ==
-                                                                    p.condB &&
-                                                                x.condA ==
-                                                                    p.condA),
-                                                      ),
-                                                    );
-                                                  if (_erpDiffPairs.length ==
-                                                      1) {
-                                                    _erpDiffCondB =
-                                                        _erpDiffPairs
-                                                            .first
-                                                            .condB;
-                                                    _erpDiffCondA =
-                                                        _erpDiffPairs
-                                                            .first
-                                                            .condA;
-                                                    _dropCondFactorFromRoles(
-                                                      cc,
-                                                    );
-                                                  }
-                                                })
-                                              : null,
-                                        ),
-                                    ],
-                                  ),
-                                ],
-                                if (_erpDiffMode && pairs.length >= 2)
-                                   Padding(
-                                    padding: EdgeInsets.only(top: 4),
-                                    child: Text(
-                                      'Keep Condition selected above to compare differences in one model & plot, or uncheck it to fit separate models per difference.',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: CcsTheme.resolve(Color(0xFF64748B)),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          );
-                        },
                       ),
                     ],
                   ),
