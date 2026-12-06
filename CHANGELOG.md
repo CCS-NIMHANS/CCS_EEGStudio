@@ -4,6 +4,15 @@ All notable CCS EEG Studio changes are documented here. Version headings are
 also the source for GitHub Release notes, so a tagged release is rejected when
 its matching section is missing.
 
+## [1.2.74]
+
+### Fast Rust ML & TreeSHAP Block Permutations & Multi-Window Scaling
+
+- **Resolved `63%` Block-Permutation Stall on High-Dimensional Multi-Window Datasets:** Overhauled `bridge/src/ml_shap.rs` to handle 10+ marked states and 1,000+ multi-window features at native speed (cutting an 11-recording, 5-window, 500-permutation `Girish` run to ~3 seconds).
+- **Column-Major 1-Pass Histogram CART & PCA-Subspace Mini-Batch SGD:** Added shared read-only column-major `ColMatrix` with single-pass histogram split evaluation (`CartForest::fit_indexed`) eliminating multi-GB per-permutation matrix copies, paired with an orthonormal randomized PCA subspace (`LinearSubspace`) and flat mini-batch SGD for `LogReg_L2` and `LinearSVM`.
+- **Pre-Whitened Crossnobis RDM & Pairwise Transition TreeSHAP Reuse:** Pre-whitens class means once per CV fold (`LedoitWolfPrec::solve_lower`) instead of per state pair, and reuses standardized column-major buffers across all pairwise TreeSHAP models.
+- **Live Rayon Progress Streaming:** Emits thread-safe stderr JSON progress updates across parallel block permutations (`60% → 84%`) and pairwise transition TreeSHAP (`88% → 97%`) instead of pausing silently at `63%`.
+
 ## [1.2.73]
 
 ### Native Rust + Dart ML, Out-of-Sample TreeSHAP & Crossnobis State Analysis

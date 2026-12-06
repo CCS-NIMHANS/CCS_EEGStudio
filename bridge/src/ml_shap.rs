@@ -8,8 +8,10 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
+use nalgebra::{DMatrix, SymmetricEigen};
 use rand::prelude::*;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -165,8 +167,9 @@ fn emit_progress(progress: f64, message: &str) {
         "progress": progress.clamp(0.0, 1.0),
         "message": message,
     });
-    eprintln!("{payload}");
-    let _ = std::io::stderr().flush();
+    let mut err = std::io::stderr().lock();
+    let _ = writeln!(err, "{payload}");
+    let _ = err.flush();
 }
 
 fn finite_or(v: f64, fallback: f64) -> f64 {
@@ -871,8 +874,33 @@ fn assign_temporal_blocks(y: &[usize], k_states: usize, n_blocks: usize) -> Vec<
 }
 
 // ---------------------------------------------------------------------------
-// CART Random Forest / ExtraTrees + Exact Lundberg TreeSHAP
+// Contiguous Column-Major Feature Matrix + Histogram CART RF / ExtraTrees + TreeSHAP
 // ---------------------------------------------------------------------------
+
+struct ColMatrix {
+    data: Vec<f64>,
+    n: usize,
+    p: usize,
+}
+
+impl ColMatrix {
+    fn from_rows(rows: &[Vec<f64>], p: usize) -> Self {
+        let n = rows.len();
+        let mut data = vec![0.0; n * p];
+        for (i, r) in rows.iter().enumerate() {
+            for (j, &v) in r.iter().take(p).enumerate() {
+                data[j * n + i] = v;
+            }
+        }
+        Self { data, n, p }
+    }
+
+    #[inline]
+    fn col(&self, f: usize) -> &[f64] {
+        let start = f * self.n;
+        &self.data[start..start + self.n]
+    }
+}
 
 enum TreeNode {
     Leaf {
@@ -895,10 +923,10 @@ struct CartForest {
 
 impl CartForest {
     #[allow(clippy::too_many_arguments)]
-    fn fit(
-        x: &[Vec<f64>],
-        y: &[usize],
-        p: usize,
+    fn fit_indexed(
+        x_col: &ColMatrix,
+        y_all: &[usize],
+        train_indices: &[usize],
         k_classes: usize,
         n_trees: usize,
         max_depth: usize,
@@ -906,20 +934,30 @@ impl CartForest {
         extra_trees: bool,
         rng: &mut StdRng,
     ) -> Self {
-        let n = x.len();
+        let m = train_indices.len();
+        let p = x_col.p;
+        if m == 0 || p == 0 {
+            return Self {
+                trees: Vec::new(),
+                k_classes,
+            };
+        }
         let m_try = ((p as f64).sqrt().round() as usize).max(2).min(p);
         let mut trees = Vec::with_capacity(n_trees);
         let mut feat_perm: Vec<usize> = (0..p).collect();
+        let mut scratch = TreeScratch::new(k_classes);
 
         for _ in 0..n_trees {
             let sample: Vec<usize> = if extra_trees {
-                (0..n).collect()
+                train_indices.to_vec()
             } else {
-                (0..n).map(|_| rng.gen_range(0..n)).collect()
+                (0..m)
+                    .map(|_| train_indices[rng.gen_range(0..m)])
+                    .collect()
             };
             trees.push(Self::build_node(
-                x,
-                y,
+                x_col,
+                y_all,
                 &sample,
                 0,
                 max_depth,
@@ -929,6 +967,7 @@ impl CartForest {
                 m_try,
                 extra_trees,
                 &mut feat_perm,
+                &mut scratch,
                 rng,
             ));
         }
@@ -937,8 +976,8 @@ impl CartForest {
 
     #[allow(clippy::too_many_arguments)]
     fn build_node(
-        x: &[Vec<f64>],
-        y: &[usize],
+        x_col: &ColMatrix,
+        y_all: &[usize],
         indices: &[usize],
         depth: usize,
         max_depth: usize,
@@ -948,12 +987,13 @@ impl CartForest {
         m_try: usize,
         extra_trees: bool,
         feat_perm: &mut [usize],
+        scratch: &mut TreeScratch,
         rng: &mut StdRng,
     ) -> TreeNode {
         let n = indices.len();
         let mut counts = vec![0.0; k_classes];
         for &idx in indices {
-            counts[y[idx]] += 1.0;
+            counts[y_all[idx]] += 1.0;
         }
         let denom = (n.max(1)) as f64;
         let probs: Vec<f64> = counts.iter().map(|&c| c / denom).collect();
@@ -975,13 +1015,14 @@ impl CartForest {
         let mut best_feat: Option<usize> = None;
         let mut best_thresh = 0.0;
         let mut best_left_cnt = 0usize;
-        let mut left_counts = vec![0.0; k_classes];
 
-        for &f in &feat_perm[..m_try] {
+        for fi in 0..m_try {
+            let f = feat_perm[fi];
+            let col = x_col.col(f);
             let mut f_min = f64::INFINITY;
             let mut f_max = f64::NEG_INFINITY;
             for &idx in indices {
-                let v = x[idx][f];
+                let v = col[idx];
                 if v < f_min {
                     f_min = v;
                 }
@@ -989,35 +1030,93 @@ impl CartForest {
                     f_max = v;
                 }
             }
-            if !(f_max > f_min + 1e-12) {
+            let span = f_max - f_min;
+            if !(span > 1e-12) {
                 continue;
             }
 
-            let trials = if extra_trees { 3 } else { 6 };
-            for t in 1..=trials {
-                let thr = if extra_trees {
-                    f_min + rng.gen::<f64>() * (f_max - f_min)
-                } else {
-                    f_min + (t as f64 / 7.0) * (f_max - f_min)
-                };
-                left_counts.fill(0.0);
-                let mut n_l = 0usize;
+            if extra_trees {
+                let mut thrs = [
+                    f_min + rng.gen::<f64>() * span,
+                    f_min + rng.gen::<f64>() * span,
+                    f_min + rng.gen::<f64>() * span,
+                ];
+                thrs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+
+                scratch.bin_counts.fill(0.0);
+                let mut bin_tot = [0usize; 4];
                 for &idx in indices {
-                    if x[idx][f] <= thr {
-                        left_counts[y[idx]] += 1.0;
-                        n_l += 1;
+                    let v = col[idx];
+                    let b = if v <= thrs[0] {
+                        0
+                    } else if v <= thrs[1] {
+                        1
+                    } else if v <= thrs[2] {
+                        2
+                    } else {
+                        3
+                    };
+                    bin_tot[b] += 1;
+                    scratch.bin_counts[b * k_classes + y_all[idx]] += 1.0;
+                }
+
+                scratch.left_counts.fill(0.0);
+                let mut n_l = 0usize;
+                for t in 0..3 {
+                    let base = t * k_classes;
+                    for c in 0..k_classes {
+                        scratch.left_counts[c] += scratch.bin_counts[base + c];
+                    }
+                    n_l += bin_tot[t];
+                    let n_r = n - n_l;
+                    if n_l < min_leaf || n_r < min_leaf {
+                        continue;
+                    }
+                    let gain = Self::gini_gain(gini_parent, n, n_l, n_r, &counts, &scratch.left_counts);
+                    if gain > best_gain {
+                        best_gain = gain;
+                        best_feat = Some(f);
+                        best_thresh = thrs[t];
+                        best_left_cnt = n_l;
                     }
                 }
-                let n_r = n - n_l;
-                if n_l < min_leaf || n_r < min_leaf {
-                    continue;
+            } else {
+                const RF_BINS: usize = 7;
+                scratch.bin_counts.fill(0.0);
+                let mut bin_tot = [0usize; RF_BINS];
+                let inv_span = (RF_BINS as f64) / span;
+                for &idx in indices {
+                    let v = col[idx];
+                    let b = if v <= f_min {
+                        0
+                    } else if v >= f_max {
+                        RF_BINS - 1
+                    } else {
+                        (((v - f_min) * inv_span).floor() as usize).min(RF_BINS - 1)
+                    };
+                    bin_tot[b] += 1;
+                    scratch.bin_counts[b * k_classes + y_all[idx]] += 1.0;
                 }
-                let gain = Self::gini_gain(gini_parent, n, n_l, n_r, &counts, &left_counts);
-                if gain > best_gain {
-                    best_gain = gain;
-                    best_feat = Some(f);
-                    best_thresh = thr;
-                    best_left_cnt = n_l;
+
+                scratch.left_counts.fill(0.0);
+                let mut n_l = 0usize;
+                for t in 0..(RF_BINS - 1) {
+                    let base = t * k_classes;
+                    for c in 0..k_classes {
+                        scratch.left_counts[c] += scratch.bin_counts[base + c];
+                    }
+                    n_l += bin_tot[t];
+                    let n_r = n - n_l;
+                    if n_l < min_leaf || n_r < min_leaf {
+                        continue;
+                    }
+                    let gain = Self::gini_gain(gini_parent, n, n_l, n_r, &counts, &scratch.left_counts);
+                    if gain > best_gain {
+                        best_gain = gain;
+                        best_feat = Some(f);
+                        best_thresh = f_min + ((t + 1) as f64 / RF_BINS as f64) * span;
+                        best_left_cnt = n_l;
+                    }
                 }
             }
         }
@@ -1032,10 +1131,11 @@ impl CartForest {
             }
         };
 
+        let col = x_col.col(feat);
         let mut left_idx = Vec::with_capacity(best_left_cnt);
         let mut right_idx = Vec::with_capacity(n - best_left_cnt);
         for &idx in indices {
-            if x[idx][feat] <= best_thresh {
+            if col[idx] <= best_thresh {
                 left_idx.push(idx);
             } else {
                 right_idx.push(idx);
@@ -1047,8 +1147,8 @@ impl CartForest {
             threshold: best_thresh,
             cover: n as f64,
             left: Box::new(Self::build_node(
-                x,
-                y,
+                x_col,
+                y_all,
                 &left_idx,
                 depth + 1,
                 max_depth,
@@ -1058,11 +1158,12 @@ impl CartForest {
                 m_try,
                 extra_trees,
                 feat_perm,
+                scratch,
                 rng,
             )),
             right: Box::new(Self::build_node(
-                x,
-                y,
+                x_col,
+                y_all,
                 &right_idx,
                 depth + 1,
                 max_depth,
@@ -1072,6 +1173,7 @@ impl CartForest {
                 m_try,
                 extra_trees,
                 feat_perm,
+                scratch,
                 rng,
             )),
         }
@@ -1223,6 +1325,20 @@ impl CartForest {
     }
 }
 
+struct TreeScratch {
+    bin_counts: Vec<f64>,
+    left_counts: Vec<f64>,
+}
+
+impl TreeScratch {
+    fn new(k_classes: usize) -> Self {
+        Self {
+            bin_counts: vec![0.0; 7 * k_classes],
+            left_counts: vec![0.0; k_classes],
+        }
+    }
+}
+
 fn node_cover(node: &TreeNode) -> f64 {
     match node {
         TreeNode::Leaf { cover, .. } | TreeNode::Split { cover, .. } => *cover,
@@ -1277,82 +1393,352 @@ fn unwind_path(m: &[PathElem], i: usize) -> Vec<PathElem> {
 }
 
 // ---------------------------------------------------------------------------
-// Linear Models: L2 Softmax LogReg & One-vs-Rest Linear SVM
+// Orthonormal PCA Subspace + Flat Mini-Batch Linear Models (LogReg_L2 & SVM)
 // ---------------------------------------------------------------------------
 
+fn mgs_columns(cols: &mut Vec<Vec<f64>>, n: usize) {
+    let mut kept = 0usize;
+    for j in 0..cols.len() {
+        let mut cur = std::mem::take(&mut cols[j]);
+        for pass in 0..2 {
+            let _ = pass;
+            for k in 0..kept {
+                let prev = &cols[k];
+                let mut dot = 0.0;
+                for i in 0..n {
+                    dot += prev[i] * cur[i];
+                }
+                for i in 0..n {
+                    cur[i] -= dot * prev[i];
+                }
+            }
+        }
+        let norm_sq: f64 = cur.iter().map(|&v| v * v).sum();
+        if norm_sq > 1e-18 {
+            let inv = 1.0 / norm_sq.sqrt();
+            for v in &mut cur {
+                *v *= inv;
+            }
+            cols[kept] = cur;
+            kept += 1;
+        }
+    }
+    cols.truncate(kept);
+}
+
+struct LinearSubspace {
+    basis: Vec<f64>, // d × p row-major when basis is non-empty
+    p: usize,
+    d: usize,
+}
+
+impl LinearSubspace {
+    fn fit(rows: &[Vec<f64>], p: usize, max_d: usize) -> Self {
+        let n = rows.len();
+        if p <= max_d || n < 4 || p == 0 {
+            return Self {
+                basis: Vec::new(),
+                p,
+                d: p,
+            };
+        }
+
+        let target_d = max_d.min(p).min(n);
+        let q_dim = (target_d + 8).min(p).min(n);
+        let mut rng = StdRng::seed_from_u64(0x5A17_0001);
+        let omega: Vec<f64> = (0..p * q_dim)
+            .map(|_| rng.gen::<f64>() * 2.0 - 1.0)
+            .collect();
+
+        // Y = X * Omega (n × q_dim) stored directly as q_dim columns of length n
+        let mut q_cols = vec![vec![0.0; n]; q_dim];
+        let mut y_row = vec![0.0; q_dim];
+        for (i, row) in rows.iter().enumerate() {
+            y_row.fill(0.0);
+            for j in 0..p {
+                let v = row[j];
+                if v == 0.0 {
+                    continue;
+                }
+                let om = &omega[j * q_dim..(j + 1) * q_dim];
+                for l in 0..q_dim {
+                    y_row[l] += v * om[l];
+                }
+            }
+            for l in 0..q_dim {
+                q_cols[l][i] = y_row[l];
+            }
+        }
+        mgs_columns(&mut q_cols, n);
+        if q_cols.is_empty() {
+            return Self {
+                basis: Vec::new(),
+                p,
+                d: p,
+            };
+        }
+
+        // 1 power iteration: Z = X^T * Q (p × aq), Y2 = X * Z (n × aq)
+        let aq = q_cols.len();
+        let mut z_mat = vec![0.0; p * aq];
+        for (i, row) in rows.iter().enumerate() {
+            for l in 0..aq {
+                let qi = q_cols[l][i];
+                if qi == 0.0 {
+                    continue;
+                }
+                for j in 0..p {
+                    z_mat[j * aq + l] += row[j] * qi;
+                }
+            }
+        }
+        for col in &mut q_cols {
+            col.fill(0.0);
+        }
+        let mut z_row = vec![0.0; aq];
+        for (i, row) in rows.iter().enumerate() {
+            z_row.fill(0.0);
+            for j in 0..p {
+                let v = row[j];
+                if v == 0.0 {
+                    continue;
+                }
+                let zr = &z_mat[j * aq..(j + 1) * aq];
+                for l in 0..aq {
+                    z_row[l] += v * zr[l];
+                }
+            }
+            for l in 0..aq {
+                q_cols[l][i] = z_row[l];
+            }
+        }
+        mgs_columns(&mut q_cols, n);
+        let aq = q_cols.len();
+        if aq == 0 {
+            return Self {
+                basis: Vec::new(),
+                p,
+                d: p,
+            };
+        }
+
+        // B = Q^T * X (aq × p row-major)
+        let mut b_mat = vec![0.0; aq * p];
+        for l in 0..aq {
+            let ql = &q_cols[l];
+            let b_row = &mut b_mat[l * p..(l + 1) * p];
+            for (i, row) in rows.iter().enumerate() {
+                let qi = ql[i];
+                if qi == 0.0 {
+                    continue;
+                }
+                for j in 0..p {
+                    b_row[j] += qi * row[j];
+                }
+            }
+        }
+
+        // Small Gram matrix G = B * B^T (aq × aq)
+        let mut g_mat = vec![0.0; aq * aq];
+        for r in 0..aq {
+            let br = &b_mat[r * p..(r + 1) * p];
+            for c in r..aq {
+                let bc = &b_mat[c * p..(c + 1) * p];
+                let mut s = 0.0;
+                for j in 0..p {
+                    s += br[j] * bc[j];
+                }
+                g_mat[r * aq + c] = s;
+                g_mat[c * aq + r] = s;
+            }
+        }
+
+        let eig = SymmetricEigen::new(DMatrix::from_row_slice(aq, aq, &g_mat));
+        let mut order: Vec<usize> = (0..aq).collect();
+        order.sort_by(|&a, &b| {
+            eig.eigenvalues[b]
+                .partial_cmp(&eig.eigenvalues[a])
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+
+        let mut basis = Vec::with_capacity(target_d * p);
+        let mut out_d = 0usize;
+        for &ei in order.iter().take(target_d) {
+            let eval = eig.eigenvalues[ei];
+            if !eval.is_finite() || eval <= 1e-12 {
+                continue;
+            }
+            let mut v_row = vec![0.0; p];
+            for r in 0..aq {
+                let u_val = eig.eigenvectors[(r, ei)];
+                let br = &b_mat[r * p..(r + 1) * p];
+                for j in 0..p {
+                    v_row[j] += u_val * br[j];
+                }
+            }
+            let norm_sq: f64 = v_row.iter().map(|&x| x * x).sum();
+            if norm_sq > 1e-18 {
+                let inv = 1.0 / norm_sq.sqrt();
+                for x in &mut v_row {
+                    *x *= inv;
+                }
+                basis.extend_from_slice(&v_row);
+                out_d += 1;
+            }
+        }
+
+        if out_d == 0 {
+            return Self {
+                basis: Vec::new(),
+                p,
+                d: p,
+            };
+        }
+        Self { basis, p, d: out_d }
+    }
+
+    fn transform_rows(&self, rows: &[Vec<f64>]) -> Vec<f64> {
+        let mut out = vec![0.0; rows.len() * self.d];
+        if self.basis.is_empty() {
+            for (i, r) in rows.iter().enumerate() {
+                let dst = &mut out[i * self.d..(i + 1) * self.d];
+                for (j, &v) in r.iter().take(self.d).enumerate() {
+                    dst[j] = v;
+                }
+            }
+            return out;
+        }
+        for (i, r) in rows.iter().enumerate() {
+            let dst = &mut out[i * self.d..(i + 1) * self.d];
+            for k in 0..self.d {
+                let bk = &self.basis[k * self.p..(k + 1) * self.p];
+                let mut dot = 0.0;
+                for j in 0..self.p {
+                    dot += r[j] * bk[j];
+                }
+                dst[k] = dot;
+            }
+        }
+        out
+    }
+
+    fn transform_indexed(&self, rows: &[Vec<f64>], indices: &[usize]) -> Vec<f64> {
+        let mut out = vec![0.0; indices.len() * self.d];
+        if self.basis.is_empty() {
+            for (pos, &ri) in indices.iter().enumerate() {
+                let dst = &mut out[pos * self.d..(pos + 1) * self.d];
+                for (j, &v) in rows[ri].iter().take(self.d).enumerate() {
+                    dst[j] = v;
+                }
+            }
+            return out;
+        }
+        for (pos, &ri) in indices.iter().enumerate() {
+            let r = &rows[ri];
+            let dst = &mut out[pos * self.d..(pos + 1) * self.d];
+            for k in 0..self.d {
+                let bk = &self.basis[k * self.p..(k + 1) * self.p];
+                let mut dot = 0.0;
+                for j in 0..self.p {
+                    dot += r[j] * bk[j];
+                }
+                dst[k] = dot;
+            }
+        }
+        out
+    }
+}
+
 struct LinearSoftmax {
-    w: Vec<Vec<f64>>,
+    w: Vec<f64>, // k_classes × d row-major
     b: Vec<f64>,
+    d: usize,
     k_classes: usize,
 }
 
 impl LinearSoftmax {
-    fn fit(
-        x: &[Vec<f64>],
+    #[allow(clippy::too_many_arguments)]
+    fn fit_flat(
+        x_flat: &[f64],
         y: &[usize],
-        p: usize,
+        n: usize,
+        d: usize,
         k_classes: usize,
         epochs: usize,
+        batch_size: usize,
         lr: f64,
+        seed: u64,
     ) -> Self {
-        let n = x.len().max(1);
-        let inv_n = 1.0 / (n as f64);
-        let l2 = 1.0;
-        let mut w = vec![vec![0.0; p]; k_classes];
+        let mut w = vec![0.0; k_classes * d];
         let mut b = vec![0.0; k_classes];
-        let mut grad_w = vec![vec![0.0; p]; k_classes];
+        if n == 0 || d == 0 || k_classes == 0 {
+            return Self { w, b, d, k_classes };
+        }
+        let bs = batch_size.max(1);
+        let l2_step = 0.5 / (n as f64);
+        let mut grad_w = vec![0.0; k_classes * d];
         let mut grad_b = vec![0.0; k_classes];
         let mut logits = vec![0.0; k_classes];
+        let mut order: Vec<usize> = (0..n).collect();
+        let mut rng = StdRng::seed_from_u64(seed);
 
         for ep in 0..epochs {
-            for c in 0..k_classes {
-                grad_w[c].fill(0.0);
-                grad_b[c] = 0.0;
-            }
-            for (i, row) in x.iter().enumerate() {
-                let mut max_l = f64::NEG_INFINITY;
-                for c in 0..k_classes {
-                    let mut s = b[c];
-                    for j in 0..p {
-                        s += w[c][j] * row[j];
+            order.shuffle(&mut rng);
+            let step = lr / (1.0 + 0.08 * (ep as f64));
+            for batch in order.chunks(bs) {
+                grad_w.fill(0.0);
+                grad_b.fill(0.0);
+                let inv_bs = 1.0 / (batch.len() as f64);
+                for &i in batch {
+                    let row = &x_flat[i * d..(i + 1) * d];
+                    let mut max_l = f64::NEG_INFINITY;
+                    for c in 0..k_classes {
+                        let wc = &w[c * d..(c + 1) * d];
+                        let mut s = b[c];
+                        for j in 0..d {
+                            s += wc[j] * row[j];
+                        }
+                        logits[c] = s;
+                        if s > max_l {
+                            max_l = s;
+                        }
                     }
-                    logits[c] = s;
-                    if s > max_l {
-                        max_l = s;
+                    let mut sum_e = 0.0;
+                    for c in 0..k_classes {
+                        logits[c] = (logits[c] - max_l).clamp(-30.0, 30.0).exp();
+                        sum_e += logits[c];
+                    }
+                    let yi = y[i];
+                    for c in 0..k_classes {
+                        let err = ((logits[c] / sum_e) - if c == yi { 1.0 } else { 0.0 }) * inv_bs;
+                        grad_b[c] += err;
+                        let gwc = &mut grad_w[c * d..(c + 1) * d];
+                        for j in 0..d {
+                            gwc[j] += err * row[j];
+                        }
                     }
                 }
-                let mut sum_e = 0.0;
                 for c in 0..k_classes {
-                    logits[c] = (logits[c] - max_l).clamp(-30.0, 30.0).exp();
-                    sum_e += logits[c];
-                }
-                let yi = y[i];
-                for c in 0..k_classes {
-                    let err = (logits[c] / sum_e) - if c == yi { 1.0 } else { 0.0 };
-                    grad_b[c] += err * inv_n;
-                    for j in 0..p {
-                        grad_w[c][j] += err * row[j] * inv_n;
+                    b[c] -= step * grad_b[c];
+                    let wc = &mut w[c * d..(c + 1) * d];
+                    let gwc = &grad_w[c * d..(c + 1) * d];
+                    for j in 0..d {
+                        wc[j] -= step * (gwc[j] + l2_step * wc[j]);
                     }
-                }
-            }
-            let step = lr / (1.0 + 0.02 * (ep as f64));
-            for c in 0..k_classes {
-                b[c] -= step * grad_b[c];
-                for j in 0..p {
-                    w[c][j] -= step * (grad_w[c][j] + l2 * inv_n * w[c][j]);
                 }
             }
         }
-        Self { w, b, k_classes }
+        Self { w, b, d, k_classes }
     }
 
-    fn predict_proba(&self, row: &[f64]) -> Vec<f64> {
+    fn predict_proba_flat(&self, row: &[f64]) -> Vec<f64> {
         let mut out = vec![0.0; self.k_classes];
         let mut max_l = f64::NEG_INFINITY;
         for c in 0..self.k_classes {
+            let wc = &self.w[c * self.d..(c + 1) * self.d];
             let mut s = self.b[c];
-            for (j, &v) in row.iter().enumerate() {
-                s += self.w[c][j] * v;
+            for (j, &v) in row.iter().take(self.d).enumerate() {
+                s += wc[j] * v;
             }
             out[c] = s;
             if s > max_l {
@@ -1372,60 +1758,85 @@ impl LinearSoftmax {
 }
 
 struct LinearSvmOvr {
-    w: Vec<Vec<f64>>,
+    w: Vec<f64>, // k_classes × d row-major
     b: Vec<f64>,
+    d: usize,
     k_classes: usize,
 }
 
 impl LinearSvmOvr {
-    fn fit(
-        x: &[Vec<f64>],
+    #[allow(clippy::too_many_arguments)]
+    fn fit_flat(
+        x_flat: &[f64],
         y: &[usize],
-        p: usize,
+        n: usize,
+        d: usize,
         k_classes: usize,
         epochs: usize,
+        batch_size: usize,
         lr: f64,
+        seed: u64,
     ) -> Self {
-        let n = x.len().max(1);
-        let inv_n = 1.0 / (n as f64);
-        let mut w = vec![vec![0.0; p]; k_classes];
+        let mut w = vec![0.0; k_classes * d];
         let mut b = vec![0.0; k_classes];
-        let mut grad_w = vec![0.0; p];
+        if n == 0 || d == 0 || k_classes == 0 {
+            return Self { w, b, d, k_classes };
+        }
+        let bs = batch_size.max(1);
+        let l2_step = 0.5 / (n as f64);
+        let mut grad_w = vec![0.0; k_classes * d];
+        let mut grad_b = vec![0.0; k_classes];
+        let mut order: Vec<usize> = (0..n).collect();
+        let mut rng = StdRng::seed_from_u64(seed);
 
-        for c in 0..k_classes {
-            for ep in 0..epochs {
+        for ep in 0..epochs {
+            order.shuffle(&mut rng);
+            let step = lr / (1.0 + 0.08 * (ep as f64));
+            for batch in order.chunks(bs) {
                 grad_w.fill(0.0);
-                let mut grad_b = 0.0;
-                for (i, row) in x.iter().enumerate() {
-                    let target = if y[i] == c { 1.0 } else { -1.0 };
-                    let mut score = b[c];
-                    for j in 0..p {
-                        score += w[c][j] * row[j];
-                    }
-                    if target * score < 1.0 {
-                        grad_b -= target * inv_n;
-                        for j in 0..p {
-                            grad_w[j] -= target * row[j] * inv_n;
+                grad_b.fill(0.0);
+                let inv_bs = 1.0 / (batch.len() as f64);
+                for &i in batch {
+                    let row = &x_flat[i * d..(i + 1) * d];
+                    let yi = y[i];
+                    for c in 0..k_classes {
+                        let wc = &w[c * d..(c + 1) * d];
+                        let mut score = b[c];
+                        for j in 0..d {
+                            score += wc[j] * row[j];
+                        }
+                        let target = if yi == c { 1.0 } else { -1.0 };
+                        if target * score < 1.0 {
+                            let mult = -target * inv_bs;
+                            grad_b[c] += mult;
+                            let gwc = &mut grad_w[c * d..(c + 1) * d];
+                            for j in 0..d {
+                                gwc[j] += mult * row[j];
+                            }
                         }
                     }
                 }
-                let step = lr / (1.0 + 0.03 * (ep as f64));
-                b[c] -= step * grad_b;
-                for j in 0..p {
-                    w[c][j] -= step * (grad_w[j] + w[c][j] * inv_n);
+                for c in 0..k_classes {
+                    b[c] -= step * grad_b[c];
+                    let wc = &mut w[c * d..(c + 1) * d];
+                    let gwc = &grad_w[c * d..(c + 1) * d];
+                    for j in 0..d {
+                        wc[j] -= step * (gwc[j] + l2_step * wc[j]);
+                    }
                 }
             }
         }
-        Self { w, b, k_classes }
+        Self { w, b, d, k_classes }
     }
 
-    fn predict_proba(&self, row: &[f64]) -> Vec<f64> {
+    fn predict_proba_flat(&self, row: &[f64]) -> Vec<f64> {
         let mut out = vec![0.0; self.k_classes];
         let mut max_s = f64::NEG_INFINITY;
         for c in 0..self.k_classes {
+            let wc = &self.w[c * self.d..(c + 1) * self.d];
             let mut s = self.b[c];
-            for (j, &v) in row.iter().enumerate() {
-                s += self.w[c][j] * v;
+            for (j, &v) in row.iter().take(self.d).enumerate() {
+                s += wc[j] * v;
             }
             out[c] = s;
             if s > max_s {
@@ -1537,7 +1948,7 @@ fn compute_metrics(
 }
 
 struct LedoitWolfPrec {
-    chol_l: Vec<Vec<f64>>,
+    chol_l: Vec<f64>, // p × p flat row-major lower-triangular Cholesky factor
     p: usize,
 }
 
@@ -1625,37 +2036,36 @@ impl LedoitWolfPrec {
             }
         }
 
-        let mut chol = vec![vec![0.0; p]; p];
+        let mut chol = vec![0.0; p * p];
         for j in 0..p {
             for k in 0..=j {
                 let mut s = cov[j][k];
+                let row_j = j * p;
+                let row_k = k * p;
                 for m in 0..k {
-                    s -= chol[j][m] * chol[k][m];
+                    s -= chol[row_j + m] * chol[row_k + m];
                 }
                 if j == k {
-                    chol[j][j] = s.max(1e-8).sqrt();
+                    chol[row_j + j] = s.max(1e-8).sqrt();
                 } else {
-                    chol[j][k] = s / chol[k][k];
+                    chol[row_j + k] = s / chol[row_k + k];
                 }
             }
         }
         Self { chol_l: chol, p }
     }
 
-    fn bilinear_form(&self, a: &[f64], b: &[f64]) -> f64 {
-        let mut ya = vec![0.0; self.p];
-        let mut yb = vec![0.0; self.p];
+    fn solve_lower(&self, v: &[f64]) -> Vec<f64> {
+        let mut y = vec![0.0; self.p];
         for j in 0..self.p {
-            let mut sa = a[j];
-            let mut sb = b[j];
+            let row = &self.chol_l[j * self.p..(j + 1) * self.p];
+            let mut s = v[j];
             for k in 0..j {
-                sa -= self.chol_l[j][k] * ya[k];
-                sb -= self.chol_l[j][k] * yb[k];
+                s -= row[k] * y[k];
             }
-            ya[j] = sa / self.chol_l[j][j];
-            yb[j] = sb / self.chol_l[j][j];
+            y[j] = s / row[j];
         }
-        (0..self.p).map(|j| ya[j] * yb[j]).sum()
+        y
     }
 }
 
@@ -1877,18 +2287,65 @@ fn analyze_single_subject(
         let train_z = std.transform(&train_refs, p);
         let test_z = std.transform(&test_refs, p);
         let y_train: Vec<usize> = train_idx.iter().map(|&i| ds.y[i]).collect();
+        let all_train_pos: Vec<usize> = (0..train_z.len()).collect();
+        let train_col = ColMatrix::from_rows(&train_z, p);
 
-        let rf = CartForest::fit(&train_z, &y_train, p, k, 60, 5, 3, false, &mut rng);
-        let et = CartForest::fit(&train_z, &y_train, p, k, 60, 5, 3, true, &mut rng);
-        let lr = LinearSoftmax::fit(&train_z, &y_train, p, k, 140, 0.25);
-        let svm = LinearSvmOvr::fit(&train_z, &y_train, p, k, 100, 0.12);
+        let rf = CartForest::fit_indexed(
+            &train_col,
+            &y_train,
+            &all_train_pos,
+            k,
+            60,
+            5,
+            3,
+            false,
+            &mut rng,
+        );
+        let et = CartForest::fit_indexed(
+            &train_col,
+            &y_train,
+            &all_train_pos,
+            k,
+            60,
+            5,
+            3,
+            true,
+            &mut rng,
+        );
+        let train_lin_sub = LinearSubspace::fit(&train_z, p, 64);
+        let ld = train_lin_sub.d;
+        let train_lin_flat = train_lin_sub.transform_rows(&train_z);
+        let test_lin_flat = train_lin_sub.transform_rows(&test_z);
+        let lr = LinearSoftmax::fit_flat(
+            &train_lin_flat,
+            &y_train,
+            train_z.len(),
+            ld,
+            k,
+            18,
+            64,
+            0.25,
+            42 + b as u64,
+        );
+        let svm = LinearSvmOvr::fit_flat(
+            &train_lin_flat,
+            &y_train,
+            train_z.len(),
+            ld,
+            k,
+            14,
+            64,
+            0.15,
+            142 + b as u64,
+        );
 
         for (ti, &gi) in test_idx.iter().enumerate() {
             let row_z = &test_z[ti];
+            let row_l = &test_lin_flat[ti * ld..(ti + 1) * ld];
             oof_rf[gi] = rf.predict_proba(row_z);
             oof_et[gi] = et.predict_proba(row_z);
-            oof_lr[gi] = lr.predict_proba(row_z);
-            oof_svm[gi] = svm.predict_proba(row_z);
+            oof_lr[gi] = lr.predict_proba_flat(row_l);
+            oof_svm[gi] = svm.predict_proba_flat(row_l);
             rf.accumulate_tree_shap(row_z, &mut oof_shap[gi]);
         }
     }
@@ -1901,8 +2358,9 @@ fn analyze_single_subject(
     let all_refs: Vec<&Vec<f64>> = ds.x.iter().collect();
     let full_std = Standardizer::fit(&all_refs, p);
     let full_z = full_std.transform(&all_refs, p);
+    let full_col = ColMatrix::from_rows(&full_z, p);
 
-    // Rayon-parallel block permutation test
+    // Rayon-parallel block permutation test with live progress
     let (rf_perm_p, et_perm_p, lr_perm_p, svm_perm_p) = if n_perms > 0 {
         emit_progress(
             base_p + span_p * 0.60,
@@ -1924,6 +2382,15 @@ fn analyze_single_subject(
                 (tr, te)
             })
             .collect();
+        let full_lin_sub = LinearSubspace::fit(&full_z, p, 64);
+        let full_ld = full_lin_sub.d;
+        let full_lin_flat = full_lin_sub.transform_rows(&full_z);
+        let fold_lin_tr: Vec<Vec<f64>> = fold_splits
+            .iter()
+            .map(|(tr_idx, _)| full_lin_sub.transform_indexed(&full_z, tr_idx))
+            .collect();
+        let perm_step = (n_perms / 25).max(1);
+        let done_perms = AtomicUsize::new(0);
 
         let counts: (usize, usize, usize, usize) = (0..n_perms)
             .into_par_iter()
@@ -1943,24 +2410,72 @@ fn analyze_single_subject(
                 let mut p_lr = vec![vec![0.0; k]; n];
                 let mut p_svm = vec![vec![0.0; k]; n];
 
-                for (tr_idx, te_idx) in &fold_splits {
+                for (fi, (tr_idx, te_idx)) in fold_splits.iter().enumerate() {
                     if tr_idx.is_empty() || te_idx.is_empty() {
                         continue;
                     }
-                    let tr_x: Vec<Vec<f64>> = tr_idx.iter().map(|&i| full_z[i].clone()).collect();
                     let tr_y: Vec<usize> = tr_idx.iter().map(|&i| perm_y[i]).collect();
 
-                    let m_rf = CartForest::fit(&tr_x, &tr_y, p, k, 20, 4, 3, false, &mut prng);
-                    let m_et = CartForest::fit(&tr_x, &tr_y, p, k, 20, 4, 3, true, &mut prng);
-                    let m_lr = LinearSoftmax::fit(&tr_x, &tr_y, p, k, 50, 0.35);
-                    let m_svm = LinearSvmOvr::fit(&tr_x, &tr_y, p, k, 40, 0.18);
+                    let m_rf = CartForest::fit_indexed(
+                        &full_col,
+                        &perm_y,
+                        tr_idx,
+                        k,
+                        16,
+                        4,
+                        3,
+                        false,
+                        &mut prng,
+                    );
+                    let m_et = CartForest::fit_indexed(
+                        &full_col,
+                        &perm_y,
+                        tr_idx,
+                        k,
+                        16,
+                        4,
+                        3,
+                        true,
+                        &mut prng,
+                    );
+                    let m_lr = LinearSoftmax::fit_flat(
+                        &fold_lin_tr[fi],
+                        &tr_y,
+                        tr_idx.len(),
+                        full_ld,
+                        k,
+                        6,
+                        64,
+                        0.30,
+                        20_000 + (pi as u64) * 31 + fi as u64,
+                    );
+                    let m_svm = LinearSvmOvr::fit_flat(
+                        &fold_lin_tr[fi],
+                        &tr_y,
+                        tr_idx.len(),
+                        full_ld,
+                        k,
+                        5,
+                        64,
+                        0.20,
+                        30_000 + (pi as u64) * 31 + fi as u64,
+                    );
 
                     for &i in te_idx {
+                        let row_l = &full_lin_flat[i * full_ld..(i + 1) * full_ld];
                         p_rf[i] = m_rf.predict_proba(&full_z[i]);
                         p_et[i] = m_et.predict_proba(&full_z[i]);
-                        p_lr[i] = m_lr.predict_proba(&full_z[i]);
-                        p_svm[i] = m_svm.predict_proba(&full_z[i]);
+                        p_lr[i] = m_lr.predict_proba_flat(row_l);
+                        p_svm[i] = m_svm.predict_proba_flat(row_l);
                     }
+                }
+
+                let done = done_perms.fetch_add(1, Ordering::Relaxed) + 1;
+                if done % perm_step == 0 || done == n_perms {
+                    emit_progress(
+                        base_p + span_p * (0.60 + 0.24 * (done as f64 / n_perms as f64)),
+                        &format!("{}: Block permutations {}/{} (Rayon)…", ds.sub_id, done, n_perms),
+                    );
                 }
 
                 (
@@ -1986,70 +2501,73 @@ fn analyze_single_subject(
     };
 
     emit_progress(
-        base_p + span_p * 0.88,
+        base_p + span_p * 0.85,
         &format!("{}: Computing Ledoit-Wolf Crossnobis RDM, MDS & TreeSHAP stats…", ds.sub_id),
     );
 
-    // Crossnobis RDM & pairwise contrasts
+    // Crossnobis RDM & pairwise contrasts (pre-whiten each class mean once per fold)
     let lw_prec = LedoitWolfPrec::fit_within_state(&full_z, &ds.y, k, p);
+    let mut w_in: Vec<Vec<Option<Vec<f64>>>> = vec![vec![None; k]; active_blocks];
+    let mut w_out: Vec<Vec<Option<Vec<f64>>>> = vec![vec![None; k]; active_blocks];
+    for fold in 0..active_blocks {
+        let mut sum_in = vec![vec![0.0; p]; k];
+        let mut sum_out = vec![vec![0.0; p]; k];
+        let mut cnt_in = vec![0usize; k];
+        let mut cnt_out = vec![0usize; k];
+        for i in 0..n {
+            let c = ds.y[i];
+            if blocks[i] == fold {
+                cnt_in[c] += 1;
+                for j in 0..p {
+                    sum_in[c][j] += full_z[i][j];
+                }
+            } else {
+                cnt_out[c] += 1;
+                for j in 0..p {
+                    sum_out[c][j] += full_z[i][j];
+                }
+            }
+        }
+        for c in 0..k {
+            if cnt_in[c] > 0 && cnt_out[c] > 0 {
+                let ci = cnt_in[c] as f64;
+                let co = cnt_out[c] as f64;
+                for j in 0..p {
+                    sum_in[c][j] /= ci;
+                    sum_out[c][j] /= co;
+                }
+                w_in[fold][c] = Some(lw_prec.solve_lower(&sum_in[c]));
+                w_out[fold][c] = Some(lw_prec.solve_lower(&sum_out[c]));
+            }
+        }
+    }
+
     let mut rdm = vec![vec![0.0; k]; k];
     let mut pairwise_list = Vec::new();
 
     for a in 0..k {
         for b in (a + 1)..k {
-            let mut d2_list = Vec::new();
+            let mut d2_sum = 0.0;
+            let mut d2_cnt = 0usize;
             for fold in 0..active_blocks {
-                let mut a_in = vec![0.0; p];
-                let mut b_in = vec![0.0; p];
-                let mut a_out = vec![0.0; p];
-                let mut b_out = vec![0.0; p];
-                let mut ca_in = 0usize;
-                let mut cb_in = 0usize;
-                let mut ca_out = 0usize;
-                let mut cb_out = 0usize;
-                for i in 0..n {
-                    let is_test = blocks[i] == fold;
-                    if ds.y[i] == a {
-                        if is_test {
-                            ca_in += 1;
-                            for j in 0..p {
-                                a_in[j] += full_z[i][j];
-                            }
-                        } else {
-                            ca_out += 1;
-                            for j in 0..p {
-                                a_out[j] += full_z[i][j];
-                            }
-                        }
-                    } else if ds.y[i] == b {
-                        if is_test {
-                            cb_in += 1;
-                            for j in 0..p {
-                                b_in[j] += full_z[i][j];
-                            }
-                        } else {
-                            cb_out += 1;
-                            for j in 0..p {
-                                b_out[j] += full_z[i][j];
-                            }
-                        }
+                if let (Some(wa_i), Some(wb_i), Some(wa_o), Some(wb_o)) = (
+                    &w_in[fold][a],
+                    &w_in[fold][b],
+                    &w_out[fold][a],
+                    &w_out[fold][b],
+                ) {
+                    let mut dot = 0.0;
+                    for j in 0..p {
+                        dot += (wa_i[j] - wb_i[j]) * (wa_o[j] - wb_o[j]);
                     }
+                    d2_sum += dot;
+                    d2_cnt += 1;
                 }
-                if ca_in == 0 || cb_in == 0 || ca_out == 0 || cb_out == 0 {
-                    continue;
-                }
-                let d_in: Vec<f64> = (0..p)
-                    .map(|j| (a_in[j] / ca_in as f64) - (b_in[j] / cb_in as f64))
-                    .collect();
-                let d_out: Vec<f64> = (0..p)
-                    .map(|j| (a_out[j] / ca_out as f64) - (b_out[j] / cb_out as f64))
-                    .collect();
-                d2_list.push(lw_prec.bilinear_form(&d_in, &d_out));
             }
-            let mean_d2 = if d2_list.is_empty() {
+            let mean_d2 = if d2_cnt == 0 {
                 0.0
             } else {
-                d2_list.iter().sum::<f64>() / (d2_list.len() as f64)
+                d2_sum / (d2_cnt as f64)
             };
             let crossnobis = if mean_d2 >= 0.0 {
                 mean_d2.sqrt()
@@ -2234,6 +2752,16 @@ fn analyze_single_subject(
             pair_indices.push((a, b));
         }
     }
+    let total_pairs = pair_indices.len();
+    let n_pair_trees = if total_pairs > 15 { 24 } else { 40 };
+    let pair_step = (total_pairs / 15).max(1);
+    let done_pairs = AtomicUsize::new(0);
+    if total_pairs > 0 {
+        emit_progress(
+            base_p + span_p * 0.88,
+            &format!("{}: Pairwise transition TreeSHAP 0/{total_pairs}…", ds.sub_id),
+        );
+    }
     let pairwise_results: Vec<(String, Vec<MlFeatureSignature>)> = pair_indices
         .into_par_iter()
         .map(|(a, b)| {
@@ -2243,25 +2771,49 @@ fn analyze_single_subject(
             let mut bin_shap = vec![vec![vec![0.0; p]; 2]; np];
 
             if np >= 4 {
-                let y_bin: Vec<usize> = sub_idx.iter().map(|&i| usize::from(ds.y[i] == a)).collect();
-                let mut prng = StdRng::seed_from_u64(50_000 + (a as u64) * 97 + (b as u64));
-                for fold in 0..active_blocks {
-                    let tr_pos: Vec<usize> = (0..np).filter(|&pi| blocks[sub_idx[pi]] != fold).collect();
-                    let te_pos: Vec<usize> = (0..np).filter(|&pi| blocks[sub_idx[pi]] == fold).collect();
-                    if tr_pos.is_empty() || te_pos.is_empty() {
-                        continue;
-                    }
-                    let tr_refs: Vec<&Vec<f64>> = tr_pos.iter().map(|&pi| &ds.x[sub_idx[pi]]).collect();
-                    let te_refs: Vec<&Vec<f64>> = te_pos.iter().map(|&pi| &ds.x[sub_idx[pi]]).collect();
-                    let std_fold = Standardizer::fit(&tr_refs, p);
-                    let tr_z = std_fold.transform(&tr_refs, p);
-                    let te_z = std_fold.transform(&te_refs, p);
-                    let tr_y: Vec<usize> = tr_pos.iter().map(|&pi| y_bin[pi]).collect();
-                    let rf_bin = CartForest::fit(&tr_z, &tr_y, p, 2, 40, 5, 3, false, &mut prng);
-                    for (ti, &pi) in te_pos.iter().enumerate() {
-                        rf_bin.accumulate_tree_shap(&te_z[ti], &mut bin_shap[pi]);
+                let mut y_bin_full = vec![0usize; n];
+                for &gi in &sub_idx {
+                    if ds.y[gi] == a {
+                        y_bin_full[gi] = 1;
                     }
                 }
+                let mut prng = StdRng::seed_from_u64(50_000 + (a as u64) * 97 + (b as u64));
+                for fold in 0..active_blocks {
+                    let mut tr_global = Vec::with_capacity(np);
+                    let mut te_pairs = Vec::new();
+                    for (pi, &gi) in sub_idx.iter().enumerate() {
+                        if blocks[gi] == fold {
+                            te_pairs.push((pi, gi));
+                        } else {
+                            tr_global.push(gi);
+                        }
+                    }
+                    if tr_global.is_empty() || te_pairs.is_empty() {
+                        continue;
+                    }
+                    let rf_bin = CartForest::fit_indexed(
+                        &full_col,
+                        &y_bin_full,
+                        &tr_global,
+                        2,
+                        n_pair_trees,
+                        5,
+                        3,
+                        false,
+                        &mut prng,
+                    );
+                    for (pi, gi) in te_pairs {
+                        rf_bin.accumulate_tree_shap(&full_z[gi], &mut bin_shap[pi]);
+                    }
+                }
+            }
+
+            let done = done_pairs.fetch_add(1, Ordering::Relaxed) + 1;
+            if total_pairs > 0 && (done % pair_step == 0 || done == total_pairs) {
+                emit_progress(
+                    base_p + span_p * (0.88 + 0.09 * (done as f64 / total_pairs as f64)),
+                    &format!("{}: Pairwise transition TreeSHAP {done}/{total_pairs}…", ds.sub_id),
+                );
             }
 
             let mut p_vals = vec![1.0; p];
@@ -2904,5 +3456,56 @@ mod tests {
         assert_eq!(sub.n_features, 8); // 3 windows * 2 regions (Alpha) + 1 window * 2 regions (DFA)
         assert!(sub.models[0].balanced_accuracy > 0.85);
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_rust_ml_shap_high_dim_many_states_fast_perms() {
+        // Simulates P=600, N=600, K=10 states, 200 permutations in single-subject dataset
+        let p = 600usize;
+        let k = 10usize;
+        let per_state = 60usize;
+        let n = k * per_state;
+        let mut x = Vec::with_capacity(n);
+        let mut y = Vec::with_capacity(n);
+        let mut rng = StdRng::seed_from_u64(777);
+
+        for s in 0..k {
+            for _ in 0..per_state {
+                let mut row = Vec::with_capacity(p);
+                for j in 0..p {
+                    let signal = if j / 6 == s { 1.4 } else { 0.0 };
+                    row.push(signal + (rng.gen::<f64>() - 0.5) * 0.8);
+                }
+                x.push(row);
+                y.push(s);
+            }
+        }
+
+        let ds = ExtractedDataset {
+            sub_id: "HighDim10".to_string(),
+            x,
+            y,
+            state_names: (0..k).map(|s| format!("State{s:02}")).collect(),
+            feature_names: (0..p).map(|j| format!("Feat_{j:03}")).collect(),
+            feature_regions: (0..p)
+                .map(|j| ["Frontal", "Central", "Parietal", "Occipital"][j % 4].to_string())
+                .collect(),
+            feature_families: vec!["Oscillatory_PSD".to_string(); p],
+        };
+
+        let t0 = Instant::now();
+        let res = analyze_single_subject(&ds, 5, 200, 0.2, 0.72);
+        let dt = t0.elapsed().as_secs_f64();
+
+        assert!(dt < 15.0, "High-dim 200-perm test took {dt:.2}s (expected < 15s)");
+        assert_eq!(res.n_epochs, n);
+        assert_eq!(res.n_features, p);
+        assert_eq!(res.models.len(), 4);
+        for m in &res.models {
+            assert!(m.balanced_accuracy.is_finite() && m.balanced_accuracy > 0.70);
+            assert!(m.macro_ovr_auc.is_finite() && m.macro_ovr_auc > 0.85);
+            let pv = m.block_perm_p.expect("block_perm_p present");
+            assert!(pv.is_finite() && pv > 0.0 && pv <= 0.05, "{} perm p={pv}", m.model);
+        }
     }
 }

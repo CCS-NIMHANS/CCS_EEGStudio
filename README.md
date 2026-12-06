@@ -16,13 +16,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Latest release v1.2.73" src="https://img.shields.io/badge/Release-v1.2.73-2563eb"></a>
+  <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Latest release v1.2.74" src="https://img.shields.io/badge/Release-v1.2.74-2563eb"></a>
   <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/actions/workflows/build.yml"><img alt="Build desktop apps" src="https://github.com/CCS-NIMHANS/CCS_EEGStudio/actions/workflows/build.yml/badge.svg"></a>
   <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Download for macOS, Windows, and Linux" src="https://img.shields.io/badge/Downloads-macOS%20%7C%20Windows%20%7C%20Linux-16a34a"></a>
 </p>
 
 <p align="center">
-  <b>Current version: 1.2.73</b> ·
+  <b>Current version: 1.2.74</b> ·
   <a href="docs/wiki/Home.md"><b>Visual Wiki</b></a> ·
   <a href="CHANGELOG.md"><b>Release Notes</b></a> ·
   <a href="docs/methods_and_validation.md"><b>Methods &amp; Validation</b></a> ·
@@ -76,12 +76,19 @@ Non-admin users can install/update per-user without `sudo` (see [Server Controls
 
 ---
 
-## What's new in v1.2.73
+## What's new in v1.2.74
+
+- **Fast ML Block Permutations & Live Progress.** Eliminated the `63%` permutation stall on high-dimensional multi-window datasets (`1s`–`16s` across 10+ states) using column-major 1-pass histogram CART trees, an orthonormal randomized PCA subspace with flat mini-batch SGD for `LogReg_L2` / `LinearSVM`, pre-whitened Crossnobis RDM, and live Rayon progress updates across permutations and pairwise TreeSHAP (~3 s for 11 recordings & 500 permutations).
+
+<details>
+<summary><b>Previously in v1.2.73</b></summary>
 
 - **Native Rust + Dart ML, TreeSHAP & Crossnobis State Analysis.** Run state decoding, out-of-sample TreeSHAP, single/multi-subject common-scale 2D Metric MDS, Concentric-Ring Polar Impact profiles, and interactive **All Features** inspection natively without Python or Matplotlib. Automatically uses all extracted time windows (`[1s]`, `[2s]`, `[4s]`, `[8s]`, `[16s]`) and supports one-click **Reload Existing / Load Saved…** for previously saved runs.
 - **Faster Feature Plots & Reliable Multi-Window Switching.** Native Rust CSV parsing and State Dynamics computation accelerate loading, keep `.ccsanalysis` metadata intact, show readable event marker labels and live progress indicators, and let you switch `Feature` and `Extraction window` anytime without stalling.
 - **External Marker Import & Alignment.** Use **Import / Align Markers** in the EEG viewer to import CSV/TSV/XLSX event tables with PsychoPy/E-Prime/custom alignment and time-unit conversion.
 - **Individuals QC, Factor Spreadsheet & Store Update Routing.** Inspect/exclude individual participants in Grand Average, edit factor tables in an inline **Spreadsheet** tab, pick explicit `Cond B − Cond A` differences in Grouped ERP Figure Studio, and update seamlessly via Microsoft Store or verified GitHub Releases.
+
+</details>
 
 <details>
 <summary><b>Previously in v1.2.72</b></summary>

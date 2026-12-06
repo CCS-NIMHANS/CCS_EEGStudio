@@ -523,4 +523,78 @@ void main() {
       await tmpDir.delete(recursive: true);
     }
   });
+
+  test('Rust ML & TreeSHAP runs 11-recording multi-window 500-perm Girish/Testbin fast without 63% stall', () async {
+    const dirPath = '/Users/arunsasidharan/EEGdata/EEG_analysis_demo/Girish/Testbin';
+    final dir = Directory(dirPath);
+    if (!dir.existsSync()) {
+      return;
+    }
+    final files = dir
+        .listSync()
+        .whereType<File>()
+        .map((f) => f.path)
+        .where((p) => p.endsWith('.features.csv'))
+        .toList()
+      ..sort();
+    if (files.length < 11) {
+      return;
+    }
+
+    final tmpDir = await Directory.systemTemp.createTemp('ml_shap_girish_11rec_');
+    final progressTicks = <(double, String)>[];
+    try {
+      final inputs = <MlSubjectRecordingInput>[];
+      for (var i = 0; i < files.length; i++) {
+        inputs.add(
+          MlSubjectRecordingInput(
+            subId: 'Girish',
+            csvPath: files[i],
+            markers: const [],
+            segments: [
+              MlSegmentSpec(
+                state: 'State${(i + 1).toString().padLeft(2, '0')}',
+                mode: 'manual',
+                startS: 10.0,
+                endS: 115.0,
+              ),
+            ],
+          ),
+        );
+      }
+
+      final res = await MlShapJobRunner.runNativeJob(
+        analysisMode: 'single_subject',
+        outputDir: tmpDir.path,
+        spatialMode: '4_region',
+        nBlocks: 5,
+        nPerms: 500,
+        inputs: inputs,
+        onProgress: (p, msg) => progressTicks.add((p, msg)),
+      );
+
+      expect(res.subjects, hasLength(1));
+      final sub = res.subjects.first;
+      expect(sub.states, hasLength(files.length));
+      expect(sub.nFeatures, greaterThan(1000));
+      expect(res.elapsedS, lessThan(30.0));
+      for (final m in sub.models) {
+        expect(m.balancedAccuracy.isFinite, isTrue);
+        expect(m.macroOvrAuc.isFinite, isTrue);
+        expect(m.blockPermP, isNotNull);
+        expect(m.blockPermP!.isFinite, isTrue);
+      }
+      final permUpdates = progressTicks
+          .where((e) => e.$2.contains('Block permutations'))
+          .toList();
+      expect(
+        permUpdates.length,
+        greaterThanOrEqualTo(5),
+        reason: 'Permutation progress should stream smoothly instead of sticking at 63%',
+      );
+      expect(progressTicks.any((e) => e.$1 > 0.70), isTrue);
+    } finally {
+      await tmpDir.delete(recursive: true);
+    }
+  });
 }
