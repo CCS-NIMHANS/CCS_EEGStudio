@@ -1391,37 +1391,175 @@ class _ErpGroupFigureStudioState extends State<ErpGroupFigureStudio> {
                           ),
                         ],
                         if ((mode == 'erp' || isTopoMode) &&
-                            plotDifferences &&
-                            differencePairs.isNotEmpty) ...[
+                            conditions.length >= 2) ...[
                           const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                               Text(
-                                'Difference waveforms:',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: CcsTheme.resolve(CcsTheme.textSecondary),
-                                ),
-                              ),
-                              for (final p in differencePairs)
-                                InputChip(
-                                  visualDensity: VisualDensity.compact,
-                                  label: Text(
-                                    '${widget.config.levelLabel('Condition', p[0])} − ${widget.config.levelLabel('Condition', p[1])}',
-                                    style: const TextStyle(fontSize: 11),
+                          Builder(
+                            builder: (context) {
+                              final bVal = conditions.contains(conditionB)
+                                  ? conditionB!
+                                  : (differencePairs.isNotEmpty
+                                        ? differencePairs.first[0]
+                                        : conditions[1]);
+                              final aVal = conditions.contains(conditionA) &&
+                                      conditionA != bVal
+                                  ? conditionA!
+                                  : (differencePairs.isNotEmpty &&
+                                          differencePairs.first[1] != bVal
+                                        ? differencePairs.first[1]
+                                        : conditions.firstWhere(
+                                            (c) => c != bVal,
+                                          ));
+                              return Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    'Difference waveforms:',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: CcsTheme.resolve(
+                                        CcsTheme.textSecondary,
+                                      ),
+                                    ),
                                   ),
-                                  selected: true,
-                                  onDeleted: differencePairs.length > 1
-                                      ? () => _setStudioState(
-                                          () => differencePairs.remove(p),
-                                        )
-                                      : null,
-                                ),
-                            ],
+                                  SizedBox(
+                                    width: 145,
+                                    child: DropdownButtonFormField<String>(
+                                      initialValue: bVal,
+                                      isExpanded: true,
+                                      isDense: true,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Cond B',
+                                        isDense: true,
+                                        contentPadding: EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 6,
+                                        ),
+                                        border: OutlineInputBorder(),
+                                      ),
+                                      items: [
+                                        for (final c in conditions)
+                                          DropdownMenuItem(
+                                            value: c,
+                                            child: Text(
+                                              widget.config.levelLabel(
+                                                'Condition',
+                                                c,
+                                              ),
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                      onChanged: busy
+                                          ? null
+                                          : (v) {
+                                              if (v == null) return;
+                                              _setStudioState(() {
+                                                if (v == aVal) {
+                                                  conditionA = bVal;
+                                                }
+                                                conditionB = v;
+                                              });
+                                            },
+                                    ),
+                                  ),
+                                  const Text(
+                                    '−',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: 145,
+                                    child: DropdownButtonFormField<String>(
+                                      initialValue: aVal,
+                                      isExpanded: true,
+                                      isDense: true,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Cond A',
+                                        isDense: true,
+                                        contentPadding: EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 6,
+                                        ),
+                                        border: OutlineInputBorder(),
+                                      ),
+                                      items: [
+                                        for (final c in conditions)
+                                          DropdownMenuItem(
+                                            value: c,
+                                            child: Text(
+                                              widget.config.levelLabel(
+                                                'Condition',
+                                                c,
+                                              ),
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                      onChanged: busy
+                                          ? null
+                                          : (v) {
+                                              if (v == null) return;
+                                              _setStudioState(() {
+                                                if (v == bVal) {
+                                                  conditionB = aVal;
+                                                }
+                                                conditionA = v;
+                                              });
+                                            },
+                                    ),
+                                  ),
+                                  OutlinedButton.icon(
+                                    onPressed: busy || bVal == aVal
+                                        ? null
+                                        : () => _setStudioState(() {
+                                            final exists = differencePairs.any(
+                                              (p) =>
+                                                  p.length >= 2 &&
+                                                  p[0] == bVal &&
+                                                  p[1] == aVal,
+                                            );
+                                            if (!exists) {
+                                              differencePairs.add([bVal, aVal]);
+                                            }
+                                            if (!plotDifferences) {
+                                              plotDifferences = true;
+                                              includeConditionErps = true;
+                                            }
+                                          }),
+                                    icon: const Icon(Icons.add, size: 14),
+                                    label: const Text(
+                                      'Add difference to plot',
+                                      style: TextStyle(fontSize: 11),
+                                    ),
+                                  ),
+                                  if (plotDifferences)
+                                    for (final p in differencePairs)
+                                      InputChip(
+                                        visualDensity: VisualDensity.compact,
+                                        label: Text(
+                                          '${widget.config.levelLabel('Condition', p[0])} − ${widget.config.levelLabel('Condition', p[1])}',
+                                          style: const TextStyle(fontSize: 11),
+                                        ),
+                                        selected: true,
+                                        onDeleted: differencePairs.length > 1
+                                            ? () => _setStudioState(
+                                                () => differencePairs.remove(p),
+                                              )
+                                            : null,
+                                      ),
+                                ],
+                              );
+                            },
                           ),
                         ],
                         if (facet != null &&

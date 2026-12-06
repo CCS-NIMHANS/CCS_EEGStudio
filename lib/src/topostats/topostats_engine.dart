@@ -1,3 +1,4 @@
+import '../extraction_service.dart';
 import '../recording_subject.dart';
 import '../feature_events.dart' show readFeatureEvents;
 // lib/src/topostats/topostats_engine.dart
@@ -647,7 +648,8 @@ double _toNumeric(String s) {
 
 /// Reads extraction window sizes without parsing the feature values.
 List<double> featureAnalysisWindowLengths(String path) {
-  final column = readCsvHeader(path).indexOf('Analysis_Window_s');
+  final header = readCsvHeader(path);
+  final column = header.indexOf('Analysis_Window_s');
   if (column < 0) return const [];
   final sidecar = File('$path.ccsanalysis');
   if (sidecar.existsSync()) {
@@ -664,18 +666,71 @@ List<double> featureAnalysisWindowLengths(String path) {
     }
   }
   final values = <double>{};
-  final bytes = File(path).readAsBytesSync();
-  var start = 0;
-  for (var end = 0; end <= bytes.length; end++) {
-    if (end < bytes.length && bytes[end] != 10) continue;
-    if (end > start) {
-      final row = splitFeatureCsvLine(String.fromCharCodes(bytes, start, end));
-      if (column < row.length) {
-        final value = double.tryParse(row[column].trim());
-        if (value != null && value.isFinite && value > 0) values.add(value);
+  final raf = File(path).openSync();
+  try {
+    final len = raf.lengthSync();
+    final isLastCol = column == header.length - 1;
+    var carry = <int>[];
+    var skippedHeader = false;
+    var offset = 0;
+    const chunkSize = 256 * 1024;
+    while (offset < len) {
+      final chunk = raf.readSync(chunkSize);
+      if (chunk.isEmpty) break;
+      offset += chunk.length;
+      final isEof = offset >= len;
+
+      var lineStart = 0;
+      for (var i = 0; i < chunk.length; i++) {
+        if (chunk[i] != 10) continue;
+        final bytes = carry.isEmpty
+            ? Uint8List.sublistView(chunk, lineStart, i)
+            : (Uint8List(carry.length + (i - lineStart))
+              ..setAll(0, carry)
+              ..setAll(carry.length, Uint8List.sublistView(chunk, lineStart, i)));
+        carry = <int>[];
+        lineStart = i + 1;
+        if (!skippedHeader) {
+          skippedHeader = true;
+          continue;
+        }
+        if (bytes.isEmpty) continue;
+        final line = String.fromCharCodes(bytes).trim();
+        if (line.isEmpty) continue;
+        final rawVal = isLastCol
+            ? line.substring(line.lastIndexOf(',') + 1).trim()
+            : () {
+                final row = splitFeatureCsvLine(line);
+                return column < row.length ? row[column].trim() : '';
+              }();
+        final v = double.tryParse(rawVal);
+        if (v != null && v.isFinite && v > 0) values.add(v);
+      }
+      if (lineStart < chunk.length) {
+        final tail = Uint8List.sublistView(chunk, lineStart);
+        if (isEof) {
+          final combined = carry.isEmpty ? tail : [...carry, ...tail];
+          if (skippedHeader && combined.isNotEmpty) {
+            final line = String.fromCharCodes(combined).trim();
+            if (line.isNotEmpty) {
+              final rawVal = isLastCol
+                  ? line.substring(line.lastIndexOf(',') + 1).trim()
+                  : () {
+                      final row = splitFeatureCsvLine(line);
+                      return column < row.length ? row[column].trim() : '';
+                    }();
+              final v = double.tryParse(rawVal);
+              if (v != null && v.isFinite && v > 0) values.add(v);
+            }
+          }
+          carry = <int>[];
+        } else {
+          carry = carry.isEmpty ? List<int>.from(tail) : [...carry, ...tail];
+        }
       }
     }
-    start = end + 1;
+  } finally {
+    raf.closeSync();
   }
   return values.toList()..sort();
 }
@@ -688,15 +743,101 @@ class ParsedSession {
     this.epochs,
     this.values, [
     this.epochEndSeconds = const {},
+    this.events,
   ]);
   final Map<int, double> epochEndSeconds;
   final String path;
+  final List<Map<String, dynamic>>? events;
 
   /// feature -> sorted epoch numbers (after dropping all-NaN epochs).
   final Map<String, List<int>> epochs;
 
   /// feature -> row-major matrix (epochs x channels).
   final Map<String, Float64List> values;
+}
+
+/// Parses multiple feature CSVs in parallel inside compiled Rust (`ccs-eeg-engine`,
+/// `job_type: "parse_feature_csvs"`), extracting requested features AND events
+/// in a single streaming pass. Returns null if engine binary is unavailable.
+Map<String, ParsedSession>? parseFeatureCsvsViaRustSync({
+  required List<String> files,
+  required List<String> features,
+  required List<String> channels,
+  double? analysisWindowSeconds,
+}) {
+  if (files.isEmpty || features.isEmpty || channels.isEmpty) return null;
+  late String engine;
+  try {
+    engine = ExtractionService.findEngine();
+  } catch (_) {
+    return null;
+  }
+  final tmpDir = Directory.systemTemp.createTempSync('ccs_rust_parse_');
+  try {
+    final jobFile = File('${tmpDir.path}${Platform.pathSeparator}parse_job.json');
+    jobFile.writeAsStringSync(
+      jsonEncode({
+        'job_type': 'parse_feature_csvs',
+        'files': files,
+        'features': features,
+        'channels': channels,
+        'analysis_window_seconds': ?analysisWindowSeconds,
+      }),
+    );
+    final res = Process.runSync(
+      engine,
+      [jobFile.path],
+      stdoutEncoding: const Utf8Codec(allowMalformed: true),
+      stderrEncoding: const Utf8Codec(allowMalformed: true),
+    );
+    if (res.exitCode != 0) return null;
+    final outText = '${res.stdout}'.trim();
+    if (outText.isEmpty) return null;
+    final decoded = jsonDecode(outText) as Map<String, dynamic>;
+    final rawSessions = decoded['sessions'] as List? ?? const [];
+    final out = <String, ParsedSession>{};
+    final nCh = channels.length;
+    for (final item in rawSessions) {
+      final m = Map<String, dynamic>.from(item as Map);
+      final p = '${m['path'] ?? ''}';
+      final epochsOut = <String, List<int>>{};
+      final rawEpochs = (m['epochs'] as Map?) ?? const {};
+      for (final e in rawEpochs.entries) {
+        epochsOut['${e.key}'] = [for (final v in (e.value as List)) (v as num).toInt()];
+      }
+      final valuesOut = <String, Float64List>{};
+      final rawValues = (m['values'] as Map?) ?? const {};
+      for (final e in rawValues.entries) {
+        final list = e.value as List;
+        final buf = Float64List(list.length);
+        for (var i = 0; i < list.length; i++) {
+          final v = list[i];
+          buf[i] = v == null ? double.nan : (v as num).toDouble();
+        }
+        valuesOut['${e.key}'] = buf;
+      }
+      final epEnd = <int, double>{};
+      final rawEnd = (m['epoch_end_seconds'] as Map?) ?? const {};
+      for (final e in rawEnd.entries) {
+        final k = int.tryParse('${e.key}');
+        if (k != null && e.value is num) epEnd[k] = (e.value as num).toDouble();
+      }
+      final rawEvents = (m['events'] as List?) ?? const [];
+      final events = [
+        for (final ev in rawEvents) Map<String, dynamic>.from(ev as Map),
+      ];
+      if (p.isNotEmpty && nCh > 0) {
+        out[p] = ParsedSession(p, epochsOut, valuesOut, epEnd, events);
+      }
+    }
+    return out.length == files.length ? out : null;
+  } catch (_) {
+    return null;
+  } finally {
+    try {
+      tmpDir.deleteSync(recursive: true);
+    } catch (_) {}
+  }
 }
 
 /// Parses [path] extracting [features] only. Works on raw bytes so large
@@ -1205,7 +1346,7 @@ TopoStatsResult computeTopoStats({
   final sessions = <TopoSession>[
     for (var i = 0; i < files.length; i++)
       TopoSession(
-        events: readFeatureEvents(files[i]),
+        events: parsed?[files[i]]?.events ?? readFeatureEvents(files[i]),
         name: segNames[i],
         path: files[i],
         tMin: sessT[i],

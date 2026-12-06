@@ -15,9 +15,11 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'filtered_file_picker.dart';
+import 'topostats/topostats_engine.dart' show readCsvHeader;
 import 'package:flutter/material.dart';
 
 import 'feature_plotter.dart';
+import 'ml_shap_workbench.dart';
 
 // ── Design tokens (match app.dart) ────────────────────────────────────────
 const _bg = Color(0xFFF8F9FB);
@@ -91,11 +93,8 @@ class _PlotDialogState extends State<PlotDialog> {
       try {
         final f = File(path);
         if (!f.existsSync()) continue;
-        final lines = f.readAsLinesSync();
-        if (lines.isEmpty) continue;
-        final firstLine = lines.first;
-        for (final col in firstLine.split(',')) {
-          final c = col.trim().replaceAll('"', '');
+        for (final col in readCsvHeader(path)) {
+          final c = col.trim();
           if (!skipCols.contains(c) && c.isNotEmpty) {
             found.add(c);
           }
@@ -223,6 +222,13 @@ class _PlotDialogState extends State<PlotDialog> {
           ],
         ),
         actions: [
+          TextButton.icon(
+            icon: const Icon(Icons.psychology_outlined, size: 14),
+            label: const Text('ML & SHAP Analysis…'),
+            onPressed: _running
+                ? null
+                : () => showMlShapWorkbench(context, initialCsvPaths: _csvPaths),
+          ),
           if (_savedPaths.isNotEmpty)
             TextButton.icon(
               icon: const Icon(Icons.folder_open, size: 14),

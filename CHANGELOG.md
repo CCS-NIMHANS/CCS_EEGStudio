@@ -4,6 +4,35 @@ All notable CCS EEG Studio changes are documented here. Version headings are
 also the source for GitHub Release notes, so a tagged release is rejected when
 its matching section is missing.
 
+## [1.2.73]
+
+### Native Rust + Dart ML, Out-of-Sample TreeSHAP & Crossnobis State Analysis
+
+- Implemented a pure Rust computation backend (`ccs-eeg-engine run_ml_shap`) and native Dart visualization suite integrated into the Plots & Report ML dock and standalone ML & SHAP workbench—requiring zero Python or Matplotlib dependencies.
+- Automatically ingests all extraction durations (`[1s]`, `[2s]`, `[4s]`, `[8s]`, `[16s]`, etc.) as distinct features when multi-window feature CSVs are analyzed, with interactive window filtering in results.
+- Added spacious, scrollable publication charts: Consensus & Confusion Matrix, Out-of-Sample TreeSHAP (with interactive Top-N selector, searchable/filterable **All Features** table, and Key Transition Markers), single- and multi-subject common-scale 2D Metric Crossnobis MDS, Concentric-Ring Polar Impact Profiles, and Region × Feature Family matrices, with PNG export.
+- Added one-click reload of previously saved ML & SHAP analyses (`Load Saved…`, auto-detected `Reload Existing` / `Reload Saved Results`), saving `segments_config.json` alongside `summary.json` so marked segments and figures reopen without recomputing.
+
+### Faster Feature CSV Loading, Multi-Window Switching & Responsive UI
+
+- Moved feature CSV parsing and State Dynamics computation to native Rust with streaming header and extraction-window discovery, cutting multi-recording load times and preserving `.ccsanalysis` sidecars across pooled CSV splits.
+- Fixed feature and extraction-window switching in **Plots & Report** so changing `Feature`, `Extraction window`, or toolbar `<` / `>` chevrons cancels in-flight compute jobs cleanly, falls back to the union of available windows for mixed-window sets, and keeps the `Extraction window` selector visible.
+- Improved event marker label visibility on feature plots, added live progress indicators across loading and analysis steps, and fixed layout width and scroll controller issues when expanding the ML dock.
+
+### External Marker Import & Alignment
+
+- Added **Import / Align Markers** in the EEG viewer supporting CSV, TSV, and XLSX event tables, time-unit conversion (`s`, `ms`, `samples`), PsychoPy/E-Prime/custom alignment presets, and merge or replace marker injection into recordings.
+
+### ERP Review & Group Statistics Enhancements
+
+- Added an **Individuals QC** view in Grand Average for stacked butterfly and ERPimage inspection, metric-based sorting, and interactive participant exclusion.
+- Added an inline **Spreadsheet** tab in Factor Grouping Designer (add/delete/fill columns, clipboard paste, and CSV export) and explicit `Cond B − Cond A` selectors in Grouped ERP Figure Studio.
+
+### Desktop Updates & Microsoft Store Support
+
+- Updated `UpdateChecker` to detect Microsoft Store (`WindowsApps`) installations and open Microsoft Store updates, while direct `.exe` installations continue using SHA-256-verified GitHub installers with Windows SmartScreen guidance.
+- Updated CI packaging to upload `CCSEEGStudio-windows-msix-store` as a dedicated Microsoft Store artifact and updated `CODE_SIGNING_POLICY.md`.
+
 ## [1.2.72]
 
 ### ERP review and repeated sessions

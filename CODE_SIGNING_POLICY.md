@@ -2,25 +2,26 @@
 
 This policy documents how official binary releases of **CCS EEG Studio** (`https://github.com/CCS-NIMHANS/CCS_EEGStudio`) are built, verified, and code-signed for distribution under the **MIT License** ([LICENSE](LICENSE)).
 
-## Attribution
-
-> Free code signing provided by SignPath.io, certificate by SignPath Foundation.
-
 ## Platform Signing Overview
 
 | Platform | Signing Authority / Mechanism | Scope |
 | :--- | :--- | :--- |
-| **Windows** (`.exe` app binaries, bundled `.dll`s, Inno Setup installer) | **SignPath Foundation** (`SignPath.io` open-source Authenticode EV certificate) | Provides a verified Authenticode publisher signature when SignPath is configured |
+| **Windows (Microsoft Store `.msix`)** | **Microsoft Store** (signed upon Partner Center certification) | Recommended signed Windows install; delivers automatic Store updates without SmartScreen warnings |
+| **Windows (GitHub `.exe` installer)** | Unsigned Inno Setup installer verified via GitHub Release `SHA256SUMS.txt` | Used for direct GitHub downloads and in-app updates for existing `.exe` installations |
 | **macOS** (`.app` inside `.zip` & `.dmg`) | **Apple Developer ID Application** (Team `Y445J7MR4Q` — Arun Sasidharan) + **Hardened Runtime** + **Apple Notarization** & stapling | Eliminates macOS Gatekeeper quarantine warnings without requiring terminal commands |
 | **Linux** (`.deb`, `.rpm`, `.tar.gz`) | GitHub Release `SHA256SUMS.txt` checksums verified in CI | Reproducible static musl engine + AlmaLinux 9 Docker RPM smoke check |
 
 ## Configure Windows Signing
 
-The GitHub installer and the in-app updater use the Inno Setup EXE. Microsoft Partner Center signs the MSIX after Microsoft Store certification. For the GitHub EXE, use the repository's SignPath integration. [Microsoft code signing options](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options)
+Windows offers two complementary distribution paths: [Microsoft code signing options](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options).
 
-1. In SignPath, connect this repository as a trusted GitHub build system. Configure the `ccs-eeg-studio` project with a `release-signing` policy and the `app-binaries` and `installer` artifact configurations. Grant the automation account permission to submit to that policy. [SignPath GitHub setup](https://docs.signpath.io/trusted-build-systems/github)
-2. In the repository's **Settings → Secrets and variables → Actions**, add `SIGNPATH_API_TOKEN` and `SIGNPATH_ORG_ID` as repository secrets. Use the SignPath submitter token and SignPath organization ID. [Repository Actions secrets](https://github.com/CCS-NIMHANS/CCS_EEGStudio/settings/secrets/actions)
-3. Run **Build desktop apps** from the Actions tab using **Run workflow** to exercise signing on a maintainer-selected ref. Approve the SignPath requests if the policy requires approval. Check that **Verify and stage signed Windows installer** completes and logs `Installer signature status: Valid` before tagging the next release.
+1. **Microsoft Store (primary signed Windows distribution):**
+   - Ensure the repository secrets `MS_STORE_IDENTITY_NAME`, `MS_STORE_PUBLISHER_ID`, and `MS_STORE_PUBLISHER_DISPLAY_NAME` match Partner Center **Product management → Product Identity**.
+   - Every **Build desktop apps** workflow run builds `CCSEEGStudio-windows-x64.msix` and uploads it as the `CCSEEGStudio-windows-msix-store` workflow artifact (90-day retention). Download that artifact from the Actions run and upload it in Microsoft Partner Center for Store certification and signing.
+   - Store installations automatically detect the `WindowsApps` package location and direct in-app update checks to the Microsoft Store rather than downloading the GitHub `.exe`.
+2. **GitHub `.exe` installer (direct download & legacy `.exe` updater):**
+   - `CCSEEGStudio-Installer.exe` remains published on GitHub Releases with `SHA256SUMS.txt` checksums so existing `.exe` users can continue using **Updates → Download & update** seamlessly.
+   - Optional future Authenticode signing: if an Authenticode certificate or SignPath project (`ccs-eeg-studio`, `release-signing`, `app-binaries`, `installer`) is configured later, add `SIGNPATH_API_TOKEN` and `SIGNPATH_ORG_ID` in [Repository Actions secrets](https://github.com/CCS-NIMHANS/CCS_EEGStudio/settings/secrets/actions); the CI workflow automatically signs and verifies the `.exe` when both secrets are present.
 
 ## Build Environment & Trust Model
 

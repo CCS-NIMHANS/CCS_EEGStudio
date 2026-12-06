@@ -760,9 +760,10 @@ pub fn run(job: &Job) -> Result<StateDynamicsResult, String> {
         let epoch_col = header.iter().position(|h| h == "Epoch").ok_or("Missing Epoch column")?;
         let tstart_col = header.iter().position(|h| h == "epoch_start_s").ok_or("Missing epoch_start_s")?;
         let tend_col = header.iter().position(|h| h == "epoch_end_s");
+        let win_col = header.iter().position(|h| h.eq_ignore_ascii_case("Analysis_Window_s"));
         let ev_col = header.iter().position(|h| h == "event_markers");
 
-        // Parse rows grouped by epoch
+        // Parse rows grouped by (win_ms, epoch)
         struct Row {
             chan: String,
             epoch: usize,
@@ -772,7 +773,7 @@ pub fn run(job: &Job) -> Result<StateDynamicsResult, String> {
             vals: HashMap<String, f64>,
         }
 
-        let mut rows_by_epoch: BTreeMap<usize, Vec<Row>> = BTreeMap::new();
+        let mut rows_by_win_epoch: BTreeMap<i64, BTreeMap<usize, Vec<Row>>> = BTreeMap::new();
         for line in lines {
             if line.trim().is_empty() {
                 continue;
@@ -784,40 +785,75 @@ pub fn run(job: &Job) -> Result<StateDynamicsResult, String> {
             let chan = parts[chan_col].trim().to_string();
             let epoch = parts[epoch_col].trim().parse::<usize>().unwrap_or(0);
             let t_start = parts[tstart_col].trim().parse::<f64>().unwrap_or(0.0);
-            let t_end = tend_col.and_then(|c| parts[c].trim().parse::<f64>().ok()).unwrap_or(t_start + job.win_s);
+            let win_s = win_col
+                .and_then(|c| parts[c].trim().parse::<f64>().ok())
+                .filter(|w| w.is_finite() && *w > 0.0)
+                .unwrap_or(0.0);
+            let win_ms = if win_s > 0.0 {
+                (win_s * 1000.0).round() as i64
+            } else {
+                0
+            };
+            let t_end = tend_col
+                .and_then(|c| parts[c].trim().parse::<f64>().ok())
+                .unwrap_or(t_start + if win_s > 0.0 { win_s } else { job.win_s });
             let markers = ev_col.map(|c| parts[c].trim().to_string()).unwrap_or_default();
 
             let mut vals = HashMap::new();
             for (idx, h) in header.iter().enumerate() {
-                if idx != chan_col && idx != epoch_col && idx != tstart_col && Some(idx) != tend_col && Some(idx) != ev_col {
+                if idx != chan_col
+                    && idx != epoch_col
+                    && idx != tstart_col
+                    && Some(idx) != tend_col
+                    && Some(idx) != win_col
+                    && Some(idx) != ev_col
+                {
                     if let Ok(num) = parts[idx].trim().parse::<f64>() {
                         vals.insert(h.clone(), num);
                     }
                 }
             }
 
-            rows_by_epoch.entry(epoch).or_default().push(Row {
-                chan,
-                epoch,
-                t_start,
-                t_end,
-                markers,
-                vals,
-            });
+            rows_by_win_epoch
+                .entry(win_ms)
+                .or_default()
+                .entry(epoch)
+                .or_default()
+                .push(Row {
+                    chan,
+                    epoch,
+                    t_start,
+                    t_end,
+                    markers,
+                    vals,
+                });
         }
+
+        if rows_by_win_epoch.is_empty() {
+            return Err(format!("No valid epoch rows found in {}", file_path));
+        }
+        let win_keys: Vec<i64> = rows_by_win_epoch.keys().copied().collect();
+        let multi_win = win_keys.len() >= 2;
+        let base_win_ms = win_keys
+            .iter()
+            .copied()
+            .find(|&w| w >= 2000)
+            .unwrap_or(win_keys[0]);
 
         if !rois_resolved {
             let mut seen_upper = HashSet::new();
             let mut observed = Vec::new();
             let mut any_scalp_match = false;
-            for ch_rows in rows_by_epoch.values() {
-                for r in ch_rows {
-                    let up = r.chan.to_uppercase();
-                    if chan_to_roi.contains_key(&up) {
-                        any_scalp_match = true;
-                    }
-                    if seen_upper.insert(up) {
-                        observed.push(r.chan.clone());
+            if let Some(base_map) = rows_by_win_epoch.get(&base_win_ms) {
+                for ch_rows in base_map.values() {
+                    for r in ch_rows {
+                        let up = r.chan.to_uppercase();
+                        if chan_to_roi.contains_key(&up) {
+                            any_scalp_match = true;
+                        }
+                        if seen_upper.insert(up) {
+                            observed.push(r.chan.clone());
+                        }
                     }
                 }
             }
@@ -831,7 +867,8 @@ pub fn run(job: &Job) -> Result<StateDynamicsResult, String> {
             rois_resolved = true;
         }
 
-        let n_win = rows_by_epoch.len();
+        let base_epochs = rows_by_win_epoch.get(&base_win_ms).unwrap();
+        let n_win = base_epochs.len();
         let key = format!("R{}", file_idx + 1);
         let label = job.labels.get(file_idx).cloned().unwrap_or_else(|| {
             Path::new(file_path)
@@ -851,15 +888,32 @@ pub fn run(job: &Job) -> Result<StateDynamicsResult, String> {
 
         let disp_band_col = format!("{}_PSD", job.display_band);
 
-        for (_epoch_num, ch_rows) in rows_by_epoch {
-            let t_s = ch_rows.first().map(|r| r.t_start).unwrap_or(0.0);
-            let t_e = ch_rows.first().map(|r| r.t_end).unwrap_or(t_s + job.win_s);
+        // Precompute (t_start, t_end, epoch) spans for every window so alignment is fast
+        let spans_by_win: HashMap<i64, Vec<(f64, f64, usize)>> = win_keys
+            .iter()
+            .map(|&w| {
+                let spans = rows_by_win_epoch[&w]
+                    .iter()
+                    .map(|(&ep, rs)| {
+                        let ts = rs.first().map(|r| r.t_start).unwrap_or(0.0);
+                        let te = rs.first().map(|r| r.t_end).unwrap_or(ts + w as f64 / 1000.0);
+                        (ts, te, ep)
+                    })
+                    .collect();
+                (w, spans)
+            })
+            .collect();
+
+        for (_epoch_num, base_rows) in base_epochs {
+            let t_s = base_rows.first().map(|r| r.t_start).unwrap_or(0.0);
+            let t_e = base_rows.first().map(|r| r.t_end).unwrap_or(t_s + job.win_s);
+            let t_mid = (t_s + t_e) / 2.0;
             t_start_vec.push(t_s);
             t_end_vec.push(t_e);
-            t_center_vec.push((t_s + t_e) / 2.0);
+            t_center_vec.push(t_mid);
 
             // Extract events if present
-            for r in &ch_rows {
+            for r in base_rows {
                 if !r.markers.is_empty() && r.markers != "[]" && r.markers != "\"[]\"" {
                     if let Ok(parsed_events) = serde_json::from_str::<serde_json::Value>(&r.markers) {
                         if let Some(arr) = parsed_events.as_array() {
@@ -880,7 +934,7 @@ pub fn run(job: &Job) -> Result<StateDynamicsResult, String> {
             let mut psd_vals: Vec<f64> = Vec::new();
             let mut repr_val: Option<f64> = None;
             let mut first_val: Option<f64> = None;
-            for r in &ch_rows {
+            for r in base_rows {
                 if let Some(&v) = r.vals.get(&disp_band_col) {
                     psd_vals.push(v);
                     if first_val.is_none() {
@@ -907,183 +961,229 @@ pub fn run(job: &Job) -> Result<StateDynamicsResult, String> {
                 repr_chan_vec.push(0.0);
             }
 
-            // Build features for this window
+            // Build features for this time step across ALL available extraction windows
             let mut win_features = Vec::new();
             let is_first_win = raw_windows.is_empty();
 
-            if job.featureset == "paper" {
-                // 1. PSD for 6 bands
-                for &b in PSD_BANDS {
-                    let col = format!("{}_PSD", b);
-                    let mut roi_sums = vec![0.0; roi_names.len()];
-                    let mut roi_counts = vec![0usize; roi_names.len()];
-                    for r in &ch_rows {
-                        if let Some(&roi_idx) = chan_to_roi.get(&r.chan.to_uppercase()) {
-                            if let Some(&v) = r.vals.get(&col) {
-                                roi_sums[roi_idx] += v.max(1e-10).log10();
-                                roi_counts[roi_idx] += 1;
-                            }
-                        }
+            for &w_ms in &win_keys {
+                let win_suffix = if multi_win {
+                    let w_s = w_ms as f64 / 1000.0;
+                    if (w_s - w_s.round()).abs() < 1e-3 {
+                        format!(" [{}s]", w_s.round() as i64)
+                    } else {
+                        let s = format!("{w_s:.2}");
+                        format!(" [{}s]", s.trim_end_matches('0').trim_end_matches('.'))
                     }
-                    for ri in 0..roi_names.len() {
-                        let avg = if roi_counts[ri] > 0 { roi_sums[ri] / roi_counts[ri] as f64 } else { 0.0 };
-                        win_features.push(avg);
-                        if is_first_win {
-                            feat_defs.push(FeatureDef {
-                                ftype: "PSD".into(),
-                                name: b.into(),
-                                roi: roi_names[ri].clone(),
-                                fname: format!("PSD|{}|{}", b, roi_names[ri]),
-                            });
-                        }
-                    }
-                }
+                } else {
+                    String::new()
+                };
 
-                // 2. Ratios (8 ratios)
-                let ratios = [
-                    ("Theta/Delta", vec!["Theta"], vec!["Delta"]),
-                    ("Alpha/Theta", vec!["Alpha"], vec!["Theta"]),
-                    ("Alpha/Delta", vec!["Alpha"], vec!["Delta"]),
-                    ("Beta/Alpha", vec!["Beta1", "Beta2"], vec!["Alpha"]),
-                    ("Beta/(Theta+Alpha)", vec!["Beta1", "Beta2"], vec!["Theta", "Alpha"]),
-                    ("Gamma/(Alpha+Beta)", vec!["Gamma1"], vec!["Alpha", "Beta1", "Beta2"]),
-                    ("Gamma/Beta", vec!["Gamma1"], vec!["Beta1", "Beta2"]),
-                    ("Beta2/Beta1", vec!["Beta2"], vec!["Beta1"]),
-                ];
-
-                for (rn, num_bands, den_bands) in ratios {
-                    let mut roi_sums = vec![0.0; roi_names.len()];
-                    let mut roi_counts = vec![0usize; roi_names.len()];
-                    for r in &ch_rows {
-                        if let Some(&roi_idx) = chan_to_roi.get(&r.chan.to_uppercase()) {
-                            let mut num_sum = 0.0;
-                            for &nb in &num_bands {
-                                if let Some(&v) = r.vals.get(&format!("{}_PSD", nb)) {
-                                    num_sum += v;
+                let mut ch_rows: Vec<&Row> = Vec::new();
+                if w_ms == base_win_ms {
+                    ch_rows.extend(base_rows.iter());
+                } else {
+                    let w_map = &rows_by_win_epoch[&w_ms];
+                    let spans = &spans_by_win[&w_ms];
+                    if w_ms < base_win_ms {
+                        for &(ts, te, ep) in spans {
+                            let bm = 0.5 * (ts + te);
+                            if bm >= t_s - 1e-6 && bm <= t_e + 1e-6 {
+                                if let Some(rs) = w_map.get(&ep) {
+                                    ch_rows.extend(rs.iter());
                                 }
                             }
-                            let mut den_sum = 0.0;
-                            for &db in &den_bands {
-                                if let Some(&v) = r.vals.get(&format!("{}_PSD", db)) {
-                                    den_sum += v;
+                        }
+                    } else {
+                        for &(ts, te, ep) in spans {
+                            if ts - 1e-6 <= t_mid && t_mid <= te + 1e-6 {
+                                if let Some(rs) = w_map.get(&ep) {
+                                    ch_rows.extend(rs.iter());
                                 }
                             }
-                            if num_sum > 0.0 && den_sum > 0.0 {
-                                roi_sums[roi_idx] += (num_sum / den_sum).log10();
-                                roi_counts[roi_idx] += 1;
-                            }
-                        }
-                    }
-                    for ri in 0..roi_names.len() {
-                        let avg = if roi_counts[ri] > 0 { roi_sums[ri] / roi_counts[ri] as f64 } else { 0.0 };
-                        win_features.push(avg);
-                        if is_first_win {
-                            feat_defs.push(FeatureDef {
-                                ftype: "Ratio".into(),
-                                name: rn.into(),
-                                roi: roi_names[ri].clone(),
-                                fname: format!("Ratio|{}|{}", rn, roi_names[ri]),
-                            });
                         }
                     }
                 }
 
-                // 3. Coherence for 5 bands
-                for &b in COH_BANDS {
-                    let col = format!("conn_coh_{}", b);
-                    let mut roi_sums = vec![0.0; roi_names.len()];
-                    let mut roi_counts = vec![0usize; roi_names.len()];
-                    for r in &ch_rows {
-                        if let Some(&roi_idx) = chan_to_roi.get(&r.chan.to_uppercase()) {
-                            if let Some(&v) = r.vals.get(&col) {
-                                roi_sums[roi_idx] += v;
-                                roi_counts[roi_idx] += 1;
-                            }
-                        }
-                    }
-                    for ri in 0..roi_names.len() {
-                        let avg = if roi_counts[ri] > 0 { roi_sums[ri] / roi_counts[ri] as f64 } else { 0.0 };
-                        win_features.push(avg);
-                        if is_first_win {
-                            feat_defs.push(FeatureDef {
-                                ftype: "Coh".into(),
-                                name: b.into(),
-                                roi: roi_names[ri].clone(),
-                                fname: format!("Coh|{}|{}", b, roi_names[ri]),
-                            });
-                        }
-                    }
-                }
-
-                // 4. MIC for 5 bands (global median)
-                for &b in MIC_BANDS {
-                    let col = format!("conn_mic_{}", b);
-                    let mut vals: Vec<f64> = ch_rows.iter().filter_map(|r| r.vals.get(&col).copied()).collect();
-                    vals.sort_by(|x, y| x.partial_cmp(y).unwrap_or(std::cmp::Ordering::Equal));
-                    let med = if !vals.is_empty() {
-                        vals[vals.len() / 2]
-                    } else {
-                        0.0
-                    };
-                    win_features.push(med);
-                    if is_first_win {
-                        feat_defs.push(FeatureDef {
-                            ftype: "MIC".into(),
-                            name: b.into(),
-                            roi: "Global".into(),
-                            fname: format!("MIC|{}|Global", b),
-                        });
-                    }
-                }
-            } else {
-                // Full feature set
-                let non_feature_cols: HashSet<&str> = [
-                    "Chan", "Epoch", "epoch_label", "filename", "subjid", "sessn", "condn", "bin_idx",
-                    "bin_start_s", "bin_end_s", "mode", "epoch_start_s", "epoch_end_s",
-                    "connectivity_settings", "event_markers",
-                ].into_iter().collect();
-
-                let feature_cols: Vec<&String> = header.iter().filter(|c| !non_feature_cols.contains(c.as_str())).collect();
-                for &col in &feature_cols {
-                    let (family, short_name, is_band) = classify_col(col);
-
-                    if family == "MIC" {
-                        let mut vals: Vec<f64> = ch_rows.iter().filter_map(|r| r.vals.get(col).copied()).collect();
-                        vals.sort_by(|x, y| x.partial_cmp(y).unwrap_or(std::cmp::Ordering::Equal));
-                        let med = if !vals.is_empty() { vals[vals.len() / 2] } else { 0.0 };
-                        win_features.push(med);
-                        if is_first_win {
-                            feat_defs.push(FeatureDef {
-                                ftype: family,
-                                name: short_name.clone(),
-                                roi: "Global".into(),
-                                fname: format!("MIC|{}|Global", short_name),
-                            });
-                        }
-                    } else {
+                if job.featureset == "paper" {
+                    // 1. PSD for 6 bands
+                    for &b in PSD_BANDS {
+                        let col = format!("{}_PSD", b);
                         let mut roi_sums = vec![0.0; roi_names.len()];
                         let mut roi_counts = vec![0usize; roi_names.len()];
-                        for r in &ch_rows {
+                        for &r in &ch_rows {
                             if let Some(&roi_idx) = chan_to_roi.get(&r.chan.to_uppercase()) {
-                                if let Some(&v) = r.vals.get(col) {
-                                    if v.is_finite() {
-                                        let transformed = if is_band { v.max(1e-3).log10() } else { v };
-                                        roi_sums[roi_idx] += transformed;
-                                        roi_counts[roi_idx] += 1;
-                                    }
+                                if let Some(&v) = r.vals.get(&col) {
+                                    roi_sums[roi_idx] += v.max(1e-10).log10();
+                                    roi_counts[roi_idx] += 1;
                                 }
                             }
                         }
                         for ri in 0..roi_names.len() {
-                            let avg = if roi_counts[ri] > 0 { roi_sums[ri] / roi_counts[ri] as f64 } else { f64::NAN };
+                            let avg = if roi_counts[ri] > 0 { roi_sums[ri] / roi_counts[ri] as f64 } else { 0.0 };
                             win_features.push(avg);
                             if is_first_win {
+                                let name = format!("{}{}", b, win_suffix);
                                 feat_defs.push(FeatureDef {
-                                    ftype: family.clone(),
-                                    name: short_name.clone(),
+                                    ftype: "PSD".into(),
+                                    name: name.clone(),
                                     roi: roi_names[ri].clone(),
-                                    fname: format!("{}|{}|{}", family, short_name, roi_names[ri]),
+                                    fname: format!("PSD|{}|{}", name, roi_names[ri]),
                                 });
+                            }
+                        }
+                    }
+
+                    // 2. Ratios (8 ratios)
+                    let ratios = [
+                        ("Theta/Delta", vec!["Theta"], vec!["Delta"]),
+                        ("Alpha/Theta", vec!["Alpha"], vec!["Theta"]),
+                        ("Alpha/Delta", vec!["Alpha"], vec!["Delta"]),
+                        ("Beta/Alpha", vec!["Beta1", "Beta2"], vec!["Alpha"]),
+                        ("Beta/(Theta+Alpha)", vec!["Beta1", "Beta2"], vec!["Theta", "Alpha"]),
+                        ("Gamma/(Alpha+Beta)", vec!["Gamma1"], vec!["Alpha", "Beta1", "Beta2"]),
+                        ("Gamma/Beta", vec!["Gamma1"], vec!["Beta1", "Beta2"]),
+                        ("Beta2/Beta1", vec!["Beta2"], vec!["Beta1"]),
+                    ];
+
+                    for (rn, num_bands, den_bands) in ratios {
+                        let mut roi_sums = vec![0.0; roi_names.len()];
+                        let mut roi_counts = vec![0usize; roi_names.len()];
+                        for &r in &ch_rows {
+                            if let Some(&roi_idx) = chan_to_roi.get(&r.chan.to_uppercase()) {
+                                let mut num_sum = 0.0;
+                                for &nb in &num_bands {
+                                    if let Some(&v) = r.vals.get(&format!("{}_PSD", nb)) {
+                                        num_sum += v;
+                                    }
+                                }
+                                let mut den_sum = 0.0;
+                                for &db in &den_bands {
+                                    if let Some(&v) = r.vals.get(&format!("{}_PSD", db)) {
+                                        den_sum += v;
+                                    }
+                                }
+                                if num_sum > 0.0 && den_sum > 0.0 {
+                                    roi_sums[roi_idx] += (num_sum / den_sum).log10();
+                                    roi_counts[roi_idx] += 1;
+                                }
+                            }
+                        }
+                        for ri in 0..roi_names.len() {
+                            let avg = if roi_counts[ri] > 0 { roi_sums[ri] / roi_counts[ri] as f64 } else { 0.0 };
+                            win_features.push(avg);
+                            if is_first_win {
+                                let name = format!("{}{}", rn, win_suffix);
+                                feat_defs.push(FeatureDef {
+                                    ftype: "Ratio".into(),
+                                    name: name.clone(),
+                                    roi: roi_names[ri].clone(),
+                                    fname: format!("Ratio|{}|{}", name, roi_names[ri]),
+                                });
+                            }
+                        }
+                    }
+
+                    // 3. Coherence for 5 bands
+                    for &b in COH_BANDS {
+                        let col = format!("conn_coh_{}", b);
+                        let mut roi_sums = vec![0.0; roi_names.len()];
+                        let mut roi_counts = vec![0usize; roi_names.len()];
+                        for &r in &ch_rows {
+                            if let Some(&roi_idx) = chan_to_roi.get(&r.chan.to_uppercase()) {
+                                if let Some(&v) = r.vals.get(&col) {
+                                    roi_sums[roi_idx] += v;
+                                    roi_counts[roi_idx] += 1;
+                                }
+                            }
+                        }
+                        for ri in 0..roi_names.len() {
+                            let avg = if roi_counts[ri] > 0 { roi_sums[ri] / roi_counts[ri] as f64 } else { 0.0 };
+                            win_features.push(avg);
+                            if is_first_win {
+                                let name = format!("{}{}", b, win_suffix);
+                                feat_defs.push(FeatureDef {
+                                    ftype: "Coh".into(),
+                                    name: name.clone(),
+                                    roi: roi_names[ri].clone(),
+                                    fname: format!("Coh|{}|{}", name, roi_names[ri]),
+                                });
+                            }
+                        }
+                    }
+
+                    // 4. MIC for 5 bands (global median)
+                    for &b in MIC_BANDS {
+                        let col = format!("conn_mic_{}", b);
+                        let mut vals: Vec<f64> = ch_rows.iter().filter_map(|r| r.vals.get(&col).copied()).collect();
+                        vals.sort_by(|x, y| x.partial_cmp(y).unwrap_or(std::cmp::Ordering::Equal));
+                        let med = if !vals.is_empty() {
+                            vals[vals.len() / 2]
+                        } else {
+                            0.0
+                        };
+                        win_features.push(med);
+                        if is_first_win {
+                            let name = format!("{}{}", b, win_suffix);
+                            feat_defs.push(FeatureDef {
+                                ftype: "MIC".into(),
+                                name: name.clone(),
+                                roi: "Global".into(),
+                                fname: format!("MIC|{}|Global", name),
+                            });
+                        }
+                    }
+                } else {
+                    // Full feature set
+                    let non_feature_cols: HashSet<&str> = [
+                        "Chan", "Epoch", "epoch_label", "filename", "subjid", "sessn", "condn", "bin_idx",
+                        "bin_start_s", "bin_end_s", "mode", "epoch_start_s", "epoch_end_s",
+                        "Analysis_Window_s", "dfa_fei_window_s", "dfa_fei_context_start_s",
+                        "dfa_fei_context_end_s", "connectivity_settings", "event_markers",
+                    ].into_iter().collect();
+
+                    let feature_cols: Vec<&String> = header.iter().filter(|c| !non_feature_cols.contains(c.as_str())).collect();
+                    for &col in &feature_cols {
+                        let (family, short_name, is_band) = classify_col(col);
+                        let labeled_short = format!("{}{}", short_name, win_suffix);
+
+                        if family == "MIC" {
+                            let mut vals: Vec<f64> = ch_rows.iter().filter_map(|r| r.vals.get(col).copied()).collect();
+                            vals.sort_by(|x, y| x.partial_cmp(y).unwrap_or(std::cmp::Ordering::Equal));
+                            let med = if !vals.is_empty() { vals[vals.len() / 2] } else { 0.0 };
+                            win_features.push(med);
+                            if is_first_win {
+                                feat_defs.push(FeatureDef {
+                                    ftype: family,
+                                    name: labeled_short.clone(),
+                                    roi: "Global".into(),
+                                    fname: format!("MIC|{}|Global", labeled_short),
+                                });
+                            }
+                        } else {
+                            let mut roi_sums = vec![0.0; roi_names.len()];
+                            let mut roi_counts = vec![0usize; roi_names.len()];
+                            for &r in &ch_rows {
+                                if let Some(&roi_idx) = chan_to_roi.get(&r.chan.to_uppercase()) {
+                                    if let Some(&v) = r.vals.get(col) {
+                                        if v.is_finite() {
+                                            let transformed = if is_band { v.max(1e-3).log10() } else { v };
+                                            roi_sums[roi_idx] += transformed;
+                                            roi_counts[roi_idx] += 1;
+                                        }
+                                    }
+                                }
+                            }
+                            for ri in 0..roi_names.len() {
+                                let avg = if roi_counts[ri] > 0 { roi_sums[ri] / roi_counts[ri] as f64 } else { f64::NAN };
+                                win_features.push(avg);
+                                if is_first_win {
+                                    feat_defs.push(FeatureDef {
+                                        ftype: family.clone(),
+                                        name: labeled_short.clone(),
+                                        roi: roi_names[ri].clone(),
+                                        fname: format!("{}|{}|{}", family, labeled_short, roi_names[ri]),
+                                    });
+                                }
                             }
                         }
                     }

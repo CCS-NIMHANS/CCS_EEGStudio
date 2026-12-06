@@ -114,4 +114,108 @@ flutter test
       expect(tester.takeException(), isNull);
     },
   );
+
+  test('detects Microsoft Store WindowsApps install paths', () {
+    expect(
+      UpdateChecker.isWindowsStorePackagePath(
+        r'C:\Program Files\WindowsApps\ArunSasidharan.CCSEEGStudio_1.2.72.0_x64__abc123\ccs_eeg_app.exe',
+      ),
+      isTrue,
+    );
+    expect(
+      UpdateChecker.isWindowsStorePackagePath(
+        'C:/Program Files/WindowsApps/ArunSasidharan.CCSEEGStudio_1.2.72.0_x64__abc123/ccs_eeg_app.exe',
+      ),
+      isTrue,
+    );
+    expect(
+      UpdateChecker.isWindowsStorePackagePath(
+        r'C:\Program Files\CCSEEGStudio\ccs_eeg_app.exe',
+      ),
+      isFalse,
+    );
+    expect(
+      UpdateChecker.isWindowsStorePackagePath(
+        '/Applications/CCS EEG Studio.app/Contents/MacOS/CCS EEG Studio',
+      ),
+      isFalse,
+    );
+    expect(
+      UpdateChecker.isWindowsStorePackagePath(
+        '/usr/lib/ccseegstudio/ccs_eeg_app',
+      ),
+      isFalse,
+    );
+  });
+
+  testWidgets(
+    'AppUpdateDialog directs Microsoft Store installs to Microsoft Store',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1000, 750));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: AppUpdateDialog(
+              info: UpdateInfo(
+                currentVersion: '1.2.72',
+                latestVersion: '1.2.73',
+                hasUpdate: true,
+                releaseNotes: '### Bug fixes\n- Improved stability.',
+                releaseUrl: 'https://example.test/release',
+                asset: ReleaseAsset(
+                  name: 'CCSEEGStudio-Installer.exe',
+                  downloadUrl: 'https://example.test/app.exe',
+                  sizeBytes: 120000000,
+                ),
+                isMicrosoftStoreInstall: true,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Open Microsoft Store'), findsOneWidget);
+      expect(find.textContaining('Installed via Microsoft Store'), findsOneWidget);
+      expect(find.text('Download & update'), findsNothing);
+      expect(find.textContaining('More info → Run anyway'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'AppUpdateDialog preserves Download & update for standard Windows .exe installs',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1000, 750));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: AppUpdateDialog(
+              info: UpdateInfo(
+                currentVersion: '1.2.72',
+                latestVersion: '1.2.73',
+                hasUpdate: true,
+                releaseNotes: '### Bug fixes\n- Improved stability.',
+                releaseUrl: 'https://example.test/release',
+                asset: ReleaseAsset(
+                  name: 'CCSEEGStudio-Installer.exe',
+                  downloadUrl: 'https://example.test/app.exe',
+                  sizeBytes: 120000000,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Download & update'), findsOneWidget);
+      expect(find.textContaining('CCSEEGStudio-Installer.exe'), findsOneWidget);
+      expect(find.textContaining('More info → Run anyway'), findsOneWidget);
+      expect(find.text('Open Microsoft Store'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

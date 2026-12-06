@@ -34,6 +34,7 @@ class UpdateInfo {
     required this.releaseNotes,
     required this.releaseUrl,
     required this.asset,
+    this.isMicrosoftStoreInstall = false,
   });
 
   final String currentVersion;
@@ -42,6 +43,7 @@ class UpdateInfo {
   final String releaseNotes;
   final String releaseUrl;
   final ReleaseAsset? asset;
+  final bool isMicrosoftStoreInstall;
 }
 
 class UpdateChecker {
@@ -64,6 +66,15 @@ class UpdateChecker {
     }
     return 0;
   }
+
+  static bool isWindowsStorePackagePath(String executablePath) {
+    final normalized = executablePath.replaceAll('/', '\\').toLowerCase();
+    return normalized.contains('\\windowsapps\\');
+  }
+
+  static bool get isWindowsStoreInstall =>
+      Platform.isWindows &&
+      isWindowsStorePackagePath(Platform.resolvedExecutable);
 
   static UpdatePlatform get currentPlatform {
     if (Platform.isMacOS) return UpdatePlatform.macOS;
@@ -196,6 +207,7 @@ class UpdateChecker {
             : 'No release notes were provided.',
         releaseUrl: latest['html_url'] as String? ?? '',
         asset: findAsset(latest['assets'] as List<dynamic>? ?? const []),
+        isMicrosoftStoreInstall: isWindowsStoreInstall,
       );
     } on SocketException catch (error) {
       throw HttpException('Could not connect to GitHub: ${error.message}');
@@ -357,7 +369,8 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
       await Process.start(file.path, const [], mode: ProcessStartMode.detached);
       if (mounted)
         setState(
-          () => _status = 'Installer launched. Close the app when prompted.',
+          () => _status =
+              'Installer launched. If Windows SmartScreen appears, click More info → Run anyway, and close the app when prompted.',
         );
       return;
     }
@@ -498,6 +511,26 @@ fi
     exit(0);
   }
 
+  Future<void> _openMicrosoftStore() async {
+    try {
+      await Process.start(
+        'explorer.exe',
+        const ['ms-windows-store://downloadsandupdates'],
+        mode: ProcessStartMode.detached,
+      );
+      if (!mounted) return;
+      setState(() {
+        _status =
+            'Opened Microsoft Store. Install the update from Downloads and updates.';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _status = 'Could not open Microsoft Store: $error';
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final info = widget.info;
@@ -553,13 +586,33 @@ fi
                 ),
               ),
               const SizedBox(height: 12),
-              if (info.asset == null)
+              if (info.isMicrosoftStoreInstall)
+                const Text(
+                  'Installed via Microsoft Store. Open the Microsoft Store to install the signed update.',
+                )
+              else if (info.asset == null)
                 const Text(
                   'This release has no installer for the current operating system.',
                 )
               else
-                Text(
-                  '${info.asset!.name} • ${_megabytes(info.asset!.sizeBytes)} MB',
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${info.asset!.name} • ${_megabytes(info.asset!.sizeBytes)} MB',
+                    ),
+                    if (info.asset!.name.toLowerCase().endsWith('.exe'))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          'Direct .exe installer (unsigned, SHA-256 verified): if SmartScreen appears, click More info → Run anyway.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: CcsTheme.resolve(const Color(0xFF475569)),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               if (_downloading) ...[
                 const SizedBox(height: 10),
@@ -584,7 +637,13 @@ fi
           onPressed: _downloading ? null : () => Navigator.pop(context),
           child: const Text('Close'),
         ),
-        if (info.hasUpdate && info.asset != null && !_downloading)
+        if (info.hasUpdate && info.isMicrosoftStoreInstall)
+          FilledButton.icon(
+            onPressed: _openMicrosoftStore,
+            icon: const Icon(Icons.store_outlined),
+            label: const Text('Open Microsoft Store'),
+          )
+        else if (info.hasUpdate && info.asset != null && !_downloading)
           FilledButton.icon(
             onPressed: _downloaded == null
                 ? _downloadAndInstall

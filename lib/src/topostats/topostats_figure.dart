@@ -502,53 +502,126 @@ class TopoFigure {
       final ink = Paint()
         ..color = const Color(0xFF7B1FA2).withValues(alpha: markerAlpha)
         ..strokeWidth = 0.7 * pt;
-      final denseMarkers = sess.events.length * 4 * pt > ax.width;
+      final sortedEvents = [...sess.events]..sort(
+        (a, b) => ((a['onset_s'] as num?)?.toDouble() ?? 0.0).compareTo(
+          (b['onset_s'] as num?)?.toDouble() ?? 0.0,
+        ),
+      );
+      final denseMarkers = sortedEvents.length * 4 * pt > ax.width;
       final markerSpacing = (denseMarkers ? 4.0 : 0.85) * pt;
       var lastLineX = -1e9;
-      final lastLabelRight = <double>[-1e9, -1e9, -1e9];
-      var labelRow = 0;
-      for (var eventIndex = 0; eventIndex < sess.events.length; eventIndex++) {
-        final event = sess.events[eventIndex];
-        final onset = (event['onset_s'] as num).toDouble() / 60;
-        final duration = (event['duration_s'] as num).toDouble() / 60;
-        final xx = xOf(onset);
+      String labelOf(Map<String, dynamic> ev) {
+        final raw = ev['label']?.toString().trim() ?? '';
+        return raw.isNotEmpty ? raw : (ev['type']?.toString().trim() ?? '');
+      }
+
+      final labelCounts = <String, int>{};
+      for (final ev in sortedEvents) {
+        final lbl = labelOf(ev);
+        if (lbl.isNotEmpty) labelCounts[lbl] = (labelCounts[lbl] ?? 0) + 1;
+      }
+
+      final priorityEvents = <Map<String, dynamic>>[];
+      final otherEvents = <Map<String, dynamic>>[];
+      for (final ev in sortedEvents) {
+        final onset = (ev['onset_s'] as num?)?.toDouble() ?? 0.0;
+        final onsetMin = onset / 60;
+        final duration = ((ev['duration_s'] as num?)?.toDouble() ?? 0.0) / 60;
+        final xx = xOf(onsetMin);
+        final evType = ev['type']?.toString() ?? '';
+        final lbl = labelOf(ev);
+        final isPriority = evType == 'Comment' ||
+            evType == 'New Segment' ||
+            (lbl.isNotEmpty && (labelCounts[lbl] ?? 0) <= 10);
         if (duration > 0) {
           canvas.drawRect(
-            Rect.fromLTRB(xx, ax.top, xOf(onset + duration), ax.bottom),
+            Rect.fromLTRB(xx, ax.top, xOf(onsetMin + duration), ax.bottom),
             Paint()
               ..color = const Color(0xFF7B1FA2).withValues(
                 alpha: (markerAlpha * 0.25).clamp(0.01, 0.25),
               ),
           );
         }
-        if (xx - lastLineX >= markerSpacing) {
+        if (isPriority || xx - lastLineX >= markerSpacing) {
           canvas.drawLine(Offset(xx, ax.top), Offset(xx, ax.bottom), ink);
           lastLineX = xx;
         }
-        if (s.showEventLabels && !denseMarkers) {
-          final row = labelRow % 3;
-          if (xx >= lastLabelRight[row] + 4 * pt) {
-            final label = TextPainter(
-              text: TextSpan(
-                text: event['label'] as String,
-                style: TextStyle(
-                  color: const Color(0xFF7B1FA2).withValues(
-                    alpha: (markerAlpha * 1.4).clamp(0.15, 1.0),
-                  ),
-                  fontSize: 7 * pt,
-                ),
-              ),
-              textDirection: TextDirection.ltr,
-              maxLines: 1,
-              ellipsis: '…',
-            )..layout(maxWidth: 80 * pt);
-            label.paint(
-              canvas,
-              Offset(xx + 2 * pt, ax.top + row * 9 * pt),
-            );
-            lastLabelRight[row] = xx + 2 * pt + label.width;
-            labelRow++;
+        if (lbl.isNotEmpty) {
+          if (isPriority) {
+            priorityEvents.add(ev);
+          } else {
+            otherEvents.add(ev);
           }
+        }
+      }
+
+      if (s.showEventLabels) {
+        const numRows = 4;
+        final placed = List.generate(numRows, (_) => <(double, double)>[]);
+        var labelIdx = 0;
+
+        void tryPaintLabel(Map<String, dynamic> ev, {required bool priority}) {
+          final onsetMin = ((ev['onset_s'] as num?)?.toDouble() ?? 0.0) / 60;
+          final xx = xOf(onsetMin);
+          if (xx < ax.left - 1 * pt || xx > ax.right + 1 * pt) return;
+          final lbl = labelOf(ev);
+          final evType = ev['type']?.toString() ?? '';
+          final isComment = evType == 'Comment';
+          final painter = TextPainter(
+            text: TextSpan(
+              text: lbl,
+              style: TextStyle(
+                color: isComment
+                    ? const Color(0xFF6A1B9A)
+                    : const Color(0xFF7B1FA2).withValues(
+                        alpha: priority
+                            ? (markerAlpha * 1.8).clamp(0.35, 1.0)
+                            : (markerAlpha * 1.4).clamp(0.15, 1.0),
+                      ),
+                fontWeight: isComment ? FontWeight.bold : FontWeight.normal,
+                fontSize: 7 * pt,
+              ),
+            ),
+            textDirection: TextDirection.ltr,
+            maxLines: 1,
+            ellipsis: '…',
+          )..layout(maxWidth: 80 * pt);
+          final left = xx + 2 * pt;
+          final right = left + painter.width;
+          for (var attempt = 0; attempt < numRows; attempt++) {
+            final row = (labelIdx + attempt) % numRows;
+            var overlaps = false;
+            for (final seg in placed[row]) {
+              if (left < seg.$2 + 3 * pt && right > seg.$1 - 3 * pt) {
+                overlaps = true;
+                break;
+              }
+            }
+            if (!overlaps) {
+              placed[row].add((left, right));
+              if (isComment) {
+                canvas.drawRect(
+                  Rect.fromLTWH(
+                    left - 1 * pt,
+                    ax.top + row * 9 * pt,
+                    painter.width + 2 * pt,
+                    painter.height,
+                  ),
+                  Paint()..color = const Color(0xFFFFFFFF).withValues(alpha: 0.78),
+                );
+              }
+              painter.paint(canvas, Offset(left, ax.top + row * 9 * pt));
+              labelIdx = row + 1;
+              break;
+            }
+          }
+        }
+
+        for (final ev in priorityEvents) {
+          tryPaintLabel(ev, priority: true);
+        }
+        for (final ev in otherEvents) {
+          tryPaintLabel(ev, priority: false);
         }
       }
     }
@@ -1475,6 +1548,32 @@ class TopoFigure {
           'mean = ${f(sess.mean[k])}  ± ${f(sess.band[k])} (${s.shadeMetric})',
         );
       if (sess.repr != null) b.writeln('${s.reprChan} = ${f(sess.repr![k])}');
+      if (sess.events.isNotEmpty) {
+        final targetSec = sess.tMin[k] * 60.0;
+        final maxDist = math.max(15.0, sess.durationMin * 60.0 * 0.015);
+        Map<String, dynamic>? nearest;
+        var bestDist = double.infinity;
+        for (final ev in sess.events) {
+          final onsetS = (ev['onset_s'] as num?)?.toDouble();
+          if (onsetS == null) continue;
+          final d = (onsetS - targetSec).abs();
+          if (d < bestDist && d <= maxDist) {
+            bestDist = d;
+            nearest = ev;
+          }
+        }
+        if (nearest != null) {
+          final lbl = (nearest['label']?.toString().trim() ?? '').isNotEmpty
+              ? nearest['label'].toString()
+              : (nearest['type']?.toString() ?? '');
+          final onsetS = (nearest['onset_s'] as num).toDouble();
+          if (lbl.isNotEmpty) {
+            b.writeln(
+              'Marker: $lbl @ ${(onsetS / 60).toStringAsFixed(2)} min (${onsetS.toStringAsFixed(1)} s)',
+            );
+          }
+        }
+      }
       if (hit.stateLabel != null) {
         b.writeln('State ${hit.stateLabel} (click to view feature map)');
       }

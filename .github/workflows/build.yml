@@ -200,12 +200,6 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v5
 
-      - name: Report Windows signing configuration
-        if: env.HAS_SIGNPATH != 'true' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
-        shell: pwsh
-        run: |
-          Write-Host "::warning::Windows Authenticode signing is unavailable. Configure SIGNPATH_API_TOKEN and SIGNPATH_ORG_ID as GitHub Actions secrets. This run will build an unsigned installer."
-
       # ── Rust: engine build ────────────────────────────────────────────────
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -374,11 +368,17 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: CCSEEGStudio-Installer
-          path: |
-            dist\CCSEEGStudio-Installer.exe
-            dist\CCSEEGStudio-windows-x64.msix
+          path: dist\CCSEEGStudio-Installer.exe
           if-no-files-found: error
           retention-days: 14
+
+      - name: Upload Microsoft Store MSIX artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: CCSEEGStudio-windows-msix-store
+          path: dist\CCSEEGStudio-windows-x64.msix
+          if-no-files-found: error
+          retention-days: 90
 
   # ──────────────────────────────────────────────────────────────────────────
   # Linux build job
@@ -577,7 +577,6 @@ jobs:
           FILES=(
             CCSEEGStudio-macos.zip
             CCSEEGStudio-Installer.exe
-            CCSEEGStudio-windows-x64.msix
             CCSEEGStudio-linux-amd64.deb
             CCSEEGStudio-linux-x86_64.rpm
             CCSEEGStudio-linux-x86_64.tar.gz
@@ -596,7 +595,6 @@ jobs:
           files: |
             dist/CCSEEGStudio-macos.*
             dist/CCSEEGStudio-Installer.exe
-            dist/CCSEEGStudio-windows-x64.msix
             dist/CCSEEGStudio-linux-amd64.deb
             dist/CCSEEGStudio-linux-x86_64.rpm
             dist/CCSEEGStudio-linux-x86_64.tar.gz

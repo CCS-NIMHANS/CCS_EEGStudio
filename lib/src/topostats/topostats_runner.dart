@@ -4,6 +4,7 @@
 // stays responsive, streaming progress back.
 
 import 'dart:async';
+import 'dart:io';
 import 'dart:isolate';
 
 import 'topostats_engine.dart';
@@ -113,8 +114,27 @@ void _entry(List<Object?> args) {
   final settings = args[2] as TopoStatsSettings;
   final features = (args[3] as List).cast<String>();
   try {
+    var totalBytes = 0;
+    for (final f in files) {
+      try {
+        totalBytes += File(f).lengthSync();
+      } catch (_) {}
+    }
     Map<String, ParsedSession>? parsed;
-    if (features.length > 1) {
+    if (totalBytes >= 512 * 1024 || features.length > 1) {
+      send.send([
+        'p',
+        0.02,
+        'Parsing ${files.length} feature CSV(s) in parallel (Rust engine)…',
+      ]);
+      parsed = parseFeatureCsvsViaRustSync(
+        files: files,
+        features: features,
+        channels: settings.channels,
+        analysisWindowSeconds: settings.analysisWindowSeconds,
+      );
+    }
+    if (parsed == null && features.length > 1) {
       parsed = {};
       for (var i = 0; i < files.length; i++) {
         send.send([

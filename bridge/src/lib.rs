@@ -15,11 +15,13 @@ pub mod erp_math;
 pub mod erp_workbench;
 pub mod ersp_itc;
 pub mod factorial_lmm;
+pub mod feature_csv;
 pub mod speech_tracking;
 
 pub mod recording_metadata;
 
 pub mod microstate_syntax;
+pub mod ml_shap;
 pub mod state_dynamics;
 
 /// Loads an EDF/EDF+ recording directly into float microvolt channels.

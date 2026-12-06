@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:xml/xml.dart';
 
 import 'workbench_service.dart';
@@ -417,6 +418,13 @@ class _FactorGroupingDesignerDialogState
   String? _sheetKeyCol;
   final Set<String> _sheetImportCols = {};
 
+  // Spreadsheet editor state
+  final TextEditingController _gridSearchCtrl = TextEditingController();
+  final ScrollController _gridHScroll = ScrollController();
+  final ScrollController _gridVScroll = ScrollController();
+  String _gridStatus = '';
+  int _gridRevision = 0;
+
   @override
   void initState() {
     super.initState();
@@ -438,6 +446,9 @@ class _FactorGroupingDesignerDialogState
   void dispose() {
     _cropFactorCtrl.dispose();
     _sheetPathCtrl.dispose();
+    _gridSearchCtrl.dispose();
+    _gridHScroll.dispose();
+    _gridVScroll.dispose();
     super.dispose();
   }
 
@@ -717,14 +728,17 @@ class _FactorGroupingDesignerDialogState
                   Expanded(
                     flex: 5,
                     child: DefaultTabController(
-                      length: 3,
+                      length: 4,
                       child: Column(
                         children: [
                           const TabBar(
+                            labelPadding: EdgeInsets.symmetric(horizontal: 6),
+                            labelStyle: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
                             tabs: [
-                              Tab(text: '1. Detected Factors'),
-                              Tab(text: '2. Load Sheet (.xlsx/.csv)'),
-                              Tab(text: '3. Extract from Filename'),
+                              Tab(text: '1. Factors'),
+                              Tab(text: '2. Sheet (.xlsx/.csv)'),
+                              Tab(text: '3. Filename'),
+                              Tab(text: '4. Spreadsheet'),
                             ],
                           ),
                           const SizedBox(height: 8),
@@ -740,6 +754,7 @@ class _FactorGroupingDesignerDialogState
                                   rules,
                                   activeRule,
                                 ),
+                                _buildSpreadsheetTab(),
                               ],
                             ),
                           ),
@@ -1070,6 +1085,615 @@ class _FactorGroupingDesignerDialogState
             label: const Text('Map Sheet Columns to Files'),
           ),
         ],
+      ],
+    );
+  }
+
+  Future<void> _addSpreadsheetColumnDialog() async {
+    final nameCtrl = TextEditingController();
+    final defCtrl = TextEditingController(text: 'Unknown');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Add Factor Column'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameCtrl,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Factor / Column Name (e.g. Group, Diagnosis, Site)',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: defCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Default Value for Rows',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Add Column'),
+          ),
+        ],
+      ),
+    );
+    final name = nameCtrl.text.trim();
+    final defVal = defCtrl.text.trim().isEmpty ? 'Unknown' : defCtrl.text.trim();
+    nameCtrl.dispose();
+    defCtrl.dispose();
+    if (ok == true && name.isNotEmpty && mounted) {
+      setState(() {
+        _ensureFactor(name);
+        for (final p in widget.filePaths) {
+          _fileFactors[p] ??= {};
+          _fileFactors[p]![name] =
+              (_fileFactors[p]![name] ?? '').trim().isEmpty
+                  ? defVal
+                  : _fileFactors[p]![name]!;
+        }
+        if (_primaryGroupFactor.isEmpty || name.toLowerCase() == 'group') {
+          _primaryGroupFactor = name;
+        }
+        _gridRevision++;
+        _gridStatus = 'Added column "$name".';
+      });
+    }
+  }
+
+  Future<void> _deleteSpreadsheetColumnDialog() async {
+    final deletable = _factorNames.where((f) => f != 'Subject').toList();
+    if (deletable.isEmpty) return;
+    var selected = deletable.first;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Delete Factor Column'),
+          content: DropdownButtonFormField<String>(
+            initialValue: selected,
+            decoration: const InputDecoration(
+              labelText: 'Select column to remove',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+            items: [
+              for (final f in deletable)
+                DropdownMenuItem(value: f, child: Text(f)),
+            ],
+            onChanged: (v) {
+              if (v != null) setDlg(() => selected = v);
+            },
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true && mounted) {
+      _removeFactor(selected);
+      setState(() {
+        _gridRevision++;
+        _gridStatus = 'Removed column "$selected".';
+      });
+    }
+  }
+
+  Future<void> _fillColumnDialog(List<String> visiblePaths) async {
+    if (_factorNames.isEmpty) return;
+    var col = _factorNames.contains(_primaryGroupFactor)
+        ? _primaryGroupFactor
+        : _factorNames.first;
+    var onlyUnknown = false;
+    final valCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Fill Column Values'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: col,
+                decoration: const InputDecoration(
+                  labelText: 'Target Column',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                items: [
+                  for (final f in _factorNames)
+                    DropdownMenuItem(value: f, child: Text(f)),
+                ],
+                onChanged: (v) {
+                  if (v != null) setDlg(() => col = v);
+                },
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: valCtrl,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Value to fill (e.g. Control, Patient, Session1)',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 6),
+              CheckboxListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                value: onlyUnknown,
+                onChanged: (v) => setDlg(() => onlyUnknown = v ?? false),
+                title: const Text(
+                  'Only fill empty or "Unknown" cells',
+                  style: TextStyle(fontSize: 12),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Fill'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final val = valCtrl.text.trim();
+    valCtrl.dispose();
+    if (ok == true && val.isNotEmpty && mounted) {
+      var updated = 0;
+      setState(() {
+        for (final p in visiblePaths) {
+          final cur = (_fileFactors[p]?[col] ?? '').trim();
+          if (onlyUnknown && cur.isNotEmpty && cur.toLowerCase() != 'unknown') {
+            continue;
+          }
+          _fileFactors[p] ??= {};
+          _fileFactors[p]![col] = val;
+          updated++;
+        }
+        _gridRevision++;
+        _gridStatus = 'Filled "$col" = "$val" on $updated row(s).';
+      });
+    }
+  }
+
+  Future<void> _pasteFromClipboard() async {
+    final clip = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = clip?.text ?? '';
+    if (text.trim().isEmpty) {
+      if (mounted) {
+        setState(() => _gridStatus = 'Clipboard is empty.');
+      }
+      return;
+    }
+    final lines = const LineSplitter()
+        .convert(text)
+        .where((l) => l.trim().isNotEmpty)
+        .toList();
+    if (lines.isEmpty) return;
+
+    final delim = lines.first.contains('\t') ? '\t' : ',';
+    List<String> splitRow(String l) => l
+        .split(delim)
+        .map((c) => c.trim().replaceAll(RegExp(r'^"|"$'), ''))
+        .toList();
+
+    final parsed = lines.map(splitRow).toList();
+    if (parsed.isEmpty) return;
+
+    // Detect if first row looks like a header
+    final firstLower = parsed.first.map((c) => c.toLowerCase()).toList();
+    final hasHeader = firstLower.any(
+      (c) =>
+          c == 'subject' ||
+          c == 'filename' ||
+          c == 'file' ||
+          c == 'group' ||
+          _factorNames.any((f) => f.toLowerCase() == c),
+    );
+
+    if (hasHeader && parsed.length >= 2) {
+      final headers = parsed.first;
+      final keyIdx = headers.indexWhere((h) {
+        final l = h.toLowerCase();
+        return l == 'filename' ||
+            l == 'file' ||
+            l.contains('subj') ||
+            l == 'id';
+      });
+      if (keyIdx >= 0) {
+        final importCols = <int, String>{};
+        for (var i = 0; i < headers.length; i++) {
+          if (i == keyIdx) continue;
+          final h = headers[i].trim();
+          if (h.isEmpty || h.toLowerCase() == 'include') continue;
+          _ensureFactor(h);
+          importCols[i] = h;
+        }
+        final lookup = <String, Map<String, String>>{};
+        for (final r in parsed.skip(1)) {
+          if (keyIdx >= r.length) continue;
+          final k = r[keyIdx].trim().toLowerCase();
+          if (k.isEmpty) continue;
+          final m = <String, String>{};
+          for (final e in importCols.entries) {
+            if (e.key < r.length) m[e.value] = r[e.key].trim();
+          }
+          lookup[k] = m;
+        }
+        var matched = 0;
+        setState(() {
+          for (final p in widget.filePaths) {
+            final subj =
+                _fileFactors[p]?['Subject'] ?? extractRecordingSubject(p);
+            final hit = FactorGroupingDesignerDialog.matchSheetRow(
+              p,
+              subj,
+              lookup,
+            );
+            if (hit != null) {
+              matched++;
+              _fileFactors[p] ??= {};
+              for (final e in hit.entries) {
+                if (e.value.isNotEmpty) _fileFactors[p]![e.key] = e.value;
+              }
+            }
+          }
+          _gridRevision++;
+          _gridStatus = 'Pasted header table: matched $matched / ${widget.filePaths.length} rows.';
+        });
+        return;
+      }
+    }
+
+    // Fallback: positional paste into rows (single column -> primaryGroupFactor, or multi-column -> factorNames)
+    final startRow = hasHeader ? 1 : 0;
+    final dataRows = parsed.skip(startRow).toList();
+    final targetCols = dataRows.isNotEmpty && dataRows.first.length == 1
+        ? [
+            _factorNames.contains(_primaryGroupFactor)
+                ? _primaryGroupFactor
+                : (_factorNames.isNotEmpty ? _factorNames.first : 'Group'),
+          ]
+        : List<String>.from(_factorNames);
+    for (final c in targetCols) {
+      _ensureFactor(c);
+    }
+    var updated = 0;
+    setState(() {
+      for (var i = 0; i < dataRows.length && i < widget.filePaths.length; i++) {
+        final p = widget.filePaths[i];
+        final r = dataRows[i];
+        _fileFactors[p] ??= {};
+        for (var c = 0; c < targetCols.length && c < r.length; c++) {
+          final v = r[c].trim();
+          if (v.isNotEmpty) {
+            _fileFactors[p]![targetCols[c]] = v;
+          }
+        }
+        updated++;
+      }
+      _gridRevision++;
+      _gridStatus = 'Pasted $updated row(s) into ${targetCols.join(", ")}.';
+    });
+  }
+
+  Future<void> _exportSpreadsheetCsv() async {
+    final outPath = await FilePicker.saveFile(
+      dialogTitle: 'Export Grouping Table CSV',
+      fileName: 'grouping_factors.csv',
+      type: FileType.custom,
+      allowedExtensions: ['csv'],
+    );
+    if (outPath == null || outPath.trim().isEmpty) return;
+    String esc(String s) => '"${s.replaceAll('"', '""')}"';
+    final buf = StringBuffer();
+    buf.writeln(
+      ['Include', 'Filename', ..._factorNames].map(esc).join(','),
+    );
+    for (final p in widget.filePaths) {
+      final row = <String>[
+        _excludedFiles.contains(p) ? '0' : '1',
+        _filename(p),
+        for (final f in _factorNames) _fileFactors[p]?[f] ?? '',
+      ];
+      buf.writeln(row.map(esc).join(','));
+    }
+    await File(outPath).writeAsString(buf.toString());
+    if (mounted) {
+      setState(() => _gridStatus = 'Exported CSV to ${_filename(outPath)}.');
+    }
+  }
+
+  Widget _buildSpreadsheetTab() {
+    final q = _gridSearchCtrl.text.trim().toLowerCase();
+    final visiblePaths = widget.filePaths.where((p) {
+      if (q.isEmpty) return true;
+      if (_filename(p).toLowerCase().contains(q)) return true;
+      final map = _fileFactors[p] ?? const {};
+      return map.values.any((v) => v.toLowerCase().contains(q));
+    }).toList();
+
+    final suggestionsByFactor = <String, List<String>>{
+      for (final f in _factorNames)
+        f: {
+          for (final p in widget.filePaths)
+            if ((_fileFactors[p]?[f] ?? '').trim().isNotEmpty)
+              (_fileFactors[p]![f]!).trim(),
+        }.toList()
+          ..sort(),
+    };
+
+    const includeW = 54.0;
+    const fileW = 195.0;
+    const colW = 130.0;
+    final totalW = includeW + fileW + _factorNames.length * colW;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            FilledButton.tonalIcon(
+              onPressed: _addSpreadsheetColumnDialog,
+              icon: const Icon(Icons.add_box_outlined, size: 15),
+              label: const Text('+ Add Column', style: TextStyle(fontSize: 11)),
+            ),
+            OutlinedButton.icon(
+              onPressed: _factorNames.any((f) => f != 'Subject')
+                  ? _deleteSpreadsheetColumnDialog
+                  : null,
+              icon: const Icon(Icons.delete_sweep_outlined, size: 15),
+              label: const Text('Delete Column', style: TextStyle(fontSize: 11)),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => _fillColumnDialog(visiblePaths),
+              icon: const Icon(Icons.format_color_fill, size: 15),
+              label: const Text('Fill Column…', style: TextStyle(fontSize: 11)),
+            ),
+            OutlinedButton.icon(
+              onPressed: _pasteFromClipboard,
+              icon: const Icon(Icons.content_paste, size: 15),
+              label: const Text('Paste (Excel/CSV)', style: TextStyle(fontSize: 11)),
+            ),
+            OutlinedButton.icon(
+              onPressed: _exportSpreadsheetCsv,
+              icon: const Icon(Icons.download_outlined, size: 15),
+              label: const Text('Export CSV', style: TextStyle(fontSize: 11)),
+            ),
+            SizedBox(
+              width: 170,
+              child: TextField(
+                controller: _gridSearchCtrl,
+                decoration: const InputDecoration(
+                  hintText: 'Filter rows…',
+                  prefixIcon: Icon(Icons.search, size: 15),
+                  isDense: true,
+                  contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                  border: OutlineInputBorder(),
+                ),
+                style: const TextStyle(fontSize: 11.5),
+                onChanged: (_) => setState(() {}),
+              ),
+            ),
+          ],
+        ),
+        if (_gridStatus.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            _gridStatus,
+            style: TextStyle(
+              fontSize: 11,
+              color: CcsTheme.resolve(const Color(0xFF0284C7)),
+            ),
+          ),
+        ],
+        const SizedBox(height: 6),
+        Expanded(
+          child: Container(
+            decoration: BoxDecoration(
+              border: Border.all(color: const Color(0xFFCBD5E1)),
+              borderRadius: BorderRadius.circular(6),
+              color: CcsTheme.resolve(Colors.white, background: true),
+            ),
+            child: Scrollbar(
+              controller: _gridHScroll,
+              thumbVisibility: true,
+              child: SingleChildScrollView(
+                controller: _gridHScroll,
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(
+                  width: math.max(totalW, 480.0),
+                  child: Column(
+                    children: [
+                      // Header Row
+                      Container(
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: CcsTheme.resolve(const Color(0xFFF1F5F9), background: true),
+                          border: const Border(
+                            bottom: BorderSide(color: Color(0xFFCBD5E1)),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            const SizedBox(
+                              width: includeW,
+                              child: Center(
+                                child: Text(
+                                  'Use',
+                                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(
+                              width: fileW,
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 8),
+                                child: Text(
+                                  'Recording File',
+                                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                            ),
+                            for (final f in _factorNames)
+                              Container(
+                                width: colW,
+                                padding: const EdgeInsets.symmetric(horizontal: 8),
+                                decoration: const BoxDecoration(
+                                  border: Border(
+                                    left: BorderSide(color: Color(0xFFE2E8F0)),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        f == _primaryGroupFactor ? '$f ★' : f,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      // Data Rows
+                      Expanded(
+                        child: Scrollbar(
+                          controller: _gridVScroll,
+                          thumbVisibility: true,
+                          child: ListView.builder(
+                            controller: _gridVScroll,
+                            itemCount: visiblePaths.length,
+                            itemExtent: 36,
+                            itemBuilder: (_, idx) {
+                              final p = visiblePaths[idx];
+                              final included = !_excludedFiles.contains(p);
+                              final rowMap = _fileFactors[p] ?? const <String, String>{};
+                              return Container(
+                                decoration: BoxDecoration(
+                                  color: included
+                                      ? (idx.isEven
+                                            ? Colors.transparent
+                                            : CcsTheme.resolve(const Color(0xFFF8FAFC), background: true))
+                                      : CcsTheme.resolve(const Color(0xFFFEF2F2), background: true),
+                                  border: const Border(
+                                    bottom: BorderSide(color: Color(0xFFE2E8F0)),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    SizedBox(
+                                      width: includeW,
+                                      child: Checkbox(
+                                        value: included,
+                                        visualDensity: VisualDensity.compact,
+                                        onChanged: (v) => setState(() {
+                                          if (v == true) {
+                                            _excludedFiles.remove(p);
+                                          } else {
+                                            _excludedFiles.add(p);
+                                          }
+                                        }),
+                                      ),
+                                    ),
+                                    SizedBox(
+                                      width: fileW,
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                                        child: Tooltip(
+                                          message: p,
+                                          child: Text(
+                                            _filename(p),
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              decoration: included
+                                                  ? null
+                                                  : TextDecoration.lineThrough,
+                                              color: included
+                                                  ? null
+                                                  : const Color(0xFFDC2626),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    for (final f in _factorNames)
+                                      Container(
+                                        width: colW,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 4,
+                                          vertical: 3,
+                                        ),
+                                        decoration: const BoxDecoration(
+                                          border: Border(
+                                            left: BorderSide(color: Color(0xFFE2E8F0)),
+                                          ),
+                                        ),
+                                        child: _SpreadsheetCellField(
+                                          key: ValueKey('cell-$_gridRevision-$p-$f'),
+                                          initialValue: rowMap[f] ?? '',
+                                          suggestions: suggestionsByFactor[f] ?? const [],
+                                          onChanged: (val) {
+                                            _fileFactors[p] ??= {};
+                                            _fileFactors[p]![f] = val.trim();
+                                            setState(() {});
+                                          },
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -1498,5 +2122,80 @@ class _FactorGroupingDesignerDialogState
           },
         ),
     ];
+  }
+}
+
+class _SpreadsheetCellField extends StatefulWidget {
+  const _SpreadsheetCellField({
+    super.key,
+    required this.initialValue,
+    required this.suggestions,
+    required this.onChanged,
+  });
+
+  final String initialValue;
+  final List<String> suggestions;
+  final ValueChanged<String> onChanged;
+
+  @override
+  State<_SpreadsheetCellField> createState() => _SpreadsheetCellFieldState();
+}
+
+class _SpreadsheetCellFieldState extends State<_SpreadsheetCellField> {
+  late final TextEditingController _ctrl = TextEditingController(
+    text: widget.initialValue,
+  );
+
+  @override
+  void didUpdateWidget(covariant _SpreadsheetCellField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialValue != widget.initialValue &&
+        _ctrl.text != widget.initialValue) {
+      _ctrl.text = widget.initialValue;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: TextField(
+            controller: _ctrl,
+            style: const TextStyle(fontSize: 11),
+            decoration: const InputDecoration(
+              isDense: true,
+              contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+              border: OutlineInputBorder(),
+            ),
+            onChanged: widget.onChanged,
+          ),
+        ),
+        if (widget.suggestions.length > 1)
+          PopupMenuButton<String>(
+            tooltip: 'Pick existing level',
+            padding: EdgeInsets.zero,
+            icon: const Icon(Icons.arrow_drop_down, size: 16),
+            onSelected: (v) {
+              _ctrl.text = v;
+              widget.onChanged(v);
+            },
+            itemBuilder: (_) => [
+              for (final s in widget.suggestions)
+                PopupMenuItem(
+                  value: s,
+                  height: 28,
+                  child: Text(s, style: const TextStyle(fontSize: 11)),
+                ),
+            ],
+          ),
+      ],
+    );
   }
 }
