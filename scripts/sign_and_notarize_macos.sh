@@ -34,6 +34,27 @@ if [[ ! -d "$APP_PATH" ]]; then
   exit 1
 fi
 
+# ── Ensure complete multi-resolution AppIcon.icns inside Resources ───────────
+ICONSET_SRC="$ROOT/macos/Runner/Assets.xcassets/AppIcon.appiconset"
+if [[ -d "$ICONSET_SRC" ]] && command -v iconutil >/dev/null 2>&1; then
+  TMP_ICON_WORK="$(mktemp -d "${TMPDIR:-/tmp}/ccs_appicon.XXXXXX")"
+  TMP_ICONSET="$TMP_ICON_WORK/AppIcon.iconset"
+  mkdir -p "$TMP_ICONSET"
+  cp "$ICONSET_SRC/app_icon_16.png"   "$TMP_ICONSET/icon_16x16.png"      2>/dev/null || true
+  cp "$ICONSET_SRC/app_icon_32.png"   "$TMP_ICONSET/icon_16x16@2x.png"   2>/dev/null || true
+  cp "$ICONSET_SRC/app_icon_32.png"   "$TMP_ICONSET/icon_32x32.png"      2>/dev/null || true
+  cp "$ICONSET_SRC/app_icon_64.png"   "$TMP_ICONSET/icon_32x32@2x.png"   2>/dev/null || true
+  cp "$ICONSET_SRC/app_icon_128.png"  "$TMP_ICONSET/icon_128x128.png"    2>/dev/null || true
+  cp "$ICONSET_SRC/app_icon_256.png"  "$TMP_ICONSET/icon_128x128@2x.png" 2>/dev/null || true
+  cp "$ICONSET_SRC/app_icon_256.png"  "$TMP_ICONSET/icon_256x256.png"    2>/dev/null || true
+  cp "$ICONSET_SRC/app_icon_512.png"  "$TMP_ICONSET/icon_256x256@2x.png" 2>/dev/null || true
+  cp "$ICONSET_SRC/app_icon_512.png"  "$TMP_ICONSET/icon_512x512.png"    2>/dev/null || true
+  cp "$ICONSET_SRC/app_icon_1024.png" "$TMP_ICONSET/icon_512x512@2x.png" 2>/dev/null || true
+  mkdir -p "$APP_PATH/Contents/Resources"
+  iconutil -c icns -o "$APP_PATH/Contents/Resources/AppIcon.icns" "$TMP_ICONSET" 2>/dev/null || true
+  rm -rf "$TMP_ICON_WORK"
+fi
+
 # ── Ensure embedded Rust engine & bundle binaries are universal (x86_64 + arm64) ──
 ENGINE_BIN="$APP_PATH/Contents/MacOS/ccs-eeg-engine"
 if [[ -f "$ENGINE_BIN" ]] && command -v lipo >/dev/null 2>&1; then

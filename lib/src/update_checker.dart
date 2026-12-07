@@ -489,6 +489,8 @@ if ! mv "$TARGET" "$BACKUP"; then
 fi
 if ditto "$NEW_APP" "$TARGET"; then
   xattr -rd com.apple.quarantine "$TARGET" 2>/dev/null || true
+  touch "$TARGET"
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$TARGET" 2>/dev/null || true
   open "$TARGET"
   rm -rf "$BACKUP" "$STAGING"
   rm -f "$ARCHIVE"
@@ -554,14 +556,53 @@ fi
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Installed: ${info.currentVersion}   •   Latest: ${info.latestVersion}',
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? const Color(0xFF1E293B)
+                        : const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? const Color(0xFF334155)
+                          : const Color(0xFFCBD5E1),
+                    ),
+                  ),
+                  child: Text(
+                    'Installed: v${info.currentVersion}',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+                  ),
+                ),
+                const Icon(Icons.arrow_forward, size: 14),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: updateColor.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: updateColor.withValues(alpha: 0.45)),
+                  ),
+                  child: Text(
+                    'Latest: v${info.latestVersion}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: updateColor,
+                    ),
+                  ),
+                ),
+              ],
             ),
             if (info.hasUpdate) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
               const Text(
                 'Release notes',
-                style: TextStyle(fontWeight: FontWeight.w600),
+                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
               ),
               const SizedBox(height: 8),
               Container(
@@ -569,9 +610,15 @@ fi
                 width: double.infinity,
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: CcsTheme.resolve(const Color(0xFFF8F9FB), background: true),
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? const Color(0xFF0F172A)
+                      : const Color(0xFFF8F9FB),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFFCBD5E1)),
+                  border: Border.all(
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? const Color(0xFF334155)
+                        : const Color(0xFFCBD5E1),
+                  ),
                 ),
                 child: Scrollbar(
                   thumbVisibility: true,
@@ -663,14 +710,26 @@ class FormattedReleaseNotes extends StatelessWidget {
 
   final String markdown;
 
-  static const _defaultBodyStyle = TextStyle(
-    fontSize: 12.5,
-    height: 1.45,
-    color: Color(0xFF1E293B),
-  );
-
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bodyColor = isDark ? const Color(0xFFE2E8F0) : const Color(0xFF1E293B);
+    final headingColor = isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A);
+    final accentHeadingColor = isDark ? const Color(0xFF60A5FA) : const Color(0xFF2563EB);
+    final subHeadingColor = isDark ? const Color(0xFFCBD5E1) : const Color(0xFF334155);
+    final mutedColor = isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569);
+    final codeBg = isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0);
+    final codeFg = isDark ? const Color(0xFF93C5FD) : const Color(0xFF1E3A8A);
+    final codeBlockBg = isDark ? const Color(0xFF1E293B) : const Color(0xFFF0F4F8);
+    final borderColor = isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1);
+    final linkColor = isDark ? const Color(0xFF38BDF8) : const Color(0xFF0284C7);
+    final bulletPrimary = isDark ? const Color(0xFF60A5FA) : const Color(0xFF1E88E5);
+    final defaultBodyStyle = TextStyle(
+      fontSize: 12.5,
+      height: 1.45,
+      color: bodyColor,
+    );
+
     final lines = markdown.replaceAll('\r\n', '\n').split('\n');
     final children = <Widget>[];
     var inCodeBlock = false;
@@ -685,23 +744,41 @@ class FormattedReleaseNotes extends StatelessWidget {
           margin: const EdgeInsets.symmetric(vertical: 6),
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            color: const Color(0xFFF0F4F8),
+            color: codeBlockBg,
             borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: const Color(0xFFCBD5E1)),
+            border: Border.all(color: borderColor),
           ),
           child: Text(
             codeLines.join('\n'),
-            style: const TextStyle(
+            style: TextStyle(
               fontFamily: 'monospace',
               fontSize: 11.5,
               height: 1.4,
-              color: Color(0xFF1E3A8A),
+              color: codeFg,
             ),
           ),
         ),
       );
       codeLines.clear();
       lastWasBlank = false;
+    }
+
+    Widget richInline(String text, {TextStyle? baseStyle}) {
+      final style = baseStyle ?? defaultBodyStyle;
+      return Text.rich(
+        TextSpan(
+          style: style,
+          children: _inlineSpans(
+            text,
+            style,
+            bodyColor: bodyColor,
+            headingColor: headingColor,
+            linkColor: linkColor,
+            codeBg: codeBg,
+            codeFg: codeFg,
+          ),
+        ),
+      );
     }
 
     for (final raw in lines) {
@@ -730,20 +807,20 @@ class FormattedReleaseNotes extends StatelessWidget {
       }
       lastWasBlank = false;
       if (trimmed == '---' || trimmed == '***' || trimmed == '___') {
-        children.add( Divider(height: 16, color: CcsTheme.resolve(Color(0xFFCBD5E1), border: true)));
+        children.add(Divider(height: 16, color: borderColor));
         continue;
       }
       if (trimmed.startsWith('#### ')) {
         children.add(
           Padding(
             padding: const EdgeInsets.only(top: 6, bottom: 2),
-            child: _richInline(
+            child: richInline(
               trimmed.substring(5),
-              baseStyle:  TextStyle(
+              baseStyle: TextStyle(
                 fontSize: 12.5,
                 height: 1.35,
                 fontWeight: FontWeight.w700,
-                color: CcsTheme.resolve(Color(0xFF334155)),
+                color: subHeadingColor,
               ),
             ),
           ),
@@ -754,13 +831,13 @@ class FormattedReleaseNotes extends StatelessWidget {
         children.add(
           Padding(
             padding: const EdgeInsets.only(top: 8, bottom: 3),
-            child: _richInline(
+            child: richInline(
               trimmed.substring(4),
-              baseStyle:  TextStyle(
+              baseStyle: TextStyle(
                 fontSize: 13.5,
                 height: 1.35,
                 fontWeight: FontWeight.w700,
-                color: CcsTheme.resolve(Color(0xFF3B6EA5)),
+                color: accentHeadingColor,
               ),
             ),
           ),
@@ -771,13 +848,13 @@ class FormattedReleaseNotes extends StatelessWidget {
         children.add(
           Padding(
             padding: const EdgeInsets.only(top: 10, bottom: 4),
-            child: _richInline(
+            child: richInline(
               trimmed.substring(3),
-              baseStyle:  TextStyle(
+              baseStyle: TextStyle(
                 fontSize: 14.5,
                 height: 1.35,
                 fontWeight: FontWeight.w700,
-                color: CcsTheme.resolve(Color(0xFF0F172A)),
+                color: headingColor,
               ),
             ),
           ),
@@ -788,13 +865,13 @@ class FormattedReleaseNotes extends StatelessWidget {
         children.add(
           Padding(
             padding: const EdgeInsets.only(top: 10, bottom: 4),
-            child: _richInline(
+            child: richInline(
               trimmed.substring(2),
-              baseStyle:  TextStyle(
+              baseStyle: TextStyle(
                 fontSize: 16,
                 height: 1.35,
                 fontWeight: FontWeight.bold,
-                color: CcsTheme.resolve(Color(0xFF0F172A)),
+                color: headingColor,
               ),
             ),
           ),
@@ -807,18 +884,18 @@ class FormattedReleaseNotes extends StatelessWidget {
           Container(
             margin: const EdgeInsets.symmetric(vertical: 4),
             padding: const EdgeInsets.only(left: 10, top: 3, bottom: 3),
-            decoration:  BoxDecoration(
+            decoration: BoxDecoration(
               border: Border(
-                left: BorderSide(color: CcsTheme.resolve(Color(0xFF3B6EA5), border: true), width: 2.5),
+                left: BorderSide(color: accentHeadingColor, width: 2.5),
               ),
             ),
-            child: _richInline(
+            child: richInline(
               quoteBody,
-              baseStyle:  TextStyle(
+              baseStyle: TextStyle(
                 fontSize: 12,
                 height: 1.45,
                 fontStyle: FontStyle.italic,
-                color: CcsTheme.resolve(Color(0xFF475569)),
+                color: mutedColor,
               ),
             ),
           ),
@@ -846,14 +923,12 @@ class FormattedReleaseNotes extends StatelessWidget {
                     bulletSymbol,
                     style: TextStyle(
                       fontSize: 12.5,
-                      color: CcsTheme.resolve(leadingSpaces >= 2
-                          ? const Color(0xFF3B6EA5)
-                          : const Color(0xFF1E88E5)),
+                      color: leadingSpaces >= 2 ? accentHeadingColor : bulletPrimary,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                 ),
-                Expanded(child: _richInline(body)),
+                Expanded(child: richInline(body)),
               ],
             ),
           ),
@@ -863,7 +938,7 @@ class FormattedReleaseNotes extends StatelessWidget {
       children.add(
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 2),
-          child: _richInline(trimmed),
+          child: richInline(trimmed),
         ),
       );
     }
@@ -876,12 +951,15 @@ class FormattedReleaseNotes extends StatelessWidget {
     );
   }
 
-  Widget _richInline(String text, {TextStyle? baseStyle}) {
-    final style = baseStyle ?? _defaultBodyStyle;
-    return Text.rich(TextSpan(style: style, children: _inlineSpans(text, style)));
-  }
-
-  List<InlineSpan> _inlineSpans(String text, TextStyle baseStyle) {
+  List<InlineSpan> _inlineSpans(
+    String text,
+    TextStyle baseStyle, {
+    required Color bodyColor,
+    required Color headingColor,
+    required Color linkColor,
+    required Color codeBg,
+    required Color codeFg,
+  }) {
     final spans = <InlineSpan>[];
     final pattern = RegExp(
       r'(\[[^\]]+\]\([^)]+\)|\*\*[^*]+\*\*|`[^`]+`|(?<![A-Za-z0-9_])\*[^*\n]+\*(?![A-Za-z0-9_*])|(?<![A-Za-z0-9_])_[^_\n]+_(?![A-Za-z0-9_]))',
@@ -897,23 +975,39 @@ class FormattedReleaseNotes extends StatelessWidget {
         final linkMatch = linkPattern.firstMatch(token);
         if (linkMatch != null) {
           final linkStyle = baseStyle.copyWith(
-            color: const Color(0xFF0284C7),
+            color: linkColor,
             decoration: TextDecoration.underline,
-            decorationColor: const Color(0xFF0284C7),
+            decorationColor: linkColor,
           );
-          spans.addAll(_inlineSpans(linkMatch.group(1)!, linkStyle));
+          spans.addAll(
+            _inlineSpans(
+              linkMatch.group(1)!,
+              linkStyle,
+              bodyColor: bodyColor,
+              headingColor: headingColor,
+              linkColor: linkColor,
+              codeBg: codeBg,
+              codeFg: codeFg,
+            ),
+          );
         } else {
           spans.add(TextSpan(text: token));
         }
       } else if (token.startsWith('**') && token.endsWith('**')) {
         final boldStyle = baseStyle.copyWith(
           fontWeight: FontWeight.w700,
-          color: baseStyle.color == _defaultBodyStyle.color
-              ? const Color(0xFF0F172A)
-              : baseStyle.color,
+          color: baseStyle.color == bodyColor ? headingColor : baseStyle.color,
         );
         spans.addAll(
-          _inlineSpans(token.substring(2, token.length - 2), boldStyle),
+          _inlineSpans(
+            token.substring(2, token.length - 2),
+            boldStyle,
+            bodyColor: bodyColor,
+            headingColor: headingColor,
+            linkColor: linkColor,
+            codeBg: codeBg,
+            codeFg: codeFg,
+          ),
         );
       } else if (token.startsWith('`') && token.endsWith('`')) {
         spans.add(
@@ -922,8 +1016,8 @@ class FormattedReleaseNotes extends StatelessWidget {
             style: TextStyle(
               fontFamily: 'monospace',
               fontSize: ((baseStyle.fontSize ?? 12.5) - 1.0).clamp(9.5, 16.0),
-              backgroundColor: CcsTheme.resolve(const Color(0xFFE2E8F0), background: true),
-              color: CcsTheme.resolve(const Color(0xFF1E3A8A)),
+              backgroundColor: codeBg,
+              color: codeFg,
             ),
           ),
         );
@@ -931,7 +1025,15 @@ class FormattedReleaseNotes extends StatelessWidget {
           (token.startsWith('_') && token.endsWith('_'))) {
         final italicStyle = baseStyle.copyWith(fontStyle: FontStyle.italic);
         spans.addAll(
-          _inlineSpans(token.substring(1, token.length - 1), italicStyle),
+          _inlineSpans(
+            token.substring(1, token.length - 1),
+            italicStyle,
+            bodyColor: bodyColor,
+            headingColor: headingColor,
+            linkColor: linkColor,
+            codeBg: codeBg,
+            codeFg: codeFg,
+          ),
         );
       } else {
         spans.add(TextSpan(text: token));

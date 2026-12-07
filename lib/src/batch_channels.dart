@@ -1,12 +1,66 @@
 import 'models.dart';
+import 'topostats/mne_constants.dart' show kStandard1020Topo;
 
-String suggestedEegName(String input) => input
-    .trim()
-    .replaceFirst(RegExp(r'^EEG\s+', caseSensitive: false), '')
-    .replaceFirst(RegExp(r'[-\s]+Ref$', caseSensitive: false), '')
-    .trim();
+final Map<String, String> _k1005CanonUpper = {
+  for (final k in kStandard1020Topo.keys) k.toUpperCase(): k,
+};
 
-/// Standard LiveAmp 32 / ActiCAP 32-channel montage layout.
+/// Returns true when the channel list looks like a 256-channel EGI HydroCel geodesic net.
+bool isEgi256Montage(List<String> labels) {
+  if (labels.length > 140) return true;
+  for (final l in labels) {
+    final s = l
+        .trim()
+        .toUpperCase()
+        .replaceFirst(RegExp(r'^EEG\s+'), '')
+        .replaceFirst(RegExp(r'[-\s]+(?:REF|LE|AVG|AVERAGE)$'), '')
+        .trim();
+    final m = RegExp(r'^E0*([1-9]\d{0,2})$').firstMatch(s);
+    if (m != null) {
+      final num = int.tryParse(m.group(1)!) ?? 0;
+      if (num >= 130) return true;
+    }
+  }
+  return false;
+}
+
+/// Cleans and standardizes an electrode label to canonical 10-05 / EGI naming:
+/// - Strips leading `EEG ` and trailing `-Ref`, `-LE`, `-Avg`, whitespace.
+/// - Handles legacy 10-20 aliases (`T3->T7`, `T4->T8`, `T5->P7`, `T6->P8`).
+/// - Normalizes EGI HydroCel labels (`E005->E5`, `E011->E11`, `VREF->Cz`, `E129->Cz` / `E257->Cz`).
+/// - Restores canonical 10-05 mixed casing (`Fp1`, `Fz`, `AFz`, `FCC5h`, `Cz`, etc.).
+String suggestedEegName(String input, {bool egi256 = false}) {
+  var cleaned = input
+      .trim()
+      .replaceFirst(RegExp(r'^EEG\s+', caseSensitive: false), '')
+      .replaceFirst(
+        RegExp(r'[-\s]+(?:Ref|LE|Avg|Average)$', caseSensitive: false),
+        '',
+      )
+      .trim();
+  if (cleaned.isEmpty) return '';
+  final upper = cleaned.toUpperCase();
+  const legacyAliases = <String, String>{
+    'T3': 'T7',
+    'T4': 'T8',
+    'T5': 'P7',
+    'T6': 'P8',
+    'VREF': 'Cz',
+  };
+  if (legacyAliases.containsKey(upper)) {
+    return legacyAliases[upper]!;
+  }
+  final egiMatch = RegExp(r'^E0*([1-9]\d{0,2})$').firstMatch(upper);
+  if (egiMatch != null) {
+    final num = int.tryParse(egiMatch.group(1)!) ?? 0;
+    if (!egi256 && num == 129) return 'Cz';
+    if (egi256 && num == 257) return 'Cz';
+    if (num >= 1 && num <= 257) return 'E$num';
+  }
+  return _k1005CanonUpper[upper] ?? cleaned;
+}
+
+/// Standard 10-20 32-channel layout (retained only as a reference constant).
 const List<String> kLiveAmp32ActiCapLabels = [
   'Fp1',
   'Fz',

@@ -4,7 +4,7 @@ use rayon::prelude::*;
 use serde::Deserialize;
 use std::collections::HashMap;
 
-use super::montage::STANDARD_1005_POS;
+use super::montage::{lookup_electrode_pos, normalize_channel_key};
 use super::xpikan::xpikan_inverse_operator;
 
 #[derive(Deserialize)]
@@ -288,7 +288,10 @@ pub fn convert_with_model(
     let mut matched_rec_idx = Vec::new();
     let mut matched_canon_idx = Vec::new();
     for (i, label) in labels.iter().enumerate() {
-        let norm = label.to_lowercase().replace('.', "").replace('-', "");
+        let norm = normalize_channel_key(label)
+            .to_lowercase()
+            .replace('.', "")
+            .replace('-', "");
         if let Some(&c_idx) = canon_lookup.get(&norm) {
             matched_rec_idx.push(i);
             matched_canon_idx.push(c_idx);
@@ -318,8 +321,7 @@ pub fn convert_with_model(
         .iter()
         .enumerate()
         .map(|(k, &idx)| {
-            let upper = labels[idx].to_uppercase();
-            if let Some(&pos) = STANDARD_1005_POS.get(upper.as_str()) {
+            if let Some(pos) = lookup_electrode_pos(&labels[idx], labels) {
                 pos
             } else {
                 let theta = 2.0 * std::f64::consts::PI * (k as f64 / m.max(1) as f64);

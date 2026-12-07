@@ -19,6 +19,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -28,7 +29,7 @@ import 'batch_progress_tracker.dart';
 import 'vhdr_loader.dart' show VhdrMappingIssue, repairVhdrMapping;
 
 import 'channel_types.dart';
-import 'topostats/mne_constants.dart';
+import 'cache_cleaner.dart';
 import 'topostats/topo_interp.dart' show isStandard1020Channel, topoPositions;
 import 'eeg_viewer.dart';
 import 'extraction_service.dart';
@@ -306,6 +307,15 @@ class CcsEegApp extends StatelessWidget {
                 ),
                 onSelected: () {
                   unawaited(openAppInstance());
+                },
+              ),
+              PlatformMenuItem(
+                label: 'Check & Clear Temporary Caches…',
+                onSelected: () {
+                  final context = navigatorKey.currentContext;
+                  if (context != null) {
+                    unawaited(showCacheCleanerDialog(context));
+                  }
                 },
               ),
             ],
@@ -1172,6 +1182,60 @@ class _FeatureHomeState extends State<FeatureHome>
     _topoWindows.addListener(_syncConfigFromControllers);
     _smoothing.addListener(_syncConfigFromControllers);
     _syncConfigFromControllers();
+    if (!_isRunningUnderWidgetTest()) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(_checkStartupCachePrompt());
+      });
+    }
+  }
+
+  Set<String> _activeCacheProtectedPaths() => {
+    if (_previewSession?.cachePath != null) _previewSession!.cachePath!,
+    if (_raw != null) _raw!.path,
+    if (_directInput != null) _directInput!.path,
+    if (_preprocessed != null) _preprocessed!.path,
+    if (_interactivePreview != null) _interactivePreview!.path,
+  };
+
+  List<String> _extraCacheRootsForActive() {
+    final p = _raw?.path ?? _directInput?.path;
+    if (p == null) return const [];
+    final dir = '${File(p).parent.path}${Platform.pathSeparator}.ccs_eegstudio_cache';
+    return Directory(dir).existsSync() ? [dir] : const [];
+  }
+
+  Future<void> _openCacheCleaner({
+    CacheScanSummary? initialSummary,
+    bool isStartupPrompt = false,
+  }) async {
+    if (!mounted) return;
+    await showCacheCleanerDialog(
+      context,
+      initialSummary: initialSummary,
+      activePaths: _activeCacheProtectedPaths(),
+      extraCacheRoots: _extraCacheRootsForActive(),
+      onLog: _log,
+      isStartupPrompt: isStartupPrompt,
+    );
+  }
+
+  Future<void> _checkStartupCachePrompt() async {
+    try {
+      final summary = await AppCacheCleaner.scan(
+        activePaths: _activeCacheProtectedPaths(),
+        extraCacheRoots: _extraCacheRootsForActive(),
+      );
+      if (!mounted) return;
+      if (summary.totalBytes >= 50 * 1024 * 1024) {
+        _log(
+          'Found ${CacheScanSummary.formatBytes(summary.totalBytes)} of previous temporary caches.',
+        );
+        await _openCacheCleaner(
+          initialSummary: summary,
+          isStartupPrompt: true,
+        );
+      }
+    } catch (_) {}
   }
 
   /// Pushes text-field values into the shared config.
@@ -1883,16 +1947,12 @@ class _FeatureHomeState extends State<FeatureHome>
 
   String? _promptedUnlocatedPath;
 
-  static final Set<String> _k1005Upper = {
-    for (final k in kStandard1020Topo.keys) k.toUpperCase(),
-  };
-
   List<String> _unlocatedChannels(EegRecording rec) {
     final types = ChannelTypeMap.autoDetect(rec.labels);
     final out = <String>[];
     for (final raw in rec.labels) {
-      final clean = suggestedEegName(raw).toUpperCase();
-      if (!types.kindOf(raw).isEeg || !_k1005Upper.contains(clean)) {
+      if (!types.kindOf(raw).isEeg ||
+          !isStandard1020Channel(raw, contextLabels: rec.labels)) {
         out.add(raw);
       }
     }
@@ -1908,10 +1968,12 @@ class _FeatureHomeState extends State<FeatureHome>
       setState(() => _running = true);
       final full = await RecordingLoader().loadFull(active);
       final mapped = mapping.apply(full);
-      final dir = Directory('${Directory.systemTemp.path}/ccs_mapped');
+      final dir = Directory(
+        '${Directory.systemTemp.path}${Platform.pathSeparator}ccs_mapped',
+      );
       await dir.create(recursive: true);
       final stem = _stem(active.path);
-      final outPath = '${dir.path}/${stem}_eeg_mapped.ccseeg';
+      final outPath = '${dir.path}${Platform.pathSeparator}${stem}_eeg_mapped.fif';
       await RecordingStorage.save(mapped, outPath);
       final reloaded = await RecordingLoader().load(outPath);
       if (!mounted) return;
@@ -1974,8 +2036,10 @@ class _FeatureHomeState extends State<FeatureHome>
     if (!mounted) return;
     if (action == 'exclude') {
       final unlocSet = unlocated.toSet();
+      final egi256 = isEgi256Montage(rec.labels);
       final mapping = BatchChannels({
-        for (final l in rec.labels) l: unlocSet.contains(l) ? '' : suggestedEegName(l),
+        for (final l in rec.labels)
+          l: unlocSet.contains(l) ? '' : suggestedEegName(l, egi256: egi256),
       });
       setState(() => _batchChannels = mapping);
       await _applyChannelMappingToActiveRecording(mapping);
@@ -2189,6 +2253,30 @@ class _FeatureHomeState extends State<FeatureHome>
       _selection = const ViewerSelection.empty();
     });
     await _pendingPreviewDisposal;
+    try {
+      final mappedDir = Directory(
+        '${Directory.systemTemp.path}${Platform.pathSeparator}ccs_mapped',
+      );
+      if (mappedDir.existsSync()) {
+        final summary = await AppCacheCleaner.scan(
+          activePaths: _activeCacheProtectedPaths(),
+        );
+        final mappedOnly = CacheScanSummary(
+          entries: [
+            for (final e in summary.entries)
+              if (e.category == 'Mapped Recordings Cache' ||
+                  e.path.contains('${Platform.pathSeparator}ccs_mapped${Platform.pathSeparator}'))
+                e,
+          ],
+        );
+        if (mappedOnly.count > 0) {
+          await AppCacheCleaner.clear(
+            mappedOnly,
+            activePaths: _activeCacheProtectedPaths(),
+          );
+        }
+      }
+    } catch (_) {}
     _log('Started a fresh interactive workspace. Saved files remain on disk.');
   }
 
@@ -3089,6 +3177,7 @@ class _FeatureHomeState extends State<FeatureHome>
                         'settings': () => showUiSettings(context),
                         'new': _openAppInstance,
                         'media': _toggleMediaPanel,
+                        'cache': () => unawaited(_openCacheCleaner()),
                         'updates': _checkForUpdates,
                         'reset': _clearPipeline,
                       };
@@ -3098,6 +3187,7 @@ class _FeatureHomeState extends State<FeatureHome>
                       const PopupMenuItem(value: 'settings', child: Text('UI settings…')),
                       const PopupMenuItem(value: 'new', child: Text('New instance')),
                       const PopupMenuItem(value: 'media', child: Text('Video / Audio')),
+                      const PopupMenuItem(value: 'cache', child: Text('Check & Clear Temporary Caches…')),
                       const PopupMenuItem(value: 'updates', child: Text('Updates')),
                       PopupMenuItem(value: 'reset', enabled: !_running && !_batchMaximized, child: const Text('Start fresh')),
                     ],
@@ -3374,22 +3464,13 @@ class _FeatureHomeState extends State<FeatureHome>
       _batchChannels == null || r.isSourceSpace
       ? r
       : _batchChannels!.apply(await RecordingLoader().loadFull(r));
-  /// Standard EGI HydroCel GSN 128 -> 10-20 equivalent mapping for common fiducial sites.
-  static const Map<String, String> _kEgiTo1020 = {
-    'E22': 'Fp1', 'E9': 'Fp2', 'E11': 'Fz', 'E24': 'F3', 'E124': 'F4',
-    'E33': 'F7', 'E122': 'F8', 'E36': 'C3', 'E104': 'C4', 'E45': 'T7',
-    'E108': 'T8', 'E52': 'P3', 'E92': 'P4', 'E58': 'P7', 'E96': 'P8',
-    'E62': 'Pz', 'E70': 'O1', 'E83': 'O2', 'E129': 'Cz', 'VREF': 'Cz',
-    'E57': 'M1', 'E100': 'M2',
-  };
-
   Widget _channelHeadmapPreview(List<String> labels, {double height = 170}) {
     final located = <String>[];
     final unlocated = <String>[];
     for (final raw in labels) {
       final name = raw.trim();
       if (name.isEmpty) continue;
-      if (isStandard1020Channel(name)) {
+      if (isStandard1020Channel(name, contextLabels: labels)) {
         located.add(name);
       } else {
         unlocated.add(name);
@@ -3469,6 +3550,7 @@ class _FeatureHomeState extends State<FeatureHome>
     final batchCountSummary = batchCounts.entries
         .map((e) => '${e.key} ch (${e.value})')
         .join(' · ');
+    final is256Default = isEgi256Montage(r.labels);
     final controls = {
       for (final label in r.labels)
         label: TextEditingController(
@@ -3477,7 +3559,7 @@ class _FeatureHomeState extends State<FeatureHome>
               ((_channels.labels.contains(label)
                       ? _channels.isEeg(label)
                       : classifyChannel(label).isEeg)
-                  ? suggestedEegName(label)
+                  ? suggestedEegName(label, egi256: is256Default)
                   : ''),
         ),
     };
@@ -3569,7 +3651,7 @@ class _FeatureHomeState extends State<FeatureHome>
                   ),
                   const SizedBox(height: 6),
                    Text(
-                    'QUICK MONTAGE PRESETS',
+                    'STANDARDIZE BY CHANNEL NAME (ORDER PRESERVED)',
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.bold,
@@ -3583,113 +3665,74 @@ class _FeatureHomeState extends State<FeatureHome>
                     runSpacing: 6,
                     children: [
                       ActionChip(
-                        avatar:  Icon(
-                          Icons.flash_on,
-                          size: 13,
-                          color: CcsTheme.resolve(_accentPurple),
-                        ),
-                        label: const Text(
-                          'LiveAmp 32 (10-20)',
-                          style: TextStyle(fontSize: 11),
-                        ),
-                        tooltip:
-                            'Map channels sequentially to 10-20 (Fp1, Fp2, F7...)',
-                        onPressed: () {
-                          final keys = controls.keys.toList();
-                          for (var i = 0; i < keys.length; i++) {
-                            controls[keys[i]]!.text =
-                                i < kStandard32Labels.length
-                                ? kStandard32Labels[i]
-                                : '';
-                          }
-                          setDialogState(() {});
-                        },
-                      ),
-                      ActionChip(
-                        avatar:  Icon(
-                          Icons.flash_on,
-                          size: 13,
-                          color: CcsTheme.resolve(_accentBlue),
-                        ),
-                        label: const Text(
-                          'ActiCAP 32 / BioSemi',
-                          style: TextStyle(fontSize: 11),
-                        ),
-                        tooltip:
-                            'Map channels sequentially to ActiCAP 32 (Fp1, Fz, F3...)',
-                        onPressed: () {
-                          final keys = controls.keys.toList();
-                          for (var i = 0; i < keys.length; i++) {
-                            controls[keys[i]]!.text =
-                                i < kLiveAmp32ActiCapLabels.length
-                                ? kLiveAmp32ActiCapLabels[i]
-                                : '';
-                          }
-                          setDialogState(() {});
-                        },
-                      ),
-                      ActionChip(
-                        avatar:  Icon(
-                          Icons.flash_on,
-                          size: 13,
-                          color: CcsTheme.resolve(_accentAmber),
-                        ),
-                        label: const Text(
-                          'Standard 10-20 (19-ch)',
-                          style: TextStyle(fontSize: 11),
-                        ),
-                        tooltip:
-                            'Map first 19 channels to clinical 10-20 montage and exclude extras',
-                        onPressed: () {
-                          final keys = controls.keys.toList();
-                          for (var i = 0; i < keys.length; i++) {
-                            controls[keys[i]]!.text =
-                                i < kStandard19Labels.length
-                                ? kStandard19Labels[i]
-                                : '';
-                          }
-                          setDialogState(() {});
-                        },
-                      ),
-                      ActionChip(
-                        avatar:  Icon(
+                        avatar: Icon(
                           Icons.auto_fix_high,
                           size: 13,
                           color: CcsTheme.resolve(_accentGreen),
                         ),
                         label: const Text(
-                          'Clean "EEG" / "-Ref"',
+                          'Clean & Standardize (10-05 + EGI)',
                           style: TextStyle(fontSize: 11),
                         ),
                         tooltip:
-                            'Strip leading "EEG " and trailing "-Ref" suffixes from labels',
+                            'Clean prefixes/suffixes, fix legacy 10-20 aliases (T3→T7, T4→T8, T5→P7, T6→P8), normalize E005→E5, and preserve channel order',
                         onPressed: () {
+                          final egi256 = isEgi256Montage(controls.keys.toList());
                           for (final e in controls.entries) {
-                            e.value.text = suggestedEegName(e.key);
+                            final isEeg = _channels.labels.contains(e.key)
+                                ? _channels.isEeg(e.key)
+                                : classifyChannel(e.key).isEeg;
+                            e.value.text = isEeg
+                                ? suggestedEegName(e.key, egi256: egi256)
+                                : '';
                           }
                           setDialogState(() {});
                         },
                       ),
                       ActionChip(
-                        avatar:  Icon(
+                        avatar: Icon(
                           Icons.grid_on,
                           size: 13,
                           color: CcsTheme.resolve(CcsTheme.accentCyan),
                         ),
                         label: const Text(
-                          'EGI HydroCel 128 -> 10-20',
+                          'EGI 128 Geodesic',
                           style: TextStyle(fontSize: 11),
                         ),
                         tooltip:
-                            'Map common EGI HydroCel GSN channels (E22, E9, E11, E36, E104, E62, VREF…) to 10-20 equivalents',
+                            'Standardize EGI HydroCel 128 labels (E005→E5, E129/VREF→Cz) and any mixed 10-05 labels in original order',
                         onPressed: () {
                           for (final e in controls.entries) {
-                            final up = e.key.trim().toUpperCase();
-                            if (_kEgiTo1020.containsKey(up)) {
-                              e.value.text = _kEgiTo1020[up]!;
-                            } else if (isStandard1020Channel(e.key.trim())) {
-                              e.value.text = e.key.trim();
-                            }
+                            final isEeg = _channels.labels.contains(e.key)
+                                ? _channels.isEeg(e.key)
+                                : classifyChannel(e.key).isEeg;
+                            e.value.text = isEeg
+                                ? suggestedEegName(e.key, egi256: false)
+                                : '';
+                          }
+                          setDialogState(() {});
+                        },
+                      ),
+                      ActionChip(
+                        avatar: Icon(
+                          Icons.grid_on,
+                          size: 13,
+                          color: CcsTheme.resolve(_accentBlue),
+                        ),
+                        label: const Text(
+                          'EGI 256 Geodesic',
+                          style: TextStyle(fontSize: 11),
+                        ),
+                        tooltip:
+                            'Standardize EGI HydroCel 256 labels (E005→E5, E257/VREF→Cz) and any mixed 10-05 labels in original order',
+                        onPressed: () {
+                          for (final e in controls.entries) {
+                            final isEeg = _channels.labels.contains(e.key)
+                                ? _channels.isEeg(e.key)
+                                : classifyChannel(e.key).isEeg;
+                            e.value.text = isEeg
+                                ? suggestedEegName(e.key, egi256: true)
+                                : '';
                           }
                           setDialogState(() {});
                         },
@@ -3943,8 +3986,9 @@ class _FeatureHomeState extends State<FeatureHome>
                           ),
                           const SizedBox(height: 8),
                            Text(
-                            '• Green dots show channels placed on the 10-05/10-20 scalp headmap.\n'
-                            '• Unlocated channels (e.g. EGI E1..E128, ECG, Resp) cannot be plotted on headmaps until renamed or excluded (leave blank).',
+                            '• Green dots show channels placed on the 10-05 or EGI 128/256 geodesic scalp headmap.\n'
+                            '• Legacy aliases (T3/T4/T5/T6) and EGI padding (E005→E5) are cleaned by name without changing channel order.\n'
+                            '• Unlocated non-EEG channels (e.g. ECG, Resp) are skipped on headmaps unless renamed or left blank to exclude.',
                             style: TextStyle(fontSize: 10.5, color: CcsTheme.resolve(_textMuted), height: 1.35),
                           ),
                         ],
@@ -5719,7 +5763,7 @@ class _FeatureHomeState extends State<FeatureHome>
               : '${_batchChannels!.names.values.where((n) => n.isNotEmpty).length} channels mapped',
           [
              Text(
-              'Align channel names and montage layout first (e.g. mapping LiveAmp 32 generic pinouts or standard 10-20 electrodes).',
+              'Clean and standardize channel names to 10-05 (T3→T7, T4→T8, T5→P7, T6→P8) or EGI HydroCel 128/256 geodesic locations.',
               style: TextStyle(color: CcsTheme.resolve(_textMuted), fontSize: 11),
             ),
             const SizedBox(height: 8),
@@ -5802,11 +5846,12 @@ class _FeatureHomeState extends State<FeatureHome>
                               ? null
                               : () async {
                                   final unlocSet = unloc.toSet();
+                                  final egi256 = isEgi256Montage(rec.labels);
                                   final mapping = BatchChannels({
                                     for (final l in rec.labels)
                                       l: unlocSet.contains(l)
                                           ? ''
-                                          : suggestedEegName(l),
+                                          : suggestedEegName(l, egi256: egi256),
                                   });
                                   setState(() => _batchChannels = mapping);
                                   await _applyChannelMappingToActiveRecording(
@@ -10962,17 +11007,23 @@ class _ChannelHeadmapPainter extends CustomPainter {
     );
     if (locatedLabels.isEmpty) return;
     final pts = topoPositions(locatedLabels);
+    var scaleR = 0.115;
+    for (final p in pts) {
+      final rPt = math.sqrt(p.x * p.x + p.y * p.y);
+      if (rPt * 1.05 > scaleR) scaleR = rPt * 1.05;
+    }
     final dotPaint = Paint()..color = const Color(0xFF22C55E);
+    final dotRadius = pts.length > 100 ? 2.4 : 3.2;
     for (var i = 0; i < pts.length; i++) {
-      // MNE standard_1020 head radius is ~0.095 m; normalize onto our circle.
-      final dx = cx + (pts[i].x / 0.115) * r;
-      final dy = cy - (pts[i].y / 0.115) * r;
-      canvas.drawCircle(Offset(dx, dy), 3.2, dotPaint);
+      // MNE standard_1005 head radius is ~0.095 m; dynamically widen for outer EGI 128/256 cheeks.
+      final dx = cx + (pts[i].x / scaleR) * r;
+      final dy = cy - (pts[i].y / scaleR) * r;
+      canvas.drawCircle(Offset(dx, dy), dotRadius, dotPaint);
       if (pts.length <= 64) {
         final tp = TextPainter(
           text: TextSpan(
             text: locatedLabels[i],
-            style: const TextStyle(fontSize: 8.5, color: _textSecondary),
+            style: TextStyle(fontSize: 8.5, color: CcsTheme.resolve(_textSecondary)),
           ),
           textDirection: TextDirection.ltr,
         )..layout();
