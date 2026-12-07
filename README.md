@@ -16,13 +16,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Latest release v1.2.74" src="https://img.shields.io/badge/Release-v1.2.74-2563eb"></a>
+  <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Latest release v1.3.0" src="https://img.shields.io/badge/Release-v1.3.0-2563eb"></a>
   <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/actions/workflows/build.yml"><img alt="Build desktop apps" src="https://github.com/CCS-NIMHANS/CCS_EEGStudio/actions/workflows/build.yml/badge.svg"></a>
   <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Download for macOS, Windows, and Linux" src="https://img.shields.io/badge/Downloads-macOS%20%7C%20Windows%20%7C%20Linux-16a34a"></a>
 </p>
 
 <p align="center">
-  <b>Current version: 1.2.74</b> ·
+  <b>Current version: 1.3.0</b> ·
   <a href="docs/wiki/Home.md"><b>Visual Wiki</b></a> ·
   <a href="CHANGELOG.md"><b>Release Notes</b></a> ·
   <a href="docs/methods_and_validation.md"><b>Methods &amp; Validation</b></a> ·
@@ -76,9 +76,19 @@ Non-admin users can install/update per-user without `sudo` (see [Server Controls
 
 ---
 
-## What's new in v1.2.74
+## What's new in v1.3.0
+
+- **Name-Preserving `10-05` & EGI 128/256 Montage Support.** Replaced order-altering positional presets with name-based cleaning across `343` `standard_1005` + `CB1`/`CB2` locations, legacy `10-20` aliases (`T3→T7`, `T4→T8`, `T5→P7`, `T6→P8`), and EGI HydroCel 128/256 geodesic coordinates (`E005`→`E5`, `VREF`/`E129`/`E257`→`Cz`), including mixed `10-05` + EGI recordings.
+- **Fast Binary Preprocessing & Single-Epoch `.set` Fix.** Eliminated repeated multi-hundred-MB JSON rewrites (`input_temp.ccseeg.json`) during interactive preprocessing via direct binary `.fif`/`.ccseeg` staging, and enabled Muscle (`bss_cca`) and ASR cleaning on single-trial continuous `.set` files.
+- **Temporary Disk Cache Detection & Cleanup.** Added automatic startup stale-cache detection (`>= 50 MB`) and `File → Check & Clear Temporary Caches…` to reclaim disk space safely without touching active sessions.
+- **Readable Dark Mode Release Notes & macOS App Icon.** Made Update dialog release notes theme-aware with `Installed → Latest` version pills, fixed macOS `AppIcon.icns` multi-resolution packaging (`CFBundleIconFile = AppIcon`), and refreshed LaunchServices after app updates.
+
+<details>
+<summary><b>Previously in v1.2.74</b></summary>
 
 - **Fast ML Block Permutations & Live Progress.** Eliminated the `63%` permutation stall on high-dimensional multi-window datasets (`1s`–`16s` across 10+ states) using column-major 1-pass histogram CART trees, an orthonormal randomized PCA subspace with flat mini-batch SGD for `LogReg_L2` / `LinearSVM`, pre-whitened Crossnobis RDM, and live Rayon progress updates across permutations and pairwise TreeSHAP (~3 s for 11 recordings & 500 permutations).
+
+</details>
 
 <details>
 <summary><b>Previously in v1.2.73</b></summary>

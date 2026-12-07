@@ -4,6 +4,15 @@ All notable CCS EEG Studio changes are documented here. Version headings are
 also the source for GitHub Release notes, so a tagged release is rejected when
 its matching section is missing.
 
+## [1.3.0]
+
+### Name-Preserving 10-05, Legacy 10-20 & EGI 128/256 Montages, Fast Binary Preprocessing, Cache Cleaner & Dark Mode Release Notes
+
+- **Name-Preserving 10-05 & EGI HydroCel 128/256 Montage Support:** Replaced unsafe channel-reordering presets (`LiveAmp 32`, `ActiCAP 32`, `Standard 10-20`) with name-preserving cleaning (`Clean & Standardize (10-05 + EGI)`, `EGI 128 Geodesic`, `EGI 256 Geodesic`). Added full MNE `standard_1005` (`343` scalp positions + `CB1`/`CB2`), legacy 10-20 alias mapping (`T3→T7`, `T4→T8`, `T5→P7`, `T6→P8`), zero-padded EGI normalization (`E005`→`E5`, `E011`→`E11`), and EGI 128/256 coordinates (`VREF`/`E129`/`E257`→`Cz`), including mixed `10-05` + EGI labels across preprocessing, ICA/ICLabel, spherical interpolation, RANSAC, and source localization.
+- **Fast Binary Preprocessing & Single-Epoch `.set` Support:** Replaced repeated 160 MB JSON staging (`input_temp.ccseeg.json`) with direct binary `.fif`/`.ccseeg` staging during interactive preprocessing and extraction, and fixed single-trial continuous `.set` detection so Muscle (`bss_cca`) and ASR cleaning run properly instead of being skipped as epoched.
+- **Temporary Disk Cache Detection & Cleanup:** Added automatic startup stale-cache detection (`>= 50 MB`) with a user-prompted cleanup dialog and a `File → Check & Clear Temporary Caches…` utility (while protecting active session files and clearing stale mapped recordings on `Start fresh`).
+- **Dark & Light Mode Update Dialog + macOS App Icon:** Fixed `FormattedReleaseNotes` Dark Mode contrast and added `Installed → Latest` version pills in the Update dialog; set `CFBundleIconFile = AppIcon`, packaged all 10 `AppIcon.icns` PNG sizes on macOS, and refreshed LaunchServices on self-update.
+
 ## [1.2.74]
 
 ### Fast Rust ML & TreeSHAP Block Permutations & Multi-Window Scaling

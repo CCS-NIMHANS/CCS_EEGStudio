@@ -1,0 +1,102 @@
+import 'dart:io';
+import 'package:ccs_eeg_app/src/batch_channels.dart';
+import 'package:ccs_eeg_app/src/extraction_service.dart';
+import 'package:ccs_eeg_app/src/models.dart';
+import 'package:ccs_eeg_app/src/recording_loader.dart';
+import 'package:ccs_eeg_app/src/topostats/topo_interp.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('suggestedEegName cleans prefixes/suffixes, legacy 10-20, and EGI 128/256 labels', () {
+    expect(suggestedEegName('EEG Fp1-Ref'), 'Fp1');
+    expect(suggestedEegName('EEG t3-LE'), 'T7');
+    expect(suggestedEegName('T4-Avg'), 'T8');
+    expect(suggestedEegName('T5'), 'P7');
+    expect(suggestedEegName('T6'), 'P8');
+    expect(suggestedEegName('fcc5h'), 'FCC5h');
+    expect(suggestedEegName('VREF'), 'Cz');
+    expect(suggestedEegName('E005'), 'E5');
+    expect(suggestedEegName('EEG E011-Ref'), 'E11');
+    expect(suggestedEegName('E129', egi256: false), 'Cz');
+    expect(suggestedEegName('E129', egi256: true), 'E129');
+    expect(suggestedEegName('E257', egi256: true), 'Cz');
+    expect(suggestedEegName('ECG'), 'ECG');
+  });
+
+  test('isStandard1020Channel and topoPositions locate 10-05, T3/T4/T5/T6, and EGI 128/256 nets', () {
+    expect(isStandard1020Channel('FCC5h'), isTrue);
+    expect(isStandard1020Channel('CB1'), isTrue);
+    expect(isStandard1020Channel('T3'), isTrue);
+    expect(isStandard1020Channel('E005'), isTrue);
+    expect(isStandard1020Channel('E250', contextLabels: List.generate(257, (i) => i == 256 ? 'Cz' : 'E${i + 1}')), isTrue);
+
+    final pts1005 = topoPositions(['T3', 'T4', 'T5', 'T6', 'FCC5h', 'CB1']);
+    expect(pts1005, hasLength(6));
+
+    final ptsEgi256 = topoPositions(['E005', 'E200', 'E256', 'E257']);
+    expect(ptsEgi256, hasLength(4));
+  });
+
+  test('real AKNLTP015_ANGEL2.set locates all 129 channels and preprocesses fast with muscle cleaning', () async {
+    const setPath = '/Users/arunsasidharan/EEGdata/CCS_MeditationData/SelectedRawData/AKNLTP015_ANGEL2.set';
+    if (!File(setPath).existsSync()) {
+      return;
+    }
+    final rec = await RecordingLoader().load(setPath);
+    expect(rec.labels.length, 129);
+    for (final ch in rec.labels) {
+      expect(
+        isStandard1020Channel(ch, contextLabels: rec.labels),
+        isTrue,
+        reason: 'Expected channel $ch to resolve to 10-05 or EGI-128 location',
+      );
+    }
+    expect(topoPositions(rec.labels), hasLength(129));
+
+    const engineBin = 'bridge/target/release/ccs-eeg-engine';
+    final service = ExtractionService(
+      enginePath: File(engineBin).existsSync() ? engineBin : null,
+    );
+    final messages = <String>[];
+    final tmpDir = await Directory.systemTemp.createTemp('ccs_angel2_prep_test_');
+    try {
+      final outPath = '${tmpDir.path}${Platform.pathSeparator}clean_angel2.ccseeg';
+      final sw = Stopwatch()..start();
+      final cleaned = await service.preprocess(
+        recording: rec,
+        outputPath: outPath,
+        options: const PreprocessingOptions(
+          downsample: true,
+          downsampleFreq: 250,
+          filter: true,
+          lowHz: 1.0,
+          highHz: 40.0,
+          notchHz: 50.0,
+          badchannel: true,
+          gedai: false,
+          gedaiEpochSeconds: 2.0,
+          gedaiThreshold: 'auto',
+          icaMethod: 'none',
+          muscleMethod: 'bss_cca',
+          asrMode: 'off',
+          interpolate: true,
+          referenceMode: 'average',
+          sourceLocalization: false,
+        ),
+        selection: const ViewerSelection.empty(),
+        onProgress: (_, msg) => messages.add(msg),
+      );
+      sw.stop();
+      expect(sw.elapsed.inSeconds, lessThan(20), reason: 'AKNLTP015_ANGEL2.set took ${sw.elapsed}');
+      expect(
+        messages.any((m) => m.contains('skipped for epoched input')),
+        isFalse,
+        reason: 'Single-epoch continuous .set must not skip muscle/ASR: $messages',
+      );
+      expect(cleaned.sampleRate, closeTo(250.0, 1.0));
+      expect(cleaned.labels.length, 129);
+    } finally {
+      await tmpDir.delete(recursive: true);
+    }
+  });
+}

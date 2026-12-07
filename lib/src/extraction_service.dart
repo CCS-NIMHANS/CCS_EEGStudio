@@ -9,7 +9,6 @@ import 'topostats/topostats_engine.dart' show splitFeatureCsvLine;
 import 'recording_transform.dart';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
 import 'dart:typed_data';
 import 'dart:math' as math;
 
@@ -223,32 +222,15 @@ class ExtractionService {
           );
         }
         final part = File('${temp.path}/part_$i.csv');
-        String inputPath = recording.path;
-        String inputFormat = recording.format;
-
-        if (recording.provenance.containsKey('batch_channel_mapping') ||
-            !File(recording.path).existsSync() ||
-            (recording.isEpoched && recording.format != 'ccseeg') ||
-            (recording.format == 'orb' || recording.format == 'xdf')) {
-          final tempInput = File('${temp.path}/input_temp_$i.ccseeg.json');
-          final jsonMap = {
-            'format': 'ccseeg-v1',
-            'sample_rate': recording.sampleRate,
-            'labels': recording.labels,
-            'channels': recording.preview,
-            if (recording.pointsPerEpoch != null)
-              'source_epoch_samples': recording.pointsPerEpoch,
-            if (recording.epochLabels != null)
-              'epoch_labels': recording.epochLabels,
-            if (recording.epochTmin != null) 'epoch_tmin': recording.epochTmin,
-            if (recording.markers.isNotEmpty)
-              'markers': [for (final m in recording.markers) m.toJson()],
-          };
-          await _writeSignalInput(tempInput.path, jsonMap);
-          _checkCancelled();
-          inputPath = tempInput.path;
-          inputFormat = 'ccseeg';
-        }
+        final staged = await _stageBinaryInputIfNeeded(
+          recording: recording,
+          tempDir: temp,
+          tag: 'extract_$i',
+          forceStage: rewindow,
+        );
+        final inputPath = staged.$1;
+        final inputFormat = staged.$2;
+        _checkCancelled();
 
         final job = File('${temp.path}/job_$i.json');
         await job.writeAsString(
@@ -485,32 +467,14 @@ class ExtractionService {
     final engineOutputPath = '${temp.path}/clean.ccseeg.json';
     Timer? heartbeat;
     try {
-      String inputPath = recording.path;
-      String inputFormat = recording.format;
-
-      if (recording.provenance.containsKey('batch_channel_mapping') ||
-          !File(recording.path).existsSync() ||
-          (recording.isEpoched && recording.format != 'ccseeg') ||
-          (recording.format == 'orb' || recording.format == 'xdf')) {
-        final tempInput = File('${temp.path}/input_temp.ccseeg.json');
-        final jsonMap = {
-          'format': 'ccseeg-v1',
-          'sample_rate': recording.sampleRate,
-          'labels': recording.labels,
-          'channels': recording.preview,
-          if (recording.pointsPerEpoch != null)
-            'source_epoch_samples': recording.pointsPerEpoch,
-          if (recording.epochLabels != null)
-            'epoch_labels': recording.epochLabels,
-          if (recording.epochTmin != null) 'epoch_tmin': recording.epochTmin,
-          if (recording.markers.isNotEmpty)
-            'markers': [for (final m in recording.markers) m.toJson()],
-        };
-        await _writeSignalInput(tempInput.path, jsonMap);
-        _checkCancelled();
-        inputPath = tempInput.path;
-        inputFormat = 'ccseeg';
-      }
+      final staged = await _stageBinaryInputIfNeeded(
+        recording: recording,
+        tempDir: temp,
+        tag: 'prep',
+      );
+      final inputPath = staged.$1;
+      final inputFormat = staged.$2;
+      _checkCancelled();
 
       final job = File('${temp.path}/preprocess.json');
       await job.writeAsString(
@@ -846,27 +810,13 @@ class ExtractionService {
     final executable = _enginePath ?? ExtractionService.findEngine();
     final temp = await Directory.systemTemp.createTemp('ccs_physio_');
     try {
-      String inputPath = recording.path;
-      String inputFormat = recording.format;
-      if (!File(recording.path).existsSync() ||
-          recording.provenance.containsKey('batch_channel_mapping') ||
-          (recording.format == 'orb' || recording.format == 'xdf')) {
-        final full = recording.preview.any((c) => c.length != recording.sampleCount)
-            ? await RecordingLoader().loadFull(recording)
-            : recording;
-        final tempInput = File('${temp.path}${Platform.pathSeparator}physio_input.ccseeg.json');
-        await _writeSignalInput(tempInput.path, {
-          'format': 'ccseeg-v1',
-          'sample_rate': full.sampleRate,
-          'labels': full.labels,
-          'channels': full.preview,
-          if (full.pointsPerEpoch != null)
-            'source_epoch_samples': full.pointsPerEpoch,
-          if (full.epochLabels != null) 'epoch_labels': full.epochLabels,
-        });
-        inputPath = tempInput.path;
-        inputFormat = 'ccseeg';
-      }
+      final staged = await _stageBinaryInputIfNeeded(
+        recording: recording,
+        tempDir: temp,
+        tag: 'physio',
+      );
+      final inputPath = staged.$1;
+      final inputFormat = staged.$2;
       final job = File('${temp.path}${Platform.pathSeparator}physio_job.json');
       await job.writeAsString(
         jsonEncode({
@@ -2642,5 +2592,39 @@ class RecordingLoaderShim {
   }
 }
 
-Future<File> _writeSignalInput(String path, Map<String, dynamic> data) =>
-    Isolate.run(() => File(path).writeAsString(jsonEncode(data)));
+/// Stages an in-memory, ORB/XDF, or unmapped multi-epoch recording to disk using compact binary
+/// `.fif` (with `.ccsmeta`) only when necessary. Already saved `.ccseeg` / `.fif` / single-epoch
+/// disk files are passed directly to the Rust engine without copying or JSON serialization.
+Future<(String, String)> _stageBinaryInputIfNeeded({
+  required EegRecording recording,
+  required Directory tempDir,
+  required String tag,
+  bool forceStage = false,
+}) async {
+  final diskExists = File(recording.path).existsSync();
+  final nativeOnDisk =
+      diskExists &&
+      (recording.format == 'ccseeg' || recording.format == 'fif') &&
+      !forceStage;
+  if (nativeOnDisk) {
+    return (recording.path, recording.format);
+  }
+  final needsStage =
+      forceStage ||
+      !diskExists ||
+      recording.provenance.containsKey('batch_channel_mapping') ||
+      recording.epochCount > 1 ||
+      recording.format == 'orb' ||
+      recording.format == 'xdf';
+  if (!needsStage) {
+    return (recording.path, recording.format);
+  }
+  final full =
+      recording.preview.length != recording.labels.length ||
+          recording.preview.any((c) => c.length != recording.sampleCount)
+      ? await RecordingLoader().loadFull(recording)
+      : recording;
+  final fifPath = '${tempDir.path}${Platform.pathSeparator}input_$tag.fif';
+  await RecordingStorage.save(full, fifPath);
+  return (fifPath, 'fif');
+}

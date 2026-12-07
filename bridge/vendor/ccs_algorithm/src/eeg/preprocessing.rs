@@ -499,6 +499,14 @@ pub fn run(
     if options.badchannel || !options.manual_bad_channels.is_empty() {
         cache.add("badchannels", params(&["badchannel", "bad_variance_ratio", "manual_bad_channels"]));
     }
+    let is_multi_epoch = rec
+        .source_epoch_samples
+        .is_some_and(|ep| ep > 0 && ep < f64_channels.first().map_or(0, Vec::len));
+    let effective_epoch_samples = if is_multi_epoch {
+        rec.source_epoch_samples
+    } else {
+        None
+    };
     let ica_on = matches!(options.ica_method.as_str(), "runica" | "picard");
     let asr_on = matches!(options.asr_mode.as_str(), "correct" | "reject");
     let muscle_on = matches!(options.muscle_method.as_str(), "bss_cca" | "icanclean" | "wica");
@@ -516,11 +524,11 @@ pub fn run(
                 if name != "ica" { stage_options.ica_method = "none".into(); }
                 if name != "muscle" { stage_options.muscle_method = "none".into(); }
                 if name != "asr" { stage_options.asr_mode = "off".into(); }
-                if rec.source_epoch_samples.is_some() && name != "ica" {
+                if is_multi_epoch && name != "ica" {
                     warnings.push("Standalone ASR / muscle cleaning skipped for epoched input; ICA keeps trial boundaries and uses ASR only on its training copy".into());
                     return Ok(serde_json::json!({}));
                 }
-                match run_ica_asr(data, rec.rate, &rec.labels, &bad_channels, &stage_options, rec.source_epoch_samples, warnings) {
+                match run_ica_asr(data, rec.rate, &rec.labels, &bad_channels, &stage_options, effective_epoch_samples, warnings) {
                     Ok((report, mask)) => {
                         if let Some(mask) = mask { for ch in data { *ch = ch.iter().zip(&mask).filter(|(_,k)| **k).map(|(v,_)|*v).collect(); } }
                         Ok(report)
@@ -535,12 +543,12 @@ pub fn run(
     if ica_on || asr_on || muscle_on {
         {
             let mut trial_options = options.clone();
-            if rec.source_epoch_samples.is_some() {
+            if is_multi_epoch {
                 trial_options.asr_mode = "off".into();
                 trial_options.muscle_method = "none".into();
                 if asr_on || muscle_on { warnings.push("Standalone ASR / muscle cleaning skipped for epoched input; ICA keeps trial boundaries and uses ASR only on its training copy".into()); }
             }
-            match run_ica_asr(&mut f64_channels, rec.rate, &rec.labels, &bad_channels, &trial_options, rec.source_epoch_samples, &mut warnings) {
+            match run_ica_asr(&mut f64_channels, rec.rate, &rec.labels, &bad_channels, &trial_options, effective_epoch_samples, &mut warnings) {
                 Ok((report, keep_mask)) => {
                     if let Some(mask) = keep_mask {
                         for ch in f64_channels.iter_mut() {
@@ -557,7 +565,7 @@ pub fn run(
     }
     let mut epoch_meta: Option<EpochMeta> = None;
     if let Some(stim) = options.stim_epochs.as_ref().filter(|s| !s.onsets.is_empty()) {
-        if rec.source_epoch_samples.is_some() {
+        if is_multi_epoch {
             warnings.push("input is already epoched; stimulus epoching skipped".into());
         } else {
             let (epochs, labels, n, meta) = cut_stim_epochs(&f64_channels, rec.rate, stim)?;
@@ -588,7 +596,8 @@ pub fn run(
 
     // Already-epoched data (stimulus epochs, -epo.fif, epoched .set) keeps its
     // own epochs: re-chunking would break the trial alignment and labels.
-    if rec.source_epoch_samples.is_none()
+    if epoch_meta.is_none()
+        && !is_multi_epoch
         && (options.epoch_before_gedai || options.epoch_length_seconds.is_some())
     {
         let sec = options
@@ -1624,17 +1633,8 @@ fn normalize_unit(v: [f64; 3]) -> Option<[f64; 3]> {
     }
 }
 
-fn lookup_1005_pos(label: &str) -> Option<[f64; 3]> {
-    use crate::eeg::montage::STANDARD_1005_POS;
-    let upper = label.trim().to_uppercase();
-    if let Some(pos) = STANDARD_1005_POS.get(upper.as_str()) {
-        return Some(*pos);
-    }
-    let mut cleaned = upper.strip_prefix("EEG ").unwrap_or(&upper).trim().to_string();
-    if let Some(i) = cleaned.find(|c: char| c == '-' || c == ' ') {
-        cleaned.truncate(i);
-    }
-    STANDARD_1005_POS.get(cleaned.as_str()).copied()
+fn lookup_1005_pos_for(label: &str, all_labels: &[String]) -> Option<[f64; 3]> {
+    crate::eeg::montage::lookup_electrode_pos(label, all_labels)
 }
 
 fn check_surround_support(
@@ -1726,7 +1726,7 @@ fn interpolate_bad_channels_configured(
     let mut good_coords = Vec::new();
     let mut actual_good_idx = Vec::new();
     for &i in &good_idx {
-        if let Some(pos) = lookup_1005_pos(&labels[i]) {
+        if let Some(pos) = lookup_1005_pos_for(&labels[i], labels) {
             actual_good_idx.push(i);
             good_coords.push(pos);
         }
@@ -1738,7 +1738,7 @@ fn interpolate_bad_channels_configured(
     let mut notes = Vec::new();
 
     for &i in &bad_idx {
-        if let Some(pos) = lookup_1005_pos(&labels[i]) {
+        if let Some(pos) = lookup_1005_pos_for(&labels[i], labels) {
             if require_surround {
                 let (ok, n_nbrs, gap) = check_surround_support(
                     pos,
@@ -2414,7 +2414,14 @@ pub fn leadfield_missing_labels(labels: &[String]) -> Vec<String> {
         return labels.to_vec();
     };
     let known: std::collections::HashSet<String> = parsed.labels.iter().map(|l| l.to_lowercase()).collect();
-    labels.iter().filter(|l| !known.contains(&l.to_lowercase())).cloned().collect()
+    labels
+        .iter()
+        .filter(|l| {
+            let norm = crate::eeg::montage::normalize_channel_key(l).to_lowercase();
+            !known.contains(&l.to_lowercase()) && !known.contains(&norm)
+        })
+        .cloned()
+        .collect()
 }
 
 pub fn leadfield_cov(labels: &[String]) -> Option<DMatrix<f64>> {
@@ -2433,7 +2440,11 @@ pub fn leadfield_cov(labels: &[String]) -> Option<DMatrix<f64>> {
         .collect();
     let idx: Vec<usize> = labels
         .iter()
-        .map(|label| lookup.get(&label.to_lowercase()).copied())
+        .map(|label| {
+            let low = label.to_lowercase();
+            let norm = crate::eeg::montage::normalize_channel_key(label).to_lowercase();
+            lookup.get(&low).or_else(|| lookup.get(&norm)).copied()
+        })
         .collect::<Option<Vec<_>>>()?;
     Some(DMatrix::from_fn(labels.len(), labels.len(), |r, c| {
         parsed.gram_matrix_avref[idx[r]][idx[c]]
@@ -3064,6 +3075,52 @@ mod tests {
         assert!(skipped2.is_empty());
         assert!((ch2[0][0] - 999.0).abs() > 1.0);
     }
+
+    #[test]
+    fn single_epoch_recording_runs_muscle_cleaning_without_epoched_skip() {
+        let rate = 128.0;
+        let n_samp = 128 * 12; // 12s single epoch
+        let labels = vec![
+            "Fp1".into(), "Fp2".into(), "F3".into(), "F4".into(),
+            "C3".into(), "C4".into(), "P3".into(), "P4".into(),
+        ];
+        let channels: Vec<Vec<f32>> = (0..labels.len())
+            .map(|c| {
+                (0..n_samp)
+                    .map(|i| {
+                        let t = i as f64 / rate;
+                        (10.0 * (2.0 * std::f64::consts::PI * 10.0 * t + c as f64 * 0.2).sin()
+                            + 4.0 * (2.0 * std::f64::consts::PI * 35.0 * t + c as f64).sin())
+                            as f32
+                    })
+                    .collect()
+            })
+            .collect();
+        let mut rec = Recording {
+            channels,
+            labels,
+            rate,
+            source_epoch_samples: Some(n_samp),
+            epoch_labels: Some(vec!["trial1".into()]),
+        };
+        let opts: PreprocessOptions = serde_json::from_value(serde_json::json!({
+            "downsample": false, "downsample_freq": 128.0,
+            "filter": false, "low_hz": 1.0, "high_hz": 40.0, "notch_hz": 0.0,
+            "badchannel": false, "gedai": false, "interpolate": false,
+            "ica_method": "none", "asr_mode": "off", "muscle_method": "bss_cca",
+            "reference_mode": "none"
+        }))
+        .unwrap();
+        let out_file = std::env::temp_dir().join(format!("ccs_single_ep_muscle_{}.ccseeg.json", std::process::id()));
+        let summary = run(&mut rec, "synthetic", out_file.to_str().unwrap(), &opts)
+            .expect("single-epoch bss_cca should succeed");
+        let _ = fs::remove_file(&out_file);
+        let skipped = summary
+            .warnings
+            .iter()
+            .any(|s| s.contains("skipped for epoched input"));
+        assert!(!skipped, "Unexpected epoched skip warnings: {:?}", summary.warnings);
+    }
 }
 
 
@@ -3074,11 +3131,8 @@ mod tests {
 /// ICLabel/topoplot location (EEGLAB `theta` deg, `radius`) of a channel from the built-in 10-05 table.
 /// The table is in MNE head coordinates (x right, y anterior, z up); EEGLAB's `theta` is measured from the nose,
 /// positive to the right, and `radius = 0.5 - elevation/180`.
-fn ica_chan_loc(label: &str) -> ccs_ica::iclabel::ChanLoc {
-    let mut key = label.trim().to_uppercase();
-    if let Some(rest) = key.strip_prefix("EEG ") { key = rest.to_string(); }
-    if let Some(i) = key.find(|c: char| c == '-' || c == ' ') { key.truncate(i); }
-    let pos = crate::eeg::montage::STANDARD_1005_POS.get(key.as_str()).copied();
+fn ica_chan_loc(label: &str, egi_256: bool) -> ccs_ica::iclabel::ChanLoc {
+    let pos = crate::eeg::montage::lookup_electrode_pos_for_net(label, egi_256);
     let (theta, radius) = match pos {
         Some([x, y, z]) => {
             let theta = x.atan2(y).to_degrees();
@@ -3157,7 +3211,8 @@ fn run_ica_asr(
     let mut keep_mask: Option<Vec<bool>> = None;
 
     if matches!(options.ica_method.as_str(), "runica" | "picard") {
-        let locs_all: Vec<_> = labels.iter().map(|l| ica_chan_loc(l)).collect();
+        let egi_256 = crate::eeg::montage::is_egi_256_montage(labels);
+        let locs_all: Vec<_> = labels.iter().map(|l| ica_chan_loc(l, egi_256)).collect();
         let good: Vec<usize> = (0..labels.len()).filter(|&i| !bad.contains(&labels[i].to_lowercase()) && locs_all[i].theta.is_some()).collect();
         let unlocated: Vec<&str> = (0..labels.len()).filter(|&i| locs_all[i].theta.is_none()).map(|i| labels[i].as_str()).collect();
         if !unlocated.is_empty() {

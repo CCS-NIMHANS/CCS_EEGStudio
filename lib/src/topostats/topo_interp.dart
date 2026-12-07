@@ -20,6 +20,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import '../batch_channels.dart' show isEgi256Montage, suggestedEegName;
 import 'mne_constants.dart';
 import 'mpl_ticker.dart';
 
@@ -33,27 +34,49 @@ bool _isDefault32(List<String> chans) {
   return true;
 }
 
-/// Whether MNE's standard_1020 montage has a position for [label].
-bool isStandard1020Channel(String label) =>
-    kStandard1020Topo.containsKey(label) ||
-    kStandard1020Topo.keys.any((k) => k.toUpperCase() == label.toUpperCase());
+final Map<String, String> _kStandard1005Upper = {
+  for (final k in kStandard1020Topo.keys) k.toUpperCase(): k,
+};
 
-/// Topomap coordinates for [channels] (throws for channels not in
-/// standard_1020, like MNE's set_montage would).
+/// Whether MNE's standard 10-05 or EGI HydroCel 128/256 montage has a position for [label].
+bool isStandard1020Channel(String label, {List<String>? contextLabels}) {
+  final egi256 = contextLabels != null && isEgi256Montage(contextLabels);
+  final norm = suggestedEegName(label, egi256: egi256);
+  final upper = norm.toUpperCase();
+  if (upper.isEmpty) return false;
+  if (_kStandard1005Upper.containsKey(upper)) return true;
+  if (egi256) {
+    return kEgiHydroCel256Topo.containsKey(upper) ||
+        kEgiHydroCel256Topo.containsKey(norm);
+  }
+  return kEgiHydroCel128Topo.containsKey(upper) ||
+      kEgiHydroCel128Topo.containsKey(norm) ||
+      (contextLabels == null && kEgiHydroCel256Topo.containsKey(upper));
+}
+
+/// Topomap coordinates for [channels] across MNE standard 10-05 (including legacy
+/// T3/T4/T5/T6 aliases) and EGI HydroCel 128/256 geodesic nets.
 List<Pt> topoPositions(List<String> channels) {
-  final upper = {for (final k in kStandard1020Topo.keys) k.toUpperCase(): k};
+  final egi256 = isEgi256Montage(channels);
   return [
     for (final c in channels)
       () {
-        final key = kStandard1020Topo.containsKey(c)
-            ? c
-            : upper[c.toUpperCase()];
-        if (key == null) {
+        final norm = suggestedEegName(c, egi256: egi256);
+        final upper = norm.toUpperCase();
+        final canon = _kStandard1005Upper[upper];
+        if (canon != null) {
+          final p = kStandard1020Topo[canon]!;
+          return (x: p[0], y: p[1]);
+        }
+        final egiMap = egi256 ? kEgiHydroCel256Topo : kEgiHydroCel128Topo;
+        final p = egiMap[norm] ??
+            egiMap[upper] ??
+            (egi256 ? null : kEgiHydroCel256Topo[norm] ?? kEgiHydroCel256Topo[upper]);
+        if (p == null) {
           throw ArgumentError(
-            "Channel '$c' is not in the standard_1020 montage",
+            "Channel '$c' is not in the standard 10-05 or EGI 128/256 montage",
           );
         }
-        final p = kStandard1020Topo[key]!;
         return (x: p[0], y: p[1]);
       }(),
   ];

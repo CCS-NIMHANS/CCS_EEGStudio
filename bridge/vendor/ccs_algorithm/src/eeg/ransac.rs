@@ -76,7 +76,7 @@ pub fn make_interpolation_matrix_configured(pos_from: &DMatrix<f64>, pos_to: &DM
     x.view((0, 0), (n, m)).into_owned()
 }
 
-use crate::eeg::montage::STANDARD_1005_POS;
+use crate::eeg::montage::lookup_electrode_pos;
 use crate::eeg::Recording;
 use rand::seq::SliceRandom;
 use rand::thread_rng;
@@ -90,9 +90,9 @@ pub fn ransac_bad_channels(
     let mut picks = Vec::new();
     let mut coords = Vec::new();
     for (i, label) in rec.labels.iter().enumerate() {
-        if let Some(pos) = STANDARD_1005_POS.get(label.to_uppercase().as_str()) {
+        if let Some(pos) = lookup_electrode_pos(label, &rec.labels) {
             picks.push(i);
-            coords.push(*pos);
+            coords.push(pos);
         }
     }
     if picks.len() < 4 {

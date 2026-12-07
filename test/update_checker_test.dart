@@ -218,4 +218,74 @@ flutter test
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'FormattedReleaseNotes renders light text in Dark Mode and dark text in Light Mode',
+    (tester) async {
+      const notes =
+          '### Headline\n'
+          '- **Bold point** with `inline_code` and plain body prose.\n';
+
+      // Dark mode verification: prose & bold text must be high-luminance light colors.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(useMaterial3: true),
+          home: const Scaffold(
+            body: FormattedReleaseNotes(markdown: notes),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final darkRichTexts = tester.widgetList<RichText>(find.byType(RichText)).toList();
+      expect(darkRichTexts, isNotEmpty);
+      final darkTextColors = <Color>[];
+      for (final rt in darkRichTexts) {
+        rt.text.visitChildren((span) {
+          if (span is TextSpan && span.style?.color != null) {
+            darkTextColors.add(span.style!.color!);
+          }
+          return true;
+        });
+      }
+      expect(
+        darkTextColors.any((c) => c.computeLuminance() > 0.5),
+        isTrue,
+        reason: 'Dark mode release notes must use bright readable colors: $darkTextColors',
+      );
+      expect(
+        darkTextColors.any((c) => c.computeLuminance() < 0.12),
+        isFalse,
+        reason: 'Dark mode release notes must not render near-black text: $darkTextColors',
+      );
+
+      // Light mode verification: prose must use dark slate colors.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.light(useMaterial3: true),
+          home: const Scaffold(
+            body: FormattedReleaseNotes(markdown: notes),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final lightRichTexts = tester.widgetList<RichText>(find.byType(RichText)).toList();
+      final lightTextColors = <Color>[];
+      for (final rt in lightRichTexts) {
+        rt.text.visitChildren((span) {
+          if (span is TextSpan && span.style?.color != null) {
+            lightTextColors.add(span.style!.color!);
+          }
+          return true;
+        });
+      }
+      expect(
+        lightTextColors.any((c) => c.computeLuminance() < 0.15),
+        isTrue,
+        reason: 'Light mode release notes must use crisp dark colors: $lightTextColors',
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
