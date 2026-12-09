@@ -4,6 +4,13 @@ All notable CCS EEG Studio changes are documented here. Version headings are
 also the source for GitHub Release notes, so a tagged release is rejected when
 its matching section is missing.
 
+## [1.3.2]
+
+### Full Extended `10-05` Inferior Ring, BioSemi `128`/`160`/`256` & EGI `64`/`128`/`256` Montages
+
+- **Full Extended `10-05` Inferior Ring & Prefixed Labels:** Added the remaining inferior `11`/`12` positions (`AF11`/`AF12`, `T11`/`T12`, `TP11`/`TP12`, `P11`/`P12`, `PO11`/`PO12`, `O11`/`O12`), `O9`/`O10`, and `T1`/`T2` alongside `F11`/`F12`/`FT11`/`FT12`/`CB1`/`CB2`/`CBz`, while preserving exact `standard_1020` topomap parity.
+- **High-Density BioSemi & EGI Geodesic Coverage (up to 256 Channels):** Added BioSemi ActiveTwo `128` (`A1`–`D32`), `160` (`A1`–`E32`), and `256` (`A1`–`H32`) plus EGI HydroCel `64`/`65` (`E1`–`E64` + `E65`/`Cz`, alongside `128` and `256`) with collision-free `MontageNet` auto-detection and zero-padding cleanup (`A05`→`A5`, `E005`→`E5`).
+
 ## [1.3.1]
 
 ### Extended 128-Channel RapidCap / Neuroscan `10-05` Montage Positions (`F11`, `F12`, `FT11`, `FT12`, `CBz`)

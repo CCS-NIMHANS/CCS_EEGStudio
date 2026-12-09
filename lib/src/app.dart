@@ -2036,10 +2036,10 @@ class _FeatureHomeState extends State<FeatureHome>
     if (!mounted) return;
     if (action == 'exclude') {
       final unlocSet = unlocated.toSet();
-      final egi256 = isEgi256Montage(rec.labels);
+      final net = detectMontageNet(rec.labels);
       final mapping = BatchChannels({
         for (final l in rec.labels)
-          l: unlocSet.contains(l) ? '' : suggestedEegName(l, egi256: egi256),
+          l: unlocSet.contains(l) ? '' : suggestedEegName(l, net: net),
       });
       setState(() => _batchChannels = mapping);
       await _applyChannelMappingToActiveRecording(mapping);
@@ -3550,7 +3550,7 @@ class _FeatureHomeState extends State<FeatureHome>
     final batchCountSummary = batchCounts.entries
         .map((e) => '${e.key} ch (${e.value})')
         .join(' · ');
-    final is256Default = isEgi256Montage(r.labels);
+    final defaultNet = detectMontageNet(r.labels);
     final controls = {
       for (final label in r.labels)
         label: TextEditingController(
@@ -3559,7 +3559,7 @@ class _FeatureHomeState extends State<FeatureHome>
               ((_channels.labels.contains(label)
                       ? _channels.isEeg(label)
                       : classifyChannel(label).isEeg)
-                  ? suggestedEegName(label, egi256: is256Default)
+                  ? suggestedEegName(label, net: defaultNet)
                   : ''),
         ),
     };
@@ -3671,19 +3671,19 @@ class _FeatureHomeState extends State<FeatureHome>
                           color: CcsTheme.resolve(_accentGreen),
                         ),
                         label: const Text(
-                          'Clean & Standardize (10-05 + EGI)',
+                          'Clean & Standardize (10-05 / EGI / BioSemi)',
                           style: TextStyle(fontSize: 11),
                         ),
                         tooltip:
-                            'Clean prefixes/suffixes, fix legacy 10-20 aliases (T3→T7, T4→T8, T5→P7, T6→P8), normalize E005→E5, and preserve channel order',
+                            'Clean prefixes/suffixes, fix legacy 10-20 aliases (T3→T7, T4→T8, T5→P7, T6→P8), normalize EGI (E005→E5) & BioSemi (A05→A5), and preserve channel order',
                         onPressed: () {
-                          final egi256 = isEgi256Montage(controls.keys.toList());
+                          final net = detectMontageNet(controls.keys.toList());
                           for (final e in controls.entries) {
                             final isEeg = _channels.labels.contains(e.key)
                                 ? _channels.isEeg(e.key)
                                 : classifyChannel(e.key).isEeg;
                             e.value.text = isEeg
-                                ? suggestedEegName(e.key, egi256: egi256)
+                                ? suggestedEegName(e.key, net: net)
                                 : '';
                           }
                           setDialogState(() {});
@@ -5846,12 +5846,12 @@ class _FeatureHomeState extends State<FeatureHome>
                               ? null
                               : () async {
                                   final unlocSet = unloc.toSet();
-                                  final egi256 = isEgi256Montage(rec.labels);
+                                  final net = detectMontageNet(rec.labels);
                                   final mapping = BatchChannels({
                                     for (final l in rec.labels)
                                       l: unlocSet.contains(l)
                                           ? ''
-                                          : suggestedEegName(l, egi256: egi256),
+                                          : suggestedEegName(l, net: net),
                                   });
                                   setState(() => _batchChannels = mapping);
                                   await _applyChannelMappingToActiveRecording(

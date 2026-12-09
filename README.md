@@ -16,13 +16,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Latest release v1.3.1" src="https://img.shields.io/badge/Release-v1.3.1-2563eb"></a>
+  <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Latest release v1.3.2" src="https://img.shields.io/badge/Release-v1.3.2-2563eb"></a>
   <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/actions/workflows/build.yml"><img alt="Build desktop apps" src="https://github.com/CCS-NIMHANS/CCS_EEGStudio/actions/workflows/build.yml/badge.svg"></a>
   <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Download for macOS, Windows, and Linux" src="https://img.shields.io/badge/Downloads-macOS%20%7C%20Windows%20%7C%20Linux-16a34a"></a>
 </p>
 
 <p align="center">
-  <b>Current version: 1.3.1</b> ·
+  <b>Current version: 1.3.2</b> ·
   <a href="docs/wiki/Home.md"><b>Visual Wiki</b></a> ·
   <a href="CHANGELOG.md"><b>Release Notes</b></a> ·
   <a href="docs/methods_and_validation.md"><b>Methods &amp; Validation</b></a> ·
@@ -76,9 +76,16 @@ Non-admin users can install/update per-user without `sudo` (see [Server Controls
 
 ---
 
-## What's new in v1.3.1
+## What's new in v1.3.2
+
+- **Full Extended `10-05` & Up to 256-Ch BioSemi / EGI Montages.** Added the complete extended `10-05` inferior ring (`AF11/12`, `F11/12`, `FT11/12`, `T11/12`, `TP11/12`, `P11/12`, `PO11/12`, `O11/12`), `O9/O10`, `T1/T2`, and `CB1/CB2/CBz`, plus BioSemi ActiveTwo `128`/`160`/`256` (`A1`–`H32`) and EGI HydroCel `64/65` (complementing `128` and `256`) with collision-free `MontageNet` auto-detection and zero-padding cleanup (`A05`→`A5`, `E005`→`E5`).
+
+<details>
+<summary><b>Previously in v1.3.1</b></summary>
 
 - **Complete 128-Ch RapidCap / Neuroscan `10-05` Coverage (`F11`, `F12`, `FT11`, `FT12`, `CBz`).** Added MNE-aligned 3D head-frame and 2D topomap coordinates (`0.97 mm` median fit across `121` common anchors) for the 5 inferior-ring/cerebellar extended `10-05` labels (`F11`, `F12`, `FT11`, `FT12`, `CBz`), resolving all `126/126` EEG channels (`128` total with `M1`/`M2`) without falling back to unlocated warnings.
+
+</details>
 
 <details>
 <summary><b>Previously in v1.3.0</b></summary>

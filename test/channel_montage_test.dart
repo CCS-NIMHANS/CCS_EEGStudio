@@ -125,4 +125,48 @@ void main() {
       expect(topoPositions(rec.labels), hasLength(128));
     }
   });
+
+  test('detectMontageNet & topoPositions cover Extended 10-05, EGI 64/128/256, and BioSemi 128/160/256 without collisions', () {
+    for (final ch in [
+      'O9', 'O10', 'T1', 'T2', 'AF11', 'AF12', 'F11', 'F12',
+      'FT11', 'FT12', 'T11', 'T12', 'TP11', 'TP12', 'P11', 'P12',
+      'PO11', 'PO12', 'O11', 'O12', 'CB1', 'CB2', 'CBZ',
+    ]) {
+      expect(isStandard1020Channel(ch), isTrue, reason: 'missing $ch');
+    }
+
+    final egi64 = List.generate(65, (i) => 'E${i + 1}');
+    expect(detectMontageNet(egi64), MontageNet.egi64);
+    expect(suggestedEegName('E65', net: MontageNet.egi64), 'Cz');
+    expect(topoPositions(egi64), hasLength(65));
+
+    final egi128 = List.generate(129, (i) => 'E${i + 1}');
+    expect(detectMontageNet(egi128), MontageNet.standard1005OrEgi128);
+    expect(topoPositions(egi128), hasLength(129));
+
+    final egi256 = List.generate(257, (i) => 'E${i + 1}');
+    expect(detectMontageNet(egi256), MontageNet.egi256);
+    expect(topoPositions(egi256), hasLength(257));
+
+    List<String> bs(List<String> banks) => [
+      for (final b in banks)
+        for (var n = 1; n <= 32; n++) '$b$n',
+    ];
+    final bs128 = bs(['A', 'B', 'C', 'D']);
+    final bs160 = bs(['A', 'B', 'C', 'D', 'E']);
+    final bs256 = bs(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']);
+
+    expect(detectMontageNet(bs128), MontageNet.bioSemi128);
+    expect(detectMontageNet(bs160), MontageNet.bioSemi160);
+    expect(detectMontageNet(bs256), MontageNet.bioSemi256);
+
+    expect(suggestedEegName('EEG A05-Ref', net: MontageNet.bioSemi256), 'A5');
+    expect(topoPositions(bs128), hasLength(128));
+    expect(topoPositions(bs160), hasLength(160));
+    final ptsBs256 = topoPositions(bs256);
+    expect(ptsBs256, hasLength(256));
+    // BioSemi A1 is Cz vertex (near 0,0), not 10-20 left auricular (x < -0.09)
+    expect(ptsBs256.first.x.abs(), lessThan(0.01));
+    expect(ptsBs256.first.y.abs(), lessThan(0.01));
+  });
 }
