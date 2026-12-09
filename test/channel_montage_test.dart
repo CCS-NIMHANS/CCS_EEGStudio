@@ -20,12 +20,18 @@ void main() {
     expect(suggestedEegName('E129', egi256: false), 'Cz');
     expect(suggestedEegName('E129', egi256: true), 'E129');
     expect(suggestedEegName('E257', egi256: true), 'Cz');
+    expect(suggestedEegName('CBZ'), 'CBz');
     expect(suggestedEegName('ECG'), 'ECG');
   });
 
   test('isStandard1020Channel and topoPositions locate 10-05, T3/T4/T5/T6, and EGI 128/256 nets', () {
     expect(isStandard1020Channel('FCC5h'), isTrue);
     expect(isStandard1020Channel('CB1'), isTrue);
+    expect(isStandard1020Channel('CBZ'), isTrue);
+    expect(isStandard1020Channel('F11'), isTrue);
+    expect(isStandard1020Channel('F12'), isTrue);
+    expect(isStandard1020Channel('FT11'), isTrue);
+    expect(isStandard1020Channel('FT12'), isTrue);
     expect(isStandard1020Channel('T3'), isTrue);
     expect(isStandard1020Channel('E005'), isTrue);
     expect(isStandard1020Channel('E250', contextLabels: List.generate(257, (i) => i == 256 ? 'Cz' : 'E${i + 1}')), isTrue);
@@ -97,6 +103,26 @@ void main() {
       expect(cleaned.labels.length, 129);
     } finally {
       await tmpDir.delete(recursive: true);
+    }
+  });
+
+  test('128-ch RapidCap datasets resolve all 128 channels (including F11/F12/FT11/FT12/CBZ)', () async {
+    const paths = [
+      '/Users/arunsasidharan/EEGdata/Pradyumna_PhD_Audiology/IISc_Study/DataPreprocessingissue_20261209/sub-006_f0s9_2.set',
+      '/Users/arunsasidharan/EEGdata/Pradyumna_PhD_Audiology/IISc_Study/DataPreprocessingIssue_20260522/signalqualitycheckpostpreprocessing/JeetParikh_H_E_201125_m8s9_1.set',
+    ];
+    for (final setPath in paths) {
+      if (!File(setPath).existsSync()) continue;
+      final rec = await RecordingLoader().load(setPath);
+      expect(rec.labels.length, 128);
+      for (final ch in rec.labels) {
+        expect(
+          isStandard1020Channel(ch, contextLabels: rec.labels),
+          isTrue,
+          reason: 'Expected $ch in $setPath to resolve cleanly',
+        );
+      }
+      expect(topoPositions(rec.labels), hasLength(128));
     }
   });
 }
