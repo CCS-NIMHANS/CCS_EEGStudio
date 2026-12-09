@@ -20,7 +20,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import '../batch_channels.dart' show isEgi256Montage, suggestedEegName;
+import '../batch_channels.dart' show MontageNet, detectMontageNet, suggestedEegName;
 import 'mne_constants.dart';
 import 'mpl_ticker.dart';
 
@@ -38,43 +38,72 @@ final Map<String, String> _kStandard1005Upper = {
   for (final k in kStandard1020Topo.keys) k.toUpperCase(): k,
 };
 
-/// Whether MNE's standard 10-05 or EGI HydroCel 128/256 montage has a position for [label].
+Map<String, List<double>> _mapForNet(MontageNet net) => switch (net) {
+  MontageNet.bioSemi256 => kBioSemi256Topo,
+  MontageNet.bioSemi160 => kBioSemi160Topo,
+  MontageNet.bioSemi128 => kBioSemi128Topo,
+  MontageNet.egi256 => kEgiHydroCel256Topo,
+  MontageNet.egi64 => kEgiHydroCel64Topo,
+  MontageNet.standard1005OrEgi128 => kEgiHydroCel128Topo,
+};
+
+bool _isBioSemi(MontageNet net) =>
+    net == MontageNet.bioSemi128 ||
+    net == MontageNet.bioSemi160 ||
+    net == MontageNet.bioSemi256;
+
+/// Whether MNE's extended 10-05, EGI HydroCel 64/128/256, or BioSemi 128/160/256 montage has [label].
 bool isStandard1020Channel(String label, {List<String>? contextLabels}) {
-  final egi256 = contextLabels != null && isEgi256Montage(contextLabels);
-  final norm = suggestedEegName(label, egi256: egi256);
+  final net = contextLabels != null
+      ? detectMontageNet(contextLabels)
+      : MontageNet.standard1005OrEgi128;
+  final norm = suggestedEegName(label, net: net);
   final upper = norm.toUpperCase();
   if (upper.isEmpty) return false;
-  if (_kStandard1005Upper.containsKey(upper)) return true;
-  if (egi256) {
-    return kEgiHydroCel256Topo.containsKey(upper) ||
-        kEgiHydroCel256Topo.containsKey(norm);
+  if (_isBioSemi(net)) {
+    final map = _mapForNet(net);
+    return map.containsKey(norm) ||
+        map.containsKey(upper) ||
+        _kStandard1005Upper.containsKey(upper);
   }
-  return kEgiHydroCel128Topo.containsKey(upper) ||
-      kEgiHydroCel128Topo.containsKey(norm) ||
-      (contextLabels == null && kEgiHydroCel256Topo.containsKey(upper));
+  if (_kStandard1005Upper.containsKey(upper)) return true;
+  final map = _mapForNet(net);
+  if (map.containsKey(norm) || map.containsKey(upper)) return true;
+  if (contextLabels == null) {
+    return kEgiHydroCel256Topo.containsKey(upper) ||
+        kBioSemi256Topo.containsKey(upper);
+  }
+  return false;
 }
 
-/// Topomap coordinates for [channels] across MNE standard 10-05 (including legacy
-/// T3/T4/T5/T6 aliases) and EGI HydroCel 128/256 geodesic nets.
+/// Topomap coordinates for [channels] across extended MNE 10-05, EGI HydroCel 64/128/256,
+/// and BioSemi ActiveTwo 128/160/256 nets.
 List<Pt> topoPositions(List<String> channels) {
-  final egi256 = isEgi256Montage(channels);
+  final net = detectMontageNet(channels);
+  final netMap = _mapForNet(net);
+  final isBs = _isBioSemi(net);
   return [
     for (final c in channels)
       () {
-        final norm = suggestedEegName(c, egi256: egi256);
+        final norm = suggestedEegName(c, net: net);
         final upper = norm.toUpperCase();
+        if (isBs) {
+          final bp = netMap[norm] ?? netMap[upper];
+          if (bp != null) return (x: bp[0], y: bp[1]);
+        }
         final canon = _kStandard1005Upper[upper];
         if (canon != null) {
           final p = kStandard1020Topo[canon]!;
           return (x: p[0], y: p[1]);
         }
-        final egiMap = egi256 ? kEgiHydroCel256Topo : kEgiHydroCel128Topo;
-        final p = egiMap[norm] ??
-            egiMap[upper] ??
-            (egi256 ? null : kEgiHydroCel256Topo[norm] ?? kEgiHydroCel256Topo[upper]);
+        final p = netMap[norm] ??
+            netMap[upper] ??
+            (net == MontageNet.standard1005OrEgi128
+                ? kEgiHydroCel256Topo[norm] ?? kEgiHydroCel256Topo[upper]
+                : null);
         if (p == null) {
           throw ArgumentError(
-            "Channel '$c' is not in the standard 10-05 or EGI 128/256 montage",
+            "Channel '$c' is not in the standard 10-05, EGI 64/128/256, or BioSemi 128/160/256 montage",
           );
         }
         return (x: p[0], y: p[1]);

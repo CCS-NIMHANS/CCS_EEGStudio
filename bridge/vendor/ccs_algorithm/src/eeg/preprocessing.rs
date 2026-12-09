@@ -3131,8 +3131,8 @@ mod tests {
 /// ICLabel/topoplot location (EEGLAB `theta` deg, `radius`) of a channel from the built-in 10-05 table.
 /// The table is in MNE head coordinates (x right, y anterior, z up); EEGLAB's `theta` is measured from the nose,
 /// positive to the right, and `radius = 0.5 - elevation/180`.
-fn ica_chan_loc(label: &str, egi_256: bool) -> ccs_ica::iclabel::ChanLoc {
-    let pos = crate::eeg::montage::lookup_electrode_pos_for_net(label, egi_256);
+fn ica_chan_loc(label: &str, net: crate::eeg::montage::MontageNet) -> ccs_ica::iclabel::ChanLoc {
+    let pos = crate::eeg::montage::lookup_electrode_pos_for_montage(label, net);
     let (theta, radius) = match pos {
         Some([x, y, z]) => {
             let theta = x.atan2(y).to_degrees();
@@ -3211,8 +3211,8 @@ fn run_ica_asr(
     let mut keep_mask: Option<Vec<bool>> = None;
 
     if matches!(options.ica_method.as_str(), "runica" | "picard") {
-        let egi_256 = crate::eeg::montage::is_egi_256_montage(labels);
-        let locs_all: Vec<_> = labels.iter().map(|l| ica_chan_loc(l, egi_256)).collect();
+        let net = crate::eeg::montage::detect_montage_net(labels);
+        let locs_all: Vec<_> = labels.iter().map(|l| ica_chan_loc(l, net)).collect();
         let good: Vec<usize> = (0..labels.len()).filter(|&i| !bad.contains(&labels[i].to_lowercase()) && locs_all[i].theta.is_some()).collect();
         let unlocated: Vec<&str> = (0..labels.len()).filter(|&i| locs_all[i].theta.is_none()).map(|i| labels[i].as_str()).collect();
         if !unlocated.is_empty() {
