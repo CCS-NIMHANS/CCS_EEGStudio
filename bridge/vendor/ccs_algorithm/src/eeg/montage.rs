@@ -426,6 +426,11 @@ pub static STANDARD_1005_POS: LazyLock<HashMap<&'static str, [f64; 3]>> = LazyLo
     m.insert("T6", [0.073056, -0.073068, -0.00254]);
     m.insert("CB1", [-0.0209, -0.0812, -0.0556]);
     m.insert("CB2", [0.0209, -0.0812, -0.0556]);
+    m.insert("CBZ", [0.000579, -0.118677, -0.023077]);
+    m.insert("F11", [-0.068086, 0.041430, -0.093975]);
+    m.insert("F12", [0.069633, 0.039614, -0.091895]);
+    m.insert("FT11", [-0.076268, 0.012148, -0.093904]);
+    m.insert("FT12", [0.078426, 0.011573, -0.092327]);
     m
 });
 
@@ -840,6 +845,12 @@ mod tests {
         assert_eq!(normalize_channel_key("VREF"), "CZ");
         assert!(lookup_electrode_pos_for_net("FCC5h", false).is_some());
         assert!(lookup_electrode_pos_for_net("CB1", false).is_some());
+        assert!(lookup_electrode_pos_for_net("F11", false).is_some());
+        assert!(lookup_electrode_pos_for_net("F12", false).is_some());
+        assert!(lookup_electrode_pos_for_net("FT11", false).is_some());
+        assert!(lookup_electrode_pos_for_net("FT12", false).is_some());
+        assert!(lookup_electrode_pos_for_net("CBZ", false).is_some());
+        assert!(lookup_electrode_pos_for_net("CBz", false).is_some());
         let p_e5_128 = lookup_electrode_pos_for_net("E005", false).unwrap();
         let p_e5_256 = lookup_electrode_pos_for_net("E005", true).unwrap();
         assert!((p_e5_128[0] - p_e5_256[0]).abs() > 0.005);

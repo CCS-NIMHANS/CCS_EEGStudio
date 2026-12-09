@@ -4,6 +4,12 @@ All notable CCS EEG Studio changes are documented here. Version headings are
 also the source for GitHub Release notes, so a tagged release is rejected when
 its matching section is missing.
 
+## [1.3.1]
+
+### Extended 128-Channel RapidCap / Neuroscan `10-05` Montage Positions (`F11`, `F12`, `FT11`, `FT12`, `CBz`)
+
+- **Complete `126/126` EEG Channel Mapping on Extended 128-Ch Caps:** Added rigid-fit (`0.97 mm` median error across `121` common `standard_1005` anchors) 3D head-frame and 2D MNE topomap coordinates for `F11`, `F12`, `FT11`, `FT12`, and `CBz` (`CBZ`) across both the Rust engine (`montage.rs`) and Dart topomap/channel cleanup (`mne_constants.dart`, `batch_channels.dart`), so extended 128-channel caps resolve all 128 electrodes cleanly (leaving mastoid/aux `M1`/`M2` as non-EEG references).
+
 ## [1.3.0]
 
 ### Name-Preserving 10-05, Legacy 10-20 & EGI 128/256 Montages, Fast Binary Preprocessing, Cache Cleaner & Dark Mode Release Notes
