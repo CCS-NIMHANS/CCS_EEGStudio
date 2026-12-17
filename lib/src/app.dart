@@ -5789,7 +5789,7 @@ class _FeatureHomeState extends State<FeatureHome>
                   const SizedBox(width: 4),
                    Expanded(
                     child: Text(
-                      'CHANNEL TYPES (INCLUDE / REJECT)',
+                      'CHANNEL TYPES',
                       style: TextStyle(
                         color: CcsTheme.resolve(_accentPink),
                         fontSize: 11,
@@ -5824,7 +5824,7 @@ class _FeatureHomeState extends State<FeatureHome>
                       Text(
                         _activeBatchFiles.isNotEmpty
                             ? 'Scanning channels from a random batch file…'
-                            : 'Load a recording (or queue batch files) to include/reject channels.',
+                            : 'Load a recording to detect channel types.',
                         style: TextStyle(color: CcsTheme.resolve(_textMuted), fontSize: 11),
                       ),
                       if (_activeBatchFiles.isNotEmpty)
