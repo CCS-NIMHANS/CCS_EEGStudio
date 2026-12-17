@@ -823,6 +823,18 @@ class AnalysisConfig {
   bool removeNonEeg = true;
   List<String> manualBadChannels = [];
 
+  /// Per-channel type overrides keyed by label -> ChannelKind.name
+  /// (e.g. `'M1': 'eeg'`, `'HEOG': 'eog'`, `'Fp1': 'other'`).
+  Map<String, String> channelKindOverrides = {};
+
+  /// Optional batch channel mapping (raw label -> standardized EEG label or ''
+  /// to exclude) and index fallback map.
+  Map<String, String> batchChannelMapping = {};
+  Map<int, String> batchChannelByIndex = {};
+
+  /// Batch channel consistency policy: `'all'` or `'common_only'`.
+  String batchChannelPolicy = 'all';
+
   /// Comma-separated filename exclusion patterns.
   List<String> exclusions = const ['OBD', 'HRDT', 'ARSQ'];
 
@@ -1099,7 +1111,17 @@ class AnalysisConfig {
     'physio_emg_z': physioEmgZ,
     'physio_emg_min_duration_sec': physioEmgMinDurationSec,
     'physio_artifact_z': physioArtifactZ,
+    'channel_kind_overrides': channelKindOverrides,
+    'batch_channel_mapping': batchChannelMapping,
+    'batch_channel_by_index': {
+      for (final e in batchChannelByIndex.entries) '${e.key}': e.value,
+    },
+    'batch_channel_policy': batchChannelPolicy,
   };
+
+  static List<String> _stringList(Object? value) => value is List
+      ? [for (final item in value) '$item']
+      : <String>[];
 
   void applyPreprocessingJson(Map<String, dynamic> json) {
     if (json['downsample'] is bool) downsample = json['downsample'] as bool;
@@ -1111,6 +1133,8 @@ class AnalysisConfig {
     if (json['notch_hz'] is num) notchHz = (json['notch_hz'] as num).toDouble();
     if (json['bad_channels'] is bool)
       badChannels = json['bad_channels'] as bool;
+    if (json['manual_bad_channels'] is List)
+      manualBadChannels = _stringList(json['manual_bad_channels']);
     if (json['interpolate'] is bool) interpolate = json['interpolate'] as bool;
     if (json['interpolate_require_surround'] is bool)
       interpolateRequireSurround = json['interpolate_require_surround'] as bool;
@@ -1150,7 +1174,7 @@ class AnalysisConfig {
     if (json['ica_fit_asr_cutoff'] is num)
       icaFitAsrCutoff = (json['ica_fit_asr_cutoff'] as num).toDouble();
     if (json['ica_artefacts'] is List)
-      icaArtefacts = (json['ica_artefacts'] as List).cast<String>();
+      icaArtefacts = _stringList(json['ica_artefacts']);
     if (json['ica_other_threshold'] is num)
       icaOtherThreshold = (json['ica_other_threshold'] as num).toDouble();
     if (json['ica_other_threshold_floor'] is num)
@@ -1172,8 +1196,11 @@ class AnalysisConfig {
     if (json['asr_modes'] is num) asrModes = (json['asr_modes'] as num).toInt();
     if (json['muscle_method'] is String)
       muscleMethod = json['muscle_method'] as String;
-    if (json['bssca_n_remove'] is num)
+    if (json['bssca_n_remove'] is num) {
       bsscaNRemove = (json['bssca_n_remove'] as num).toInt();
+    } else if (json['bsscca_n_remove'] is num) {
+      bsscaNRemove = (json['bsscca_n_remove'] as num).toInt();
+    }
     if (json['icc_threshold'] is num)
       iccThreshold = (json['icc_threshold'] as num).toDouble();
     if (json['wica_levels'] is num)
@@ -1181,7 +1208,7 @@ class AnalysisConfig {
     if (json['reference_mode'] is String)
       referenceMode = json['reference_mode'] as String;
     if (json['reference_channels'] is List)
-      referenceChannels = (json['reference_channels'] as List).cast<String>();
+      referenceChannels = _stringList(json['reference_channels']);
     if (json['fir_taps'] is num) firTaps = (json['fir_taps'] as num).toInt();
     if (json['bad_variance_ratio'] is num)
       badVarianceRatio = (json['bad_variance_ratio'] as num).toDouble();
@@ -1205,16 +1232,18 @@ class AnalysisConfig {
     if (json['source_snr'] is num)
       sourceSnr = (json['source_snr'] as num).toDouble();
     if (json['source_regions'] is List)
-      sourceRegions = (json['source_regions'] as List).cast<String>();
+      sourceRegions = _stringList(json['source_regions']);
     if (json['stim_epochs'] is bool) stimEpochs = json['stim_epochs'] as bool;
     if (json['stim_markers'] is List)
-      stimMarkers = (json['stim_markers'] as List).cast<String>();
+      stimMarkers = _stringList(json['stim_markers']);
     if (json['stim_pattern'] is String)
       stimPattern = json['stim_pattern'] as String;
     if (json['stim_marker_groups'] is Map) {
-      stimMarkerGroups = (json['stim_marker_groups'] as Map).map(
-        (k, v) => MapEntry(k.toString(), (v as List).cast<String>()),
-      );
+      stimMarkerGroups = {
+        for (final entry in (json['stim_marker_groups'] as Map).entries)
+          if (entry.value is List)
+            entry.key.toString(): _stringList(entry.value),
+      };
     }
     if (json['stim_response_rules'] is Map) {
       stimResponseRules = Map<String, dynamic>.from(
@@ -1265,6 +1294,31 @@ class AnalysisConfig {
           (json['physio_emg_min_duration_sec'] as num).toDouble();
     if (json['physio_artifact_z'] is num)
       physioArtifactZ = (json['physio_artifact_z'] as num).toDouble();
+    if (json['channel_kind_overrides'] is Map) {
+      channelKindOverrides = {
+        for (final e in (json['channel_kind_overrides'] as Map).entries)
+          if (e.value != null) '${e.key}': '${e.value}',
+      };
+    }
+    if (json['batch_channel_mapping'] is Map) {
+      batchChannelMapping = {
+        for (final e in (json['batch_channel_mapping'] as Map).entries)
+          '${e.key}': '${e.value ?? ''}',
+      };
+    }
+    if (json['batch_channel_by_index'] is Map) {
+      batchChannelByIndex = {
+        for (final e in (json['batch_channel_by_index'] as Map).entries)
+          if (int.tryParse('${e.key}') != null)
+            int.parse('${e.key}'): '${e.value ?? ''}',
+      };
+    }
+    if (json['batch_channel_policy'] is String) {
+      final p = json['batch_channel_policy'] as String;
+      if (p == 'all' || p == 'common_only') {
+        batchChannelPolicy = p;
+      }
+    }
   }
 
   static String get defaultPipelinePath {

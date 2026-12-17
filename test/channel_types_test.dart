@@ -93,7 +93,7 @@ void main() {
       'X_DIR': ChannelKind.motion,
       'Gyro': ChannelKind.motion,
       'A1': ChannelKind.reference,
-      'M2': ChannelKind.reference,
+      'A2': ChannelKind.reference,
       'REF': ChannelKind.reference,
       'Status': ChannelKind.trigger,
       'STI014': ChannelKind.trigger,
@@ -104,6 +104,13 @@ void main() {
       test('$label → ${expected.name}', () {
         expect(classifyChannel(label), expected);
       });
+    });
+
+    test('M1 and M2 mastoids classify as EEG and stay EEG with EDF decoration', () {
+      expect(classifyChannel('M1'), ChannelKind.eeg);
+      expect(classifyChannel('M2'), ChannelKind.eeg);
+      expect(classifyChannel('EEG M1-Ref'), ChannelKind.eeg);
+      expect(classifyChannel('EEG M2-LE'), ChannelKind.eeg);
     });
 
     test('EGI-style E1..E256 stay EEG', () {
@@ -190,6 +197,23 @@ void main() {
       expect(map.eegChannels, isEmpty);
       expect(map.nonEegChannels, isEmpty);
       expect(map.hasOverrides, isFalse);
+    });
+
+    test('overridesMap and applyOverrides round-trip channel overrides', () {
+      var map = ChannelTypeMap.autoDetect(['Fp1', 'M1', 'M2', 'ECG']);
+      map = map.toggleEeg('M1'); // reject M1 as non-EEG
+      map = map.toggleEeg('ECG'); // promote ECG to EEG
+      expect(map.overridesMap, {'M1': 'other', 'ECG': 'eeg'});
+
+      final restored = ChannelTypeMap.autoDetect([
+        'Fp1',
+        'M1',
+        'M2',
+        'ECG',
+      ]).applyOverrides(map.overridesMap);
+      expect(restored.isEeg('M1'), isFalse);
+      expect(restored.isEeg('M2'), isTrue);
+      expect(restored.isEeg('ECG'), isTrue);
     });
   });
 }

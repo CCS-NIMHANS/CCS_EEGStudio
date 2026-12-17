@@ -8,6 +8,8 @@ import '../models.dart';
 Map<String, dynamic> erpProtocolJson(AnalysisConfig config) => {
   'schema': 'ccs-erp-protocol-v1',
   'epoch_before_cleaning': config.erpEpochFirst,
+  'stim_epochs': config.stimEpochs,
+  'preprocessing': config.toPreprocessingJson(),
   'epoching': {
     'markers': config.stimMarkers,
     'marker_groups': config.stimMarkerGroups,
@@ -25,8 +27,17 @@ Map<String, dynamic> erpProtocolJson(AnalysisConfig config) => {
 };
 
 void applyErpProtocol(AnalysisConfig config, Map<String, dynamic> json) {
+  if (json['schema'] == 'ccs-preprocessing-pipeline-v1') {
+    config.applyPreprocessingJson(json);
+    return;
+  }
   if (json['schema'] != 'ccs-erp-protocol-v1')
     throw const FormatException('Unsupported ERP protocol');
+  if (json['preprocessing'] is Map) {
+    config.applyPreprocessingJson(
+      Map<String, dynamic>.from(json['preprocessing'] as Map),
+    );
+  }
   final spec = StimEpochSpec.fromJson(
     Map<String, dynamic>.from(json['epoching'] as Map),
   );
@@ -40,9 +51,12 @@ void applyErpProtocol(AnalysisConfig config, Map<String, dynamic> json) {
     throw const FormatException('Invalid trial or baseline window');
   }
   final analysis = Map<String, dynamic>.from(json['analysis'] as Map? ?? {});
+  final hasEpochDefs = spec.markers.isNotEmpty || spec.markerGroups.isNotEmpty;
   config
     ..erpEpochFirst = json['epoch_before_cleaning'] as bool? ?? false
-    ..stimEpochs = true
+    ..stimEpochs = json['stim_epochs'] is bool
+        ? ((json['stim_epochs'] as bool) || hasEpochDefs)
+        : true
     ..epochBeforeGedai = false
     ..stimMarkers = spec.markers.toList()
     ..stimMarkerGroups = {
@@ -85,7 +99,7 @@ class ProtocolTools extends StatelessWidget {
       } else {
         final pick = await FilePicker.pickFiles(
           type: FileType.custom,
-          allowedExtensions: ['ccsprotocol', 'json'],
+          allowedExtensions: ['ccsprotocol', 'ccspipeline', 'json'],
         );
         final path = pick?.files.single.path;
         if (path == null) return;

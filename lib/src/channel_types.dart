@@ -163,7 +163,7 @@ const List<_Rule> _rules = [
   ),
   _Rule(
     ChannelKind.reference,
-    ['REF', 'A1', 'A2', 'M1', 'M2', 'CMS', 'DRL', 'LM', 'RM', 'EARREF'],
+    ['REF', 'A1', 'A2', 'CMS', 'DRL', 'LM', 'RM', 'EARREF', r'$A1', r'$A2'],
     prefixes: ['REF'],
   ),
   _Rule(
@@ -188,11 +188,6 @@ const List<_Rule> _rules = [
       'DC06',
     ],
     prefixes: ['STI', 'TRIG', 'DC'],
-  ),
-  _Rule(
-    ChannelKind.reference,
-    ['REF', 'A1', 'A2', 'M1', 'M2', 'CMS', 'DRL', 'LM', 'RM', 'EARREF', r'$A1', r'$A2'],
-    prefixes: ['REF'],
   ),
   _Rule(
     ChannelKind.other,
@@ -334,6 +329,45 @@ class ChannelTypeMap {
 
   /// True when the user has overridden at least one auto-detected assignment.
   bool get hasOverrides => labels.any((l) => kindOf(l) != classifyChannel(l));
+
+  /// Overridden channel assignments keyed by label.
+  Map<String, String> get overridesMap => {
+    for (final l in labels)
+      if (kindOf(l) != classifyChannel(l)) l: kindOf(l).name,
+  };
+
+  /// Applies saved channel-kind overrides by exact, case-insensitive, or
+  /// normalised label match onto the current [labels].
+  ChannelTypeMap applyOverrides(Map<String, String> overrides) {
+    if (overrides.isEmpty || labels.isEmpty) return this;
+    final lowerOverrides = <String, ChannelKind>{};
+    final normOverrides = <String, ChannelKind>{};
+    for (final entry in overrides.entries) {
+      final kind = ChannelKind.values.cast<ChannelKind?>().firstWhere(
+        (k) => k?.name == entry.value,
+        orElse: () => null,
+      );
+      if (kind == null) continue;
+      lowerOverrides[entry.key.trim().toLowerCase()] = kind;
+      final norm = normaliseLabel(entry.key);
+      if (norm.isNotEmpty) normOverrides[norm] = kind;
+    }
+    final next = Map<String, ChannelKind>.of(_kinds);
+    for (final label in labels) {
+      final exactName = overrides[label];
+      ChannelKind? match;
+      if (exactName != null) {
+        match = ChannelKind.values.cast<ChannelKind?>().firstWhere(
+          (k) => k?.name == exactName,
+          orElse: () => null,
+        );
+      }
+      match ??= lowerOverrides[label.trim().toLowerCase()];
+      match ??= normOverrides[normaliseLabel(label)];
+      if (match != null) next[label] = match;
+    }
+    return ChannelTypeMap(labels, next);
+  }
 
   /// Re-applies the current assignments onto a new channel list (e.g. after
   /// preprocessing dropped channels).  Unknown labels are auto-detected.

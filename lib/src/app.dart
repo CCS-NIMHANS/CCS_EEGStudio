@@ -9,6 +9,7 @@ import 'reference_channel_picker.dart';
 import 'preprocessing_preview.dart';
 import 'ica_review.dart';
 import 'batch_channels.dart';
+import 'batch_channel_audit.dart';
 import 'feature_window_warnings.dart';
 import 'app_instance.dart';
 import 'recording_details.dart';
@@ -1108,6 +1109,9 @@ class _FeatureHomeState extends State<FeatureHome>
   /// removes that guesswork.
   final List<String> _batchPrepOutputs = [];
   final List<String> _batchFeatOutputs = [];
+  BatchChannelAudit? _batchChannelAudit;
+  bool _batchChannelAuditLoading = false;
+  String? _batchChannelAuditSignature;
 
   bool _running = false;
   bool _loadingRecording = false;
@@ -1313,44 +1317,461 @@ class _FeatureHomeState extends State<FeatureHome>
   }
 
   Future<void> _savePreprocessingPipeline() async {
+    _syncConfigFromControllers();
+    _syncChannelsToConfig();
     final path = await FilePicker.saveFile(
       dialogTitle: 'Save preprocessing pipeline settings',
       fileName: 'preprocessing_pipeline.ccspipeline',
     );
     if (path == null) return;
+    final targetPath =
+        (path.toLowerCase().endsWith('.ccspipeline') ||
+                path.toLowerCase().endsWith('.json'))
+            ? path
+            : '$path.ccspipeline';
     try {
-      final file = File(path);
+      final file = File(targetPath);
       await file.writeAsString(
         const JsonEncoder.withIndent('  ').convert(_cfg.toPreprocessingJson()),
       );
       await _cfg.saveDefaultPipeline();
-      _log('Saved preprocessing pipeline to ${_shortName(path)}');
+      _log('Saved preprocessing pipeline to ${_shortName(targetPath)}');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Saved preprocessing protocol: ${_shortName(targetPath)}')),
+        );
+      }
     } catch (e) {
       _log('Failed to save pipeline: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to save protocol: $e')),
+        );
+      }
     }
   }
 
   Future<void> _loadPreprocessingPipeline() async {
     final pick = await pickFilteredFiles(
       context,
-      dialogTitle: 'Select preprocessing pipeline settings',
-      allowedExtensions: ['ccspipeline', 'json'],
+      dialogTitle: 'Select preprocessing pipeline or protocol',
+      allowedExtensions: ['ccspipeline', 'ccsprotocol', 'ccschannels', 'json'],
     );
     final path = pick?.files.single.path;
     if (path == null) return;
     try {
       final file = File(path);
-      final json =
-          jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      final raw = jsonDecode(await file.readAsString());
+      if (raw is! Map) {
+        throw const FormatException('Protocol file must contain a JSON object.');
+      }
+      final json = Map<String, dynamic>.from(raw);
       setState(() {
-        _cfg.applyPreprocessingJson(json);
+        if (json['format'] == 'ccs-batch-channels-v1' &&
+            json['channels'] is Map) {
+          final names = {
+            for (final e in (json['channels'] as Map).entries)
+              '${e.key}': '${e.value ?? ''}',
+          };
+          _cfg
+            ..batchChannelMapping = names
+            ..batchChannelByIndex = {};
+          _batchChannels = BatchChannels(names);
+        } else if (json['schema'] == 'ccs-erp-protocol-v1') {
+          applyErpProtocol(_cfg, json);
+        } else {
+          _cfg.applyPreprocessingJson(json);
+        }
         _syncControllersFromConfig();
+        _applyConfigChannelsToState();
       });
       await _cfg.saveDefaultPipeline();
       _log('Loaded preprocessing pipeline from ${_shortName(path)}');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Loaded protocol: ${_shortName(path)}')),
+        );
+      }
     } catch (e) {
       _log('Failed to load pipeline: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to load protocol: $e')),
+        );
+      }
     }
+  }
+
+  void _syncChannelsToConfig() {
+    if (_channels.labels.isNotEmpty) {
+      _cfg.channelKindOverrides = {
+        ..._cfg.channelKindOverrides,
+        ..._channels.overridesMap,
+      };
+      // Remove stale overrides for labels that were reset back to auto-detect.
+      for (final l in _channels.labels) {
+        if (_channels.kindOf(l) == classifyChannel(l)) {
+          _cfg.channelKindOverrides.remove(l);
+        }
+      }
+    }
+    if (_batchChannels != null) {
+      _cfg.batchChannelMapping = Map<String, String>.from(_batchChannels!.names);
+      _cfg.batchChannelByIndex = Map<int, String>.from(_batchChannels!.byIndex);
+    } else {
+      _cfg.batchChannelMapping = {};
+      _cfg.batchChannelByIndex = {};
+    }
+  }
+
+  void _applyConfigChannelsToState() {
+    if (_cfg.batchChannelMapping.isNotEmpty || _cfg.batchChannelByIndex.isNotEmpty) {
+      _batchChannels = BatchChannels(
+        Map<String, String>.from(_cfg.batchChannelMapping),
+        byIndex: Map<int, String>.from(_cfg.batchChannelByIndex),
+      );
+    }
+    if (_channels.labels.isNotEmpty) {
+      _channels = ChannelTypeMap.autoDetect(_channels.labels)
+          .applyOverrides(_cfg.channelKindOverrides);
+    }
+  }
+
+  List<String> _resolveNonEegForRecording(
+    EegRecording rec, {
+    BatchChannelAudit? audit,
+    bool mappedByBatchChannels = false,
+  }) {
+    var map = mappedByBatchChannels
+        ? ChannelTypeMap(
+            List.of(rec.labels),
+            {for (final l in rec.labels) l: ChannelKind.eeg},
+          )
+        : ChannelTypeMap.autoDetect(rec.labels);
+    map = map.applyOverrides(_cfg.channelKindOverrides);
+    final nonEeg = List<String>.from(map.nonEegChannels);
+    final seen = {for (final l in nonEeg) l.trim().toLowerCase()};
+    if (_cfg.batchChannelPolicy == 'common_only' &&
+        audit != null &&
+        audit.commonChannels.isNotEmpty) {
+      final commonLower = audit.commonChannelSetLower;
+      for (final label in rec.labels) {
+        final canon = suggestedEegName(
+          label,
+          existingLabels: rec.labels,
+        ).trim().toLowerCase();
+        if (!commonLower.contains(canon) &&
+            seen.add(label.trim().toLowerCase())) {
+          nonEeg.add(label);
+        }
+      }
+    }
+    return nonEeg;
+  }
+
+  List<String> get _activeBatchFiles =>
+      _batchPrepFiles.isNotEmpty ? _batchPrepFiles : _batchFeatFiles;
+
+  Future<BatchChannelAudit?> _refreshBatchChannelAudit({
+    bool shuffleRandom = false,
+    bool force = false,
+    bool logToActivity = true,
+  }) async {
+    final files = List<String>.of(_activeBatchFiles);
+    if (files.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _batchChannelAudit = null;
+          _batchChannelAuditLoading = false;
+          _batchChannelAuditSignature = null;
+        });
+      }
+      return null;
+    }
+    final sig = (List<String>.of(files)..sort()).join('\n');
+    if (!force &&
+        !shuffleRandom &&
+        _batchChannelAudit != null &&
+        _batchChannelAuditSignature == sig) {
+      return _batchChannelAudit;
+    }
+    final currentTemplatePath = _batchChannelAudit?.randomTemplate?.path;
+    String? preferred;
+    if (!shuffleRandom) {
+      preferred = currentTemplatePath;
+    } else if (files.length > 1 && currentTemplatePath != null) {
+      final candidates = [
+        for (final f in files)
+          if (f != currentTemplatePath) f,
+      ];
+      if (candidates.isNotEmpty) {
+        preferred = candidates[math.Random().nextInt(candidates.length)];
+      }
+    }
+    if (mounted) {
+      setState(() => _batchChannelAuditLoading = true);
+    }
+    try {
+      final audit = await auditBatchChannels(
+        files,
+        preferredTemplatePath: preferred,
+      );
+      if (!mounted) return audit;
+      setState(() {
+        _batchChannelAudit = audit;
+        _batchChannelAuditLoading = false;
+        _batchChannelAuditSignature = sig;
+        if (audit.randomTemplate != null &&
+            (_batchMaximized || (_raw == null && _directInput == null))) {
+          var next = ChannelTypeMap.autoDetect(audit.randomTemplate!.labels)
+              .applyOverrides(_cfg.channelKindOverrides);
+          if (_cfg.batchChannelPolicy == 'common_only' &&
+              audit.commonChannels.isNotEmpty) {
+            final commonLower = audit.commonChannelSetLower;
+            for (final label in next.labels) {
+              final canon = suggestedEegName(
+                label,
+                existingLabels: next.labels,
+              ).trim().toLowerCase();
+              if (!commonLower.contains(canon) && next.isEeg(label)) {
+                final auto = classifyChannel(label);
+                next = next.withKind(
+                  label,
+                  auto.isEeg ? ChannelKind.other : auto,
+                );
+              }
+            }
+          }
+          _channels = next;
+        }
+      });
+      if (logToActivity) {
+        for (final line in audit.toLogLines()) {
+          _log(line);
+        }
+      }
+      return audit;
+    } catch (e) {
+      if (mounted) {
+        setState(() => _batchChannelAuditLoading = false);
+      }
+      _log('⚠ Could not audit batch channels: $e');
+      return null;
+    }
+  }
+
+  void _applyBatchChannelPolicy(String policy) {
+    final audit = _batchChannelAudit;
+    setState(() {
+      _cfg.batchChannelPolicy = policy;
+      if (policy == 'common_only' && audit != null) {
+        final commonLower = audit.commonChannelSetLower;
+        for (final p in audit.channelPresences) {
+          if (!commonLower.contains(p.canonicalLabel.toLowerCase())) {
+            for (final v in p.rawVariants) {
+              final auto = classifyChannel(v);
+              _cfg.channelKindOverrides[v] =
+                  (auto.isEeg ? ChannelKind.other : auto).name;
+            }
+            _cfg.channelKindOverrides[p.canonicalLabel] =
+                (p.autoKind.isEeg ? ChannelKind.other : p.autoKind).name;
+          }
+        }
+        if (_channels.labels.isNotEmpty) {
+          var next = ChannelTypeMap.autoDetect(_channels.labels)
+              .applyOverrides(_cfg.channelKindOverrides);
+          for (final l in next.labels) {
+            final canon = suggestedEegName(
+              l,
+              existingLabels: next.labels,
+            ).trim().toLowerCase();
+            if (!commonLower.contains(canon) && next.isEeg(l)) {
+              final auto = classifyChannel(l);
+              next = next.withKind(l, auto.isEeg ? ChannelKind.other : auto);
+            }
+          }
+          _channels = next;
+        }
+      } else if (policy == 'all') {
+        if (audit != null) {
+          for (final p in audit.uncommonChannels) {
+            if (p.autoKind.isEeg) {
+              _cfg.channelKindOverrides.remove(p.canonicalLabel);
+              for (final v in p.rawVariants) {
+                _cfg.channelKindOverrides.remove(v);
+              }
+            }
+          }
+        }
+        if (_channels.labels.isNotEmpty) {
+          _channels = ChannelTypeMap.autoDetect(_channels.labels)
+              .applyOverrides(_cfg.channelKindOverrides);
+        }
+      }
+      _syncChannelsToConfig();
+    });
+  }
+
+  Future<void> _showBatchChannelAuditDialog() async {
+    final audit =
+        _batchChannelAudit ?? await _refreshBatchChannelAudit(logToActivity: false);
+    if (audit == null || !mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(
+              audit.allSameChannelCount && audit.allSameLabels
+                  ? Icons.verified_outlined
+                  : Icons.warning_amber_rounded,
+              color: CcsTheme.resolve(
+                audit.allSameChannelCount && audit.allSameLabels
+                    ? _accentGreen
+                    : _accentAmber,
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Expanded(child: Text('Batch Channel Consistency Audit')),
+          ],
+        ),
+        content: SizedBox(
+          width: 720,
+          height: 500,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Scanned ${audit.validFileCount}/${audit.totalFiles} files'
+                '${audit.randomTemplate != null ? ' · Random template: ${audit.randomTemplate!.fileName}' : ''}',
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  _badge(
+                    audit.allSameChannelCount
+                        ? 'Counts match'
+                        : '${audit.channelCountGroups.length} count groups',
+                    audit.allSameChannelCount ? _accentGreen : _accentAmber,
+                  ),
+                  _badge(
+                    audit.allSameLabels
+                        ? (audit.allSameOrder ? 'Labels & order match' : 'Same set, order differs')
+                        : '${audit.commonChannels.length} common · ${audit.uncommonChannels.length} uncommon',
+                    audit.allSameLabels ? _accentGreen : _accentAmber,
+                  ),
+                  _badge(
+                    audit.allSameSampleRate ? 'Sample rate matches' : 'Sample rates differ',
+                    audit.allSameSampleRate ? _accentGreen : _accentAmber,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Channel count distribution: ${audit.channelCountGroups.entries.map((e) => '${e.key} ch (${e.value.length})').join(', ')}',
+                style: TextStyle(fontSize: 11, color: CcsTheme.resolve(_textSecondary)),
+              ),
+              Text(
+                'Sample rates: ${audit.sampleRateCounts.entries.map((e) => '${e.key.toStringAsFixed(1)} Hz (${e.value})').join(', ')}',
+                style: TextStyle(fontSize: 11, color: CcsTheme.resolve(_textSecondary)),
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: CcsTheme.resolve(_bgColor, background: true),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: _borderColor),
+                  ),
+                  child: ListView.separated(
+                    padding: const EdgeInsets.all(8),
+                    itemCount: audit.channelPresences.length,
+                    separatorBuilder: (_, __) => Divider(
+                      height: 1,
+                      color: CcsTheme.resolve(_borderColor, border: true),
+                    ),
+                    itemBuilder: (_, idx) {
+                      final p = audit.channelPresences[idx];
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              flex: 2,
+                              child: Text(
+                                p.canonicalLabel,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              flex: 2,
+                              child: Text(
+                                p.rawVariants.join(', '),
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  color: CcsTheme.resolve(_textMuted),
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            _badge(
+                              p.autoKind.label,
+                              p.autoKind.isEeg ? _accentGreen : _accentAmber,
+                            ),
+                            const SizedBox(width: 6),
+                            _badge(
+                              '${p.presentInCount}/${p.totalFiles}',
+                              p.isCommon ? _accentGreen : _accentAmber,
+                            ),
+                            if (p.missingInFiles.isNotEmpty) ...[
+                              const SizedBox(width: 6),
+                              Expanded(
+                                flex: 3,
+                                child: Text(
+                                  'Missing: ${p.missingInFiles.take(3).join(', ')}${p.missingInFiles.length > 3 ? '…' : ''}',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    color: CcsTheme.resolve(_accentAmber),
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ] else
+                              const Spacer(flex: 3),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton.icon(
+            icon: const Icon(Icons.copy, size: 14),
+            label: const Text('Copy report'),
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: audit.toLogLines().join('\n')));
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Channel audit copied to clipboard.')),
+              );
+            },
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
   }
 
   EegRecording? _batchPrepEpochPreview;
@@ -1673,7 +2094,8 @@ class _FeatureHomeState extends State<FeatureHome>
             ? figures
             : null;
         _selection = const ViewerSelection.empty();
-        _channels = ChannelTypeMap.autoDetect(rec.labels);
+        _channels = ChannelTypeMap.autoDetect(rec.labels)
+            .applyOverrides(_cfg.channelKindOverrides);
       });
       _logChannelDetection();
       _log('✓ Loaded ${_shortName(path)}');
@@ -1930,7 +2352,8 @@ class _FeatureHomeState extends State<FeatureHome>
           ? figures
           : null;
       _selection = const ViewerSelection.empty();
-      _channels = ChannelTypeMap.autoDetect(recording.labels);
+      _channels = ChannelTypeMap.autoDetect(recording.labels)
+          .applyOverrides(_cfg.channelKindOverrides);
     });
     _log('Active recording: ${_shortName(recording.path)}');
     if (_preprocessed?.path != recording.path) {
@@ -1979,11 +2402,20 @@ class _FeatureHomeState extends State<FeatureHome>
       if (!mounted) return;
       _resetInteractivePreview();
       setState(() {
-        _directInput = reloaded;
+        if (_raw != null) {
+          _raw = reloaded;
+          _directInput = null;
+        } else {
+          _directInput = reloaded;
+        }
         _preprocessed = null;
-        _channels = ChannelTypeMap.autoDetect(reloaded.labels);
+        _channels = ChannelTypeMap(
+          List.of(reloaded.labels),
+          {for (final l in reloaded.labels) l: ChannelKind.eeg},
+        );
         _selection = const ViewerSelection.empty();
       });
+      _syncChannelsToConfig();
       _log(
         '✓ Channel mapping applied: ${reloaded.labels.length}/${full.labels.length} channels kept (${reloaded.labels.join(', ')}).',
       );
@@ -2102,7 +2534,8 @@ class _FeatureHomeState extends State<FeatureHome>
         _directInput = rec;
         _featuresCsv = null;
         _plotsDir = null;
-        _channels = ChannelTypeMap.autoDetect(rec.labels);
+        _channels = ChannelTypeMap.autoDetect(rec.labels)
+            .applyOverrides(_cfg.channelKindOverrides);
         _selection = const ViewerSelection.empty();
       });
       _logChannelDetection();
@@ -3464,14 +3897,28 @@ class _FeatureHomeState extends State<FeatureHome>
       _batchChannels == null || r.isSourceSpace
       ? r
       : _batchChannels!.apply(await RecordingLoader().loadFull(r));
-  Widget _channelHeadmapPreview(List<String> labels, {double height = 170}) {
-    final located = <String>[];
+  Widget _channelHeadmapPreview(
+    List<String> labels, {
+    double height = 170,
+    List<({int index, String raw, String mapped})>? indexedEntries,
+    int? highlightedChannelIdx,
+    ValueChanged<int>? onSelectChannel,
+    ValueChanged<int?>? onHoverChannel,
+  }) {
+    final plotted = <({int index, String raw, String mapped})>[];
+    final locatedNames = <String>[];
     final unlocated = <String>[];
-    for (final raw in labels) {
-      final name = raw.trim();
+    final entries = indexedEntries ??
+        [
+          for (var i = 0; i < labels.length; i++)
+            (index: i, raw: labels[i], mapped: labels[i]),
+        ];
+    for (final entry in entries) {
+      final name = entry.mapped.trim();
       if (name.isEmpty) continue;
       if (isStandard1020Channel(name, contextLabels: labels)) {
-        located.add(name);
+        locatedNames.add(name);
+        plotted.add((index: entry.index, raw: entry.raw, mapped: name));
       } else {
         unlocated.add(name);
       }
@@ -3488,12 +3935,12 @@ class _FeatureHomeState extends State<FeatureHome>
         children: [
           Row(
             children: [
-               Icon(Icons.radar, size: 13, color: CcsTheme.resolve(_accentGreen)),
+              Icon(Icons.radar, size: 13, color: CcsTheme.resolve(_accentGreen)),
               const SizedBox(width: 5),
               Expanded(
                 child: Text(
-                  'Headmap: ${located.length} plotted · ${unlocated.length} unlocated',
-                  style:  TextStyle(
+                  'Headmap: ${plotted.length} plotted · ${unlocated.length} unlocated',
+                  style: TextStyle(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w600,
                     color: CcsTheme.resolve(_textColor),
@@ -3505,16 +3952,21 @@ class _FeatureHomeState extends State<FeatureHome>
           const SizedBox(height: 6),
           SizedBox(
             height: height,
-            child: ScientificPlotSurface(child: CustomPaint(
-              painter: _ChannelHeadmapPainter(located),
-              child: const SizedBox.expand(),
-            )),
+            child: ScientificPlotSurface(
+              child: _InteractiveChannelHeadmap(
+                plotted: plotted,
+                locatedLabels: locatedNames,
+                highlightedChannelIdx: highlightedChannelIdx,
+                onSelectChannel: onSelectChannel,
+                onHoverChannel: onHoverChannel,
+              ),
+            ),
           ),
           if (unlocated.isNotEmpty) ...[
             const SizedBox(height: 6),
             Text(
               'Cannot plot (${unlocated.length}): ${unlocated.take(10).join(', ')}${unlocated.length > 10 ? '…' : ''}',
-              style:  TextStyle(fontSize: 10, color: CcsTheme.resolve(_accentAmber)),
+              style: TextStyle(fontSize: 10, color: CcsTheme.resolve(_accentAmber)),
             ),
           ],
         ],
@@ -3538,18 +3990,23 @@ class _FeatureHomeState extends State<FeatureHome>
         return;
       }
     }
-    final r = await _loadRecordingWithFeedback(example ?? files.first);
-    final batchCounts = <int, int>{};
-    for (final p in files.take(25)) {
-      try {
-        final info = p == r.path ? r : await _loader.load(p);
-        batchCounts[info.labels.length] =
-            (batchCounts[info.labels.length] ?? 0) + 1;
-      } catch (_) {}
+    final audit = _batchChannelAudit;
+    final defaultExample =
+        example ??
+        audit?.randomTemplate?.path ??
+        files[math.Random().nextInt(files.length)];
+    final r = await _loadRecordingWithFeedback(defaultExample);
+    final resolvedAudit =
+        audit ??
+        (files.length > 1 ? await auditBatchChannels(files, preferredTemplatePath: r.path) : null);
+    if (resolvedAudit != null && mounted && _batchChannelAudit == null) {
+      setState(() => _batchChannelAudit = resolvedAudit);
     }
-    final batchCountSummary = batchCounts.entries
-        .map((e) => '${e.key} ch (${e.value})')
-        .join(' · ');
+    final batchCountSummary = resolvedAudit != null && resolvedAudit.channelCountGroups.isNotEmpty
+        ? resolvedAudit.channelCountGroups.entries
+            .map((e) => '${e.key} ch (${e.value.length})')
+            .join(' · ')
+        : '${r.labels.length} ch (1)';
     final defaultNet = detectMontageNet(r.labels);
     final controls = {
       for (final label in r.labels)
@@ -3559,7 +4016,11 @@ class _FeatureHomeState extends State<FeatureHome>
               ((_channels.labels.contains(label)
                       ? _channels.isEeg(label)
                       : classifyChannel(label).isEeg)
-                  ? suggestedEegName(label, net: defaultNet)
+                  ? suggestedEegName(
+                      label,
+                      net: defaultNet,
+                      existingLabels: r.labels,
+                    )
                   : ''),
         ),
     };
@@ -3571,6 +4032,10 @@ class _FeatureHomeState extends State<FeatureHome>
         suffix = TextEditingController(),
         find = TextEditingController(),
         replacement = TextEditingController();
+    final listScroll = ScrollController();
+    int? selectedChannelIdx;
+    int? hoveredChannelIdx;
+    final controlEntries = controls.entries.toList();
     final accepted = await showDialog<bool>(
       context: context,
       barrierDismissible: true,
@@ -3580,6 +4045,29 @@ class _FeatureHomeState extends State<FeatureHome>
               .where((c) => c.text.trim().isNotEmpty)
               .length;
           final totalCount = controls.length;
+          final activeIdx = hoveredChannelIdx ?? selectedChannelIdx;
+          final allMapped = [
+            for (final c in controls.values)
+              if (c.text.trim().isNotEmpty) c.text.trim(),
+          ];
+          final indexedEntries = [
+            for (var i = 0; i < controlEntries.length; i++)
+              (
+                index: i,
+                raw: controlEntries[i].key,
+                mapped: controlEntries[i].value.text.trim(),
+              ),
+          ];
+          void scrollToChannel(int idx) {
+            if (!listScroll.hasClients) return;
+            final maxOff = listScroll.position.maxScrollExtent;
+            final target = (idx * 46.0 - 80.0).clamp(0.0, maxOff);
+            listScroll.animateTo(
+              target,
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+            );
+          }
           return AlertDialog(
             title: Row(
               children: [
@@ -3629,25 +4117,48 @@ class _FeatureHomeState extends State<FeatureHome>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                  DropdownButton<String>(
-                    isExpanded: true,
-                    value: example ?? files.first,
-                    items: [
-                      for (final path in files)
-                        DropdownMenuItem(
-                          value: path,
-                          child: Text(
-                            'Template recording: ${_shortName(path)}',
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButton<String>(
+                          isExpanded: true,
+                          value: defaultExample,
+                          items: [
+                            for (final path in files)
+                              DropdownMenuItem(
+                                value: path,
+                                child: Text(
+                                  'Template recording: ${_shortName(path)}',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                          ],
+                          onChanged: (v) {
+                            if (v != null && v != defaultExample) {
+                              nextExample = v;
+                              Navigator.pop(ctx, false);
+                            }
+                          },
                         ),
+                      ),
+                      if (files.length > 1) ...[
+                        const SizedBox(width: 6),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            final candidates = [
+                              for (final f in files)
+                                if (f != defaultExample) f,
+                            ];
+                            if (candidates.isNotEmpty) {
+                              nextExample = candidates[math.Random().nextInt(candidates.length)];
+                              Navigator.pop(ctx, false);
+                            }
+                          },
+                          icon: const Icon(Icons.shuffle, size: 14),
+                          label: const Text('Random', style: TextStyle(fontSize: 11)),
+                        ),
+                      ],
                     ],
-                    onChanged: (v) {
-                      if (v != null && v != (example ?? files.first)) {
-                        nextExample = v;
-                        Navigator.pop(ctx, false);
-                      }
-                    },
                   ),
                   const SizedBox(height: 6),
                    Text(
@@ -3683,7 +4194,11 @@ class _FeatureHomeState extends State<FeatureHome>
                                 ? _channels.isEeg(e.key)
                                 : classifyChannel(e.key).isEeg;
                             e.value.text = isEeg
-                                ? suggestedEegName(e.key, net: net)
+                                ? suggestedEegName(
+                                    e.key,
+                                    net: net,
+                                    existingLabels: r.labels,
+                                  )
                                 : '';
                           }
                           setDialogState(() {});
@@ -3750,6 +4265,39 @@ class _FeatureHomeState extends State<FeatureHome>
                           setDialogState(() {});
                         },
                       ),
+                      if (resolvedAudit != null &&
+                          resolvedAudit.uncommonChannels.isNotEmpty)
+                        ActionChip(
+                          avatar: Icon(
+                            Icons.filter_alt,
+                            size: 13,
+                            color: CcsTheme.resolve(_accentAmber),
+                          ),
+                          label: Text(
+                            'Keep common only (${resolvedAudit.commonChannels.length})',
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                          tooltip:
+                              'Exclude channels not present in all ${resolvedAudit.validFileCount} batch files',
+                          onPressed: () {
+                            final commonLower = resolvedAudit.commonChannelSetLower;
+                            final net = detectMontageNet(controls.keys.toList());
+                            for (final e in controls.entries) {
+                              final canon = suggestedEegName(
+                                e.key,
+                                net: net,
+                                existingLabels: r.labels,
+                              );
+                              if (!commonLower.contains(canon.toLowerCase())) {
+                                e.value.text = '';
+                              } else if (e.value.text.trim().isEmpty &&
+                                  classifyChannel(e.key).isEeg) {
+                                e.value.text = canon;
+                              }
+                            }
+                            setDialogState(() {});
+                          },
+                        ),
                     ],
                   ),
                   const SizedBox(height: 8),
@@ -3875,8 +4423,18 @@ class _FeatureHomeState extends State<FeatureHome>
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
                       child: Text(
-                        'Batch channel counts: $batchCountSummary${files.length > 25 ? ' (first 25 scanned)' : ''}',
-                        style:  TextStyle(color: CcsTheme.resolve(_accentBlue), fontSize: 10.5),
+                        'Batch channel counts: $batchCountSummary'
+                        '${resolvedAudit != null ? ' · ${resolvedAudit.commonChannels.length} common, ${resolvedAudit.uncommonChannels.length} uncommon' : ''}',
+                        style: TextStyle(
+                          color: CcsTheme.resolve(
+                            resolvedAudit != null &&
+                                    (!resolvedAudit.allSameChannelCount ||
+                                        !resolvedAudit.allSameLabels)
+                                ? _accentAmber
+                                : _accentBlue,
+                          ),
+                          fontSize: 10.5,
+                        ),
                       ),
                     ),
                   const SizedBox(height: 6),
@@ -3888,79 +4446,111 @@ class _FeatureHomeState extends State<FeatureHome>
                         border: Border.all(color: _borderColor),
                       ),
                       child: ListView.separated(
+                        controller: listScroll,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 8,
                           vertical: 4,
                         ),
-                        itemCount: controls.length,
+                        itemCount: controlEntries.length,
                         separatorBuilder: (_, __) =>
                              Divider(height: 1, color: CcsTheme.resolve(_borderColor, border: true)),
                         itemBuilder: (context, idx) {
-                          final entry = controls.entries.elementAt(idx);
-                          return Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 2),
-                            child: Row(
-                              children: [
-                                SizedBox(
-                                  width: 28,
-                                  child: Text(
-                                    '${idx + 1}',
-                                    style:  TextStyle(
-                                      color: CcsTheme.resolve(_textMuted),
-                                      fontSize: 11,
-                                    ),
-                                  ),
+                          final entry = controlEntries[idx];
+                          final isSelected = activeIdx == idx;
+                          return MouseRegion(
+                            onEnter: (_) => setDialogState(() => hoveredChannelIdx = idx),
+                            onExit: (_) {
+                              if (hoveredChannelIdx == idx) {
+                                setDialogState(() => hoveredChannelIdx = null);
+                              }
+                            },
+                            child: InkWell(
+                              onTap: () => setDialogState(() => selectedChannelIdx = idx),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 120),
+                                decoration: BoxDecoration(
+                                  color: isSelected
+                                      ? CcsTheme.resolve(_accentBlue).withOpacity(0.14)
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(5),
+                                  border: isSelected
+                                      ? Border.all(
+                                          color: CcsTheme.resolve(_accentBlue).withOpacity(0.55),
+                                        )
+                                      : null,
                                 ),
-                                Expanded(
-                                  flex: 3,
-                                  child: Text(
-                                    entry.key,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 12,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                 Icon(
-                                  Icons.arrow_forward,
-                                  size: 13,
-                                  color: CcsTheme.resolve(_textMuted),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  flex: 4,
-                                  child: TextField(
-                                    controller: entry.value,
-                                    decoration: InputDecoration(
-                                      isDense: true,
-                                      contentPadding:
-                                          const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 8,
-                                          ),
-                                      hintText: 'Excluded (leave blank)',
-                                      hintStyle:  TextStyle(
-                                        color: CcsTheme.resolve(_textMuted),
-                                        fontSize: 11,
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                child: Row(
+                                  children: [
+                                    SizedBox(
+                                      width: 28,
+                                      child: Text(
+                                        '${idx + 1}',
+                                        style: TextStyle(
+                                          color: isSelected
+                                              ? CcsTheme.resolve(_accentBlue)
+                                              : CcsTheme.resolve(_textMuted),
+                                          fontWeight: isSelected ? FontWeight.w700 : FontWeight.w400,
+                                          fontSize: 11,
+                                        ),
                                       ),
-                                      suffixIcon: entry.value.text.isNotEmpty
-                                          ? IconButton(
-                                              icon: const Icon(
-                                                Icons.clear,
-                                                size: 14,
-                                              ),
-                                              onPressed: () {
-                                                entry.value.clear();
-                                                setDialogState(() {});
-                                              },
-                                            )
-                                          : null,
                                     ),
-                                    onChanged: (_) => setDialogState(() {}),
-                                  ),
+                                    Expanded(
+                                      flex: 3,
+                                      child: Text(
+                                        entry.key,
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 12,
+                                          color: isSelected
+                                              ? CcsTheme.resolve(_accentBlue)
+                                              : null,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    Icon(
+                                      Icons.arrow_forward,
+                                      size: 13,
+                                      color: CcsTheme.resolve(_textMuted),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      flex: 4,
+                                      child: TextField(
+                                        controller: entry.value,
+                                        onTap: () => setDialogState(() => selectedChannelIdx = idx),
+                                        decoration: InputDecoration(
+                                          isDense: true,
+                                          contentPadding:
+                                              const EdgeInsets.symmetric(
+                                                horizontal: 8,
+                                                vertical: 8,
+                                              ),
+                                          hintText: 'Excluded (leave blank)',
+                                          hintStyle: TextStyle(
+                                            color: CcsTheme.resolve(_textMuted),
+                                            fontSize: 11,
+                                          ),
+                                          suffixIcon: entry.value.text.isNotEmpty
+                                              ? IconButton(
+                                                  icon: const Icon(
+                                                    Icons.clear,
+                                                    size: 14,
+                                                  ),
+                                                  onPressed: () {
+                                                    entry.value.clear();
+                                                    setDialogState(() {});
+                                                  },
+                                                )
+                                              : null,
+                                        ),
+                                        onChanged: (_) => setDialogState(() {}),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ],
+                              ),
                             ),
                           );
                         },
@@ -3978,11 +4568,36 @@ class _FeatureHomeState extends State<FeatureHome>
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           _channelHeadmapPreview(
-                            [
-                              for (final c in controls.values)
-                                if (c.text.trim().isNotEmpty) c.text.trim(),
-                            ],
+                            allMapped,
                             height: 280,
+                            indexedEntries: indexedEntries,
+                            highlightedChannelIdx: activeIdx,
+                            onSelectChannel: (idx) {
+                              setDialogState(() => selectedChannelIdx = idx);
+                              scrollToChannel(idx);
+                            },
+                            onHoverChannel: (idx) {
+                              if (hoveredChannelIdx != idx) {
+                                setDialogState(() => hoveredChannelIdx = idx);
+                              }
+                            },
+                          ),
+                          const SizedBox(height: 6),
+                          Builder(
+                            builder: (_) {
+                              final hi = activeIdx;
+                              final info = (hi != null && hi >= 0 && hi < controlEntries.length)
+                                  ? 'Channel #${hi + 1}: "${controlEntries[hi].key}" → ${controlEntries[hi].value.text.trim().isEmpty ? "(excluded)" : controlEntries[hi].value.text.trim()}'
+                                  : 'Hover or click any dot on the headmap (or row in list) to inspect & jump.';
+                              return Text(
+                                info,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: hi != null ? FontWeight.w600 : FontWeight.w400,
+                                  color: CcsTheme.resolve(hi != null ? _accentBlue : _textSecondary),
+                                ),
+                              );
+                            },
                           ),
                           const SizedBox(height: 8),
                            Text(
@@ -4100,23 +4715,28 @@ class _FeatureHomeState extends State<FeatureHome>
       setState(() {
         _batchChannels = mapping;
         for (final e in controls.entries) {
+          final keep = e.value.text.trim().isNotEmpty;
+          final kind = keep
+              ? ChannelKind.eeg
+              : (classifyChannel(e.key).isEeg
+                    ? ChannelKind.other
+                    : classifyChannel(e.key));
           if (_channels.labels.contains(e.key)) {
-            final keep = e.value.text.trim().isNotEmpty;
-            _channels = _channels.withKind(
-              e.key,
-              keep
-                  ? ChannelKind.eeg
-                  : (classifyChannel(e.key).isEeg
-                        ? ChannelKind.other
-                        : classifyChannel(e.key)),
-            );
+            _channels = _channels.withKind(e.key, kind);
+          }
+          if (kind != classifyChannel(e.key)) {
+            _cfg.channelKindOverrides[e.key] = kind.name;
+          } else {
+            _cfg.channelKindOverrides.remove(e.key);
           }
         }
+        _syncChannelsToConfig();
       });
-      if (_directInput != null || _raw != null) {
+      if (!_batchMaximized && (_directInput != null || _raw != null)) {
         await _applyChannelMappingToActiveRecording(mapping);
       }
     }
+    listScroll.dispose();
     for (final c in controls.values) c.dispose();
     for (final c in [prefix, suffix, find, replacement, exclude]) c.dispose();
     if (nextExample != null && mounted) await _editBatchChannels(nextExample);
@@ -5152,6 +5772,7 @@ class _FeatureHomeState extends State<FeatureHome>
   /// (bad-channel detection, interpolation) and extraction (average reference).
   Widget _buildChannelsCard() {
     final labels = _channels.labels;
+    final audit = _batchChannelAudit;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -5168,7 +5789,7 @@ class _FeatureHomeState extends State<FeatureHome>
                   const SizedBox(width: 4),
                    Expanded(
                     child: Text(
-                      'CHANNEL TYPES',
+                      'CHANNEL TYPES (INCLUDE / REJECT)',
                       style: TextStyle(
                         color: CcsTheme.resolve(_accentPink),
                         fontSize: 11,
@@ -5197,9 +5818,27 @@ class _FeatureHomeState extends State<FeatureHome>
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
             child: labels.isEmpty
-                ?  Text(
-                    'Load a recording to detect channel types.',
-                    style: TextStyle(color: CcsTheme.resolve(_textMuted), fontSize: 11),
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _activeBatchFiles.isNotEmpty
+                            ? 'Scanning channels from a random batch file…'
+                            : 'Load a recording (or queue batch files) to include/reject channels.',
+                        style: TextStyle(color: CcsTheme.resolve(_textMuted), fontSize: 11),
+                      ),
+                      if (_activeBatchFiles.isNotEmpty)
+                        TextButton.icon(
+                          onPressed: _running || _batchChannelAuditLoading
+                              ? null
+                              : () => _refreshBatchChannelAudit(
+                                  shuffleRandom: true,
+                                  force: true,
+                                ),
+                          icon: const Icon(Icons.shuffle, size: 14),
+                          label: const Text('Load from random batch file'),
+                        ),
+                    ],
                   )
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -5210,20 +5849,24 @@ class _FeatureHomeState extends State<FeatureHome>
                             child: Text(
                               _channels.hasOverrides
                                   ? 'Auto-detected, with your overrides'
-                                  : 'Auto-detected from channel names',
+                                  : 'Auto-detected from channel names (M1→TP9, M2→TP10)',
                               style:  TextStyle(
                                 color: CcsTheme.resolve(_textMuted),
                                 fontSize: 10.5,
                               ),
                             ),
                           ),
-                          if (_channels.hasOverrides)
+                          if (_channels.hasOverrides ||
+                              _cfg.batchChannelPolicy != 'all')
                             TextButton(
                               onPressed: _running
                                   ? null
-                                  : () => setState(
-                                      () => _channels = _channels.resetToAuto(),
-                                    ),
+                                  : () => setState(() {
+                                      _channels = _channels.resetToAuto();
+                                      _cfg.channelKindOverrides.clear();
+                                      _cfg.batchChannelPolicy = 'all';
+                                      _syncChannelsToConfig();
+                                    }),
                               style: TextButton.styleFrom(
                                 padding: EdgeInsets.zero,
                                 minimumSize: const Size(46, 24),
@@ -5236,6 +5879,53 @@ class _FeatureHomeState extends State<FeatureHome>
                             ),
                         ],
                       ),
+                      if (_batchMaximized && audit != null && audit.validFileCount > 0) ...[
+                        const SizedBox(height: 4),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            ChoiceChip(
+                              visualDensity: VisualDensity.compact,
+                              label: Text(
+                                'Include all EEG',
+                                style: const TextStyle(fontSize: 10.5),
+                              ),
+                              selected: _cfg.batchChannelPolicy == 'all',
+                              onSelected: _running
+                                  ? null
+                                  : (_) => _applyBatchChannelPolicy('all'),
+                            ),
+                            ChoiceChip(
+                              visualDensity: VisualDensity.compact,
+                              label: Text(
+                                'Keep common only (${audit.commonChannels.length})',
+                                style: const TextStyle(fontSize: 10.5),
+                              ),
+                              selected: _cfg.batchChannelPolicy == 'common_only',
+                              onSelected: _running
+                                  ? null
+                                  : (_) => _applyBatchChannelPolicy('common_only'),
+                            ),
+                            if (audit.uncommonChannels.isNotEmpty)
+                              ActionChip(
+                                visualDensity: VisualDensity.compact,
+                                avatar: Icon(
+                                  Icons.block,
+                                  size: 12,
+                                  color: CcsTheme.resolve(_accentAmber),
+                                ),
+                                label: Text(
+                                  'Reject uncommon (${audit.uncommonChannels.length})',
+                                  style: const TextStyle(fontSize: 10.5),
+                                ),
+                                onPressed: _running
+                                    ? null
+                                    : () => _applyBatchChannelPolicy('common_only'),
+                              ),
+                          ],
+                        ),
+                      ],
                       const SizedBox(height: 4),
                       Container(
                         constraints: const BoxConstraints(maxHeight: 240),
@@ -5252,14 +5942,28 @@ class _FeatureHomeState extends State<FeatureHome>
                             final label = labels[i];
                             final kind = _channels.kindOf(label);
                             final isEeg = kind.isEeg;
+                            final canon = suggestedEegName(
+                              label,
+                              existingLabels: labels,
+                            );
+                            final aliasHint =
+                                (isEeg && canon.isNotEmpty && canon != label)
+                                    ? ' → $canon'
+                                    : '';
+                            final presence = (_batchMaximized && audit != null)
+                                ? audit.presenceFor(label, contextLabels: labels)
+                                : null;
                             return InkWell(
                               onTap: _running
                                   ? null
-                                  : () => setState(
-                                      () => _channels = _channels.toggleEeg(
-                                        label,
-                                      ),
-                                    ),
+                                  : () => setState(() {
+                                      _channels = _channels.toggleEeg(label);
+                                      if (!_channels.isEeg(label) &&
+                                          _cfg.batchChannelPolicy == 'common_only') {
+                                        // Keep policy explicit; individual toggles stay recorded as overrides.
+                                      }
+                                      _syncChannelsToConfig();
+                                    }),
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 8,
@@ -5277,7 +5981,7 @@ class _FeatureHomeState extends State<FeatureHome>
                                     const SizedBox(width: 6),
                                     Expanded(
                                       child: Text(
-                                        label,
+                                        '$label$aliasHint',
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
                                           fontSize: 11.5,
@@ -5287,6 +5991,13 @@ class _FeatureHomeState extends State<FeatureHome>
                                         ),
                                       ),
                                     ),
+                                    if (presence != null) ...[
+                                      _badge(
+                                        '${presence.presentInCount}/${presence.totalFiles}',
+                                        presence.isCommon ? _accentGreen : _accentAmber,
+                                      ),
+                                      const SizedBox(width: 4),
+                                    ],
                                     _badge(
                                       kind.label,
                                       isEeg ? _accentGreen : _accentAmber,
@@ -5300,8 +6011,8 @@ class _FeatureHomeState extends State<FeatureHome>
                       ),
                       const SizedBox(height: 4),
                        Text(
-                        'Unticked channels are excluded from bad-channel '
-                        'detection, interpolation and the average reference.',
+                        'Unticked channels are rejected (excluded from bad-channel '
+                        'detection, interpolation and the average reference). M1/M2 map to TP9/TP10 unless already present.',
                         style: TextStyle(
                           color: CcsTheme.resolve(_textMuted),
                           fontSize: 10,
@@ -5759,13 +6470,147 @@ class _FeatureHomeState extends State<FeatureHome>
         _preparationSection(
           '1. Channel setup & montage',
           _batchChannels == null
-              ? 'Default recording montage'
+              ? (_cfg.batchChannelPolicy == 'common_only' &&
+                        _batchChannelAudit != null
+                    ? 'Common channels only (${_batchChannelAudit!.commonChannels.length})'
+                    : 'Default recording montage')
               : '${_batchChannels!.names.values.where((n) => n.isNotEmpty).length} channels mapped',
           [
              Text(
-              'Clean and standardize channel names to 10-05 (T3→T7, T4→T8, T5→P7, T6→P8) or EGI HydroCel 128/256 geodesic locations.',
+              'Clean and standardize channel names to 10-05 (T3→T7, T4→T8, T5→P7, T6→P8, M1→TP9, M2→TP10) or EGI HydroCel 128/256 geodesic locations.',
               style: TextStyle(color: CcsTheme.resolve(_textMuted), fontSize: 11),
             ),
+            if (_batchMaximized && _activeBatchFiles.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: CcsTheme.resolve(_bgColor, background: true),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: _borderColor),
+                ),
+                child: _batchChannelAuditLoading
+                    ? const Row(
+                        children: [
+                          SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Scanning channels across batch files…',
+                              style: TextStyle(fontSize: 11),
+                            ),
+                          ),
+                        ],
+                      )
+                    : _batchChannelAudit == null
+                    ? Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Scan batch files to inspect channel consistency.',
+                              style: TextStyle(fontSize: 11),
+                            ),
+                          ),
+                          TextButton.icon(
+                            onPressed: _running
+                                ? null
+                                : () => _refreshBatchChannelAudit(force: true),
+                            icon: const Icon(Icons.radar, size: 14),
+                            label: const Text('Scan channels', style: TextStyle(fontSize: 11)),
+                          ),
+                        ],
+                      )
+                    : Builder(
+                        builder: (_) {
+                          final audit = _batchChannelAudit!;
+                          final ok = audit.allSameChannelCount &&
+                              audit.allSameLabels &&
+                              audit.allSameSampleRate;
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    ok
+                                        ? Icons.verified_outlined
+                                        : Icons.warning_amber_rounded,
+                                    size: 15,
+                                    color: CcsTheme.resolve(
+                                      ok ? _accentGreen : _accentAmber,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      ok
+                                          ? 'All ${audit.validFileCount} files match (${audit.commonChannels.length} ch)'
+                                          : 'Channel differences across ${audit.validFileCount} files: '
+                                            '${audit.commonChannels.length} common · '
+                                            '${audit.uncommonChannels.length} uncommon',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: CcsTheme.resolve(
+                                          ok ? _accentGreen : _accentAmber,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (audit.randomTemplate != null) ...[
+                                const SizedBox(height: 3),
+                                Text(
+                                  'Loaded from random file: ${audit.randomTemplate!.fileName} '
+                                  '(${audit.randomTemplate!.channelCount} ch, '
+                                  '${audit.randomTemplate!.sampleRateHz.toStringAsFixed(1)} Hz)',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    color: CcsTheme.resolve(_textMuted),
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                children: [
+                                  OutlinedButton.icon(
+                                    onPressed: _running
+                                        ? null
+                                        : () => _refreshBatchChannelAudit(
+                                            shuffleRandom: true,
+                                            force: true,
+                                          ),
+                                    icon: const Icon(Icons.shuffle, size: 13),
+                                    label: const Text(
+                                      'Random file',
+                                      style: TextStyle(fontSize: 10.5),
+                                    ),
+                                  ),
+                                  OutlinedButton.icon(
+                                    onPressed: _running
+                                        ? null
+                                        : _showBatchChannelAuditDialog,
+                                    icon: const Icon(Icons.fact_check_outlined, size: 13),
+                                    label: const Text(
+                                      'Inspect audit…',
+                                      style: TextStyle(fontSize: 10.5),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+              ),
+            ],
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
@@ -5788,7 +6633,11 @@ class _FeatureHomeState extends State<FeatureHome>
                   OutlinedButton.icon(
                     onPressed: _running
                         ? null
-                        : () => setState(() => _batchChannels = null),
+                        : () => setState(() {
+                            _batchChannels = null;
+                            _cfg.batchChannelMapping = {};
+                            _cfg.batchChannelByIndex = {};
+                          }),
                     icon: const Icon(Icons.restart_alt, size: 14),
                     label: const Text('Reset mapping'),
                   ),
@@ -5800,6 +6649,12 @@ class _FeatureHomeState extends State<FeatureHome>
                 (_directInput ?? _raw ?? _activeRecording)!.labels
                     .where(_channels.isEeg)
                     .toList(),
+                height: 140,
+              ),
+            ] else if (_batchMaximized && _channels.labels.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              _channelHeadmapPreview(
+                _channels.eegChannels,
                 height: 140,
               ),
             ],
@@ -6727,7 +7582,33 @@ class _FeatureHomeState extends State<FeatureHome>
   Widget _buildDetailedPreprocessingOptions() => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      ProtocolTools(config: _cfg, onChanged: () => setState(() {})),
+      Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        children: [
+          TextButton.icon(
+            onPressed: _running ? null : _loadPreprocessingPipeline,
+            icon: const Icon(Icons.folder_open, size: 16),
+            label: const Text('Load preprocessing protocol…'),
+          ),
+          TextButton.icon(
+            onPressed: _running ? null : _savePreprocessingPipeline,
+            icon: const Icon(Icons.save_outlined, size: 16),
+            label: const Text('Save preprocessing protocol…'),
+          ),
+        ],
+      ),
+      ProtocolTools(
+        config: _cfg,
+        beforeSave: () {
+          _syncConfigFromControllers();
+          _syncChannelsToConfig();
+        },
+        onChanged: () => setState(() {
+          _syncControllersFromConfig();
+          _applyConfigChannelsToState();
+        }),
+      ),
       TextButton.icon(
         icon: const Icon(Icons.tune, size: 17),
         label: const Text('Additional processing parameters'),
@@ -7500,6 +8381,7 @@ class _FeatureHomeState extends State<FeatureHome>
         }
       }
     });
+    unawaited(_refreshBatchChannelAudit());
   }
 
   final Map<String, String> _batchSubjects = {};
@@ -7553,6 +8435,7 @@ class _FeatureHomeState extends State<FeatureHome>
       }
     });
     _log('Added ${selection.selectedFiles.length} supported file(s) from $path.');
+    unawaited(_refreshBatchChannelAudit());
   }
 
   Future<void> _openBatchGroupStatistics() async {
@@ -7692,6 +8575,8 @@ class _FeatureHomeState extends State<FeatureHome>
     final selected = excludePilot
         ? discovered.where((p) => p != pilot.path).toList()
         : discovered;
+    _syncConfigFromControllers();
+    _syncChannelsToConfig();
     setState(() {
       _batchProfile = targetProfile;
       if (targetProfile == 'ERP') {
@@ -7705,6 +8590,7 @@ class _FeatureHomeState extends State<FeatureHome>
       _workspaceMaximized = false;
       _waveformMaximized = false;
     });
+    unawaited(_refreshBatchChannelAudit());
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -8399,11 +9285,17 @@ class _FeatureHomeState extends State<FeatureHome>
       _rawExtensions,
       'Add recording folder to preprocessing queue',
     ),
-    onClear: () => setState(() {
-      _batchPrepFiles.clear();
-      _batchPrepOutputs.clear();
-    }),
-    onRemove: (i) => setState(() => _batchPrepFiles.removeAt(i)),
+    onClear: () {
+      setState(() {
+        _batchPrepFiles.clear();
+        _batchPrepOutputs.clear();
+      });
+      unawaited(_refreshBatchChannelAudit());
+    },
+    onRemove: (i) {
+      setState(() => _batchPrepFiles.removeAt(i));
+      unawaited(_refreshBatchChannelAudit());
+    },
     options: _buildPreprocessingOptions(),
     runLabel: 'Run Preprocessing Only',
     onRun: onRunOverride ?? _runBatchPreprocessing,
@@ -8451,6 +9343,7 @@ class _FeatureHomeState extends State<FeatureHome>
           }
         }
       });
+      unawaited(_refreshBatchChannelAudit());
     },
     onAddFolder: () async {
       await _addBatchFolder(
@@ -8460,11 +9353,17 @@ class _FeatureHomeState extends State<FeatureHome>
       );
       if (mounted) setState(() => _batchFeatUsePrep = false);
     },
-    onClear: () => setState(() {
-      _batchFeatFiles.clear();
-      _batchFeatOutputs.clear();
-    }),
-    onRemove: (i) => setState(() => _batchFeatFiles.removeAt(i)),
+    onClear: () {
+      setState(() {
+        _batchFeatFiles.clear();
+        _batchFeatOutputs.clear();
+      });
+      unawaited(_refreshBatchChannelAudit());
+    },
+    onRemove: (i) {
+      setState(() => _batchFeatFiles.removeAt(i));
+      unawaited(_refreshBatchChannelAudit());
+    },
     options: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -9563,8 +10462,29 @@ class _FeatureHomeState extends State<FeatureHome>
       });
     }
     _log('── BATCH PREPROCESSING (${_batchPrepFiles.length} files) ──');
+    _syncConfigFromControllers();
+    _syncChannelsToConfig();
     final batchDestDir =
         _effectiveBatchPrepOutputDir ?? File(_batchPrepFiles.first).parent.path;
+    final batchAudit = await _refreshBatchChannelAudit(
+      force: true,
+      logToActivity: true,
+    );
+    if (batchAudit != null) {
+      try {
+        await File(
+          '$batchDestDir${Platform.pathSeparator}Batch_Channel_Audit.json',
+        ).writeAsString(
+          const JsonEncoder.withIndent('  ').convert(batchAudit.toJson()),
+        );
+        await File(
+          '$batchDestDir${Platform.pathSeparator}Batch_Channel_Audit.csv',
+        ).writeAsString(batchAudit.toCsv());
+        _log('✓ Batch channel consistency audit saved (Batch_Channel_Audit.csv / .json)');
+      } catch (e) {
+        _log('⚠ Could not save batch channel audit: $e');
+      }
+    }
     try {
       final pipelineFile = File(
         '$batchDestDir${Platform.pathSeparator}Preprocessing_Pipeline.json',
@@ -9647,10 +10567,13 @@ class _FeatureHomeState extends State<FeatureHome>
         if (_batchCancelRequested) break;
         final outPath =
             '$dir${Platform.pathSeparator}${erpOutputName(path, extension: RecordingStorage.extension, epoched: rec.isEpoched || _cfg.stimEpochs || _cfg.epochBeforeGedai, cleaned: true)}';
-        // Detect channel types per file — a batch queue can mix montages.
-        final channels = ChannelTypeMap.autoDetect(rec.labels);
-        if (channels.nonEegCount > 0) {
-          _log('  Non-EEG: ${channels.nonEegChannels.join(', ')}');
+        final nonEegChannels = _resolveNonEegForRecording(
+          rec,
+          audit: batchAudit,
+          mappedByBatchChannels: _batchChannels != null && !rec.isSourceSpace,
+        );
+        if (nonEegChannels.isNotEmpty) {
+          _log('  Excluded / Non-EEG channels: ${nonEegChannels.join(', ')}');
         }
 
         Map<String, dynamic>? physioSummaryMap;
@@ -9699,7 +10622,7 @@ class _FeatureHomeState extends State<FeatureHome>
           outputPath: outPath,
           selection: const ViewerSelection.empty(),
           options: _cfg.toPreprocessingOptions(
-            nonEegChannels: channels.nonEegChannels,
+            nonEegChannels: nonEegChannels,
           ),
           outputOverlapSeconds: (_cfg.stimEpochs || !_cfg.epochBeforeGedai)
               ? 0
@@ -9964,7 +10887,11 @@ class _FeatureHomeState extends State<FeatureHome>
           final isSource = rec.isSourceSpace;
           final nonEeg = isSource
               ? const <String>[]
-              : ChannelTypeMap.autoDetect(rec.labels).nonEegChannels;
+              : _resolveNonEegForRecording(
+                  rec,
+                  audit: _batchChannelAudit,
+                  mappedByBatchChannels: _batchChannels != null,
+                );
           final options = _cfg.toExtractionOptions(
             nonEegChannels: nonEeg,
             applyExclusions: false,
@@ -10975,28 +11902,206 @@ class _FeatureHomeState extends State<FeatureHome>
   };
 }
 
-class _ChannelHeadmapPainter extends CustomPainter {
-  const _ChannelHeadmapPainter(this.locatedLabels);
+class _HeadmapLayout {
+  const _HeadmapLayout({
+    required this.cx,
+    required this.cy,
+    required this.r,
+    required this.centers,
+  });
+
+  final double cx;
+  final double cy;
+  final double r;
+  final List<Offset> centers;
+}
+
+class _InteractiveChannelHeadmap extends StatefulWidget {
+  const _InteractiveChannelHeadmap({
+    required this.plotted,
+    required this.locatedLabels,
+    this.highlightedChannelIdx,
+    this.onSelectChannel,
+    this.onHoverChannel,
+  });
+
+  final List<({int index, String raw, String mapped})> plotted;
   final List<String> locatedLabels;
+  final int? highlightedChannelIdx;
+  final ValueChanged<int>? onSelectChannel;
+  final ValueChanged<int?>? onHoverChannel;
+
+  @override
+  State<_InteractiveChannelHeadmap> createState() =>
+      _InteractiveChannelHeadmapState();
+}
+
+class _InteractiveChannelHeadmapState extends State<_InteractiveChannelHeadmap> {
+  int? _localHoverPos;
+
+  int? _hitTestPos(Offset localPos, _HeadmapLayout layout, double maxDist) {
+    var bestPos = -1;
+    var bestD2 = maxDist * maxDist;
+    for (var i = 0; i < layout.centers.length; i++) {
+      final d = layout.centers[i] - localPos;
+      final d2 = d.dx * d.dx + d.dy * d.dy;
+      if (d2 <= bestD2) {
+        bestD2 = d2;
+        bestPos = i;
+      }
+    }
+    return bestPos >= 0 ? bestPos : null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final size = Size(constraints.maxWidth, constraints.maxHeight);
+        final layout = _ChannelHeadmapPainter.computeLayout(
+          size,
+          widget.locatedLabels,
+        );
+        int? extHighlightPos;
+        final hiChan = widget.highlightedChannelIdx;
+        if (hiChan != null) {
+          for (var i = 0; i < widget.plotted.length; i++) {
+            if (widget.plotted[i].index == hiChan) {
+              extHighlightPos = i;
+              break;
+            }
+          }
+        }
+        final activePos = _localHoverPos ?? extHighlightPos;
+        final activeEntry =
+            (activePos != null && activePos >= 0 && activePos < widget.plotted.length)
+            ? widget.plotted[activePos]
+            : null;
+        return MouseRegion(
+          cursor: activePos != null
+              ? SystemMouseCursors.click
+              : SystemMouseCursors.basic,
+          onHover: (ev) {
+            final hit = _hitTestPos(ev.localPosition, layout, 14.0);
+            if (hit != _localHoverPos) {
+              setState(() => _localHoverPos = hit);
+              widget.onHoverChannel?.call(
+                hit != null ? widget.plotted[hit].index : null,
+              );
+            }
+          },
+          onExit: (_) {
+            if (_localHoverPos != null) {
+              setState(() => _localHoverPos = null);
+              widget.onHoverChannel?.call(null);
+            }
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (details) {
+              final hit = _hitTestPos(details.localPosition, layout, 18.0);
+              if (hit != null && hit < widget.plotted.length) {
+                widget.onSelectChannel?.call(widget.plotted[hit].index);
+              }
+            },
+            child: CustomPaint(
+              painter: _ChannelHeadmapPainter(
+                widget.locatedLabels,
+                layout: layout,
+                highlightedPos: activePos,
+                highlightCallout: activeEntry != null
+                    ? '#${activeEntry.index + 1} ${activeEntry.mapped}'
+                    : null,
+              ),
+              child: const SizedBox.expand(),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ChannelHeadmapPainter extends CustomPainter {
+  const _ChannelHeadmapPainter(
+    this.locatedLabels, {
+    this.layout,
+    this.highlightedPos,
+    this.highlightCallout,
+  });
+
+  final List<String> locatedLabels;
+  final _HeadmapLayout? layout;
+  final int? highlightedPos;
+  final String? highlightCallout;
+
+  static _HeadmapLayout computeLayout(Size size, List<String> locatedLabels) {
+    final side = size.width < size.height ? size.width : size.height;
+    const headRadiusM = 0.095;
+    final pts = locatedLabels.isEmpty ? null : topoPositions(locatedLabels);
+    var yCenter = 0.0;
+    if (pts != null) {
+      for (var i = 0; i < locatedLabels.length; i++) {
+        if (locatedLabels[i].trim().toUpperCase() == 'CZ') {
+          yCenter = pts[i].y;
+          break;
+        }
+      }
+    }
+    var maxXM = headRadiusM * 1.12;
+    var maxYM = headRadiusM * 1.16;
+    if (pts != null) {
+      for (final p in pts) {
+        final ax = p.x.abs() * 1.06;
+        final ay = (p.y - yCenter).abs() * 1.06;
+        if (ax > maxXM) maxXM = ax;
+        if (ay > maxYM) maxYM = ay;
+      }
+    }
+    final pxPerMetre = math.min(
+      (size.width * 0.46) / maxXM,
+      (size.height * 0.45) / maxYM,
+    );
+    final r = (headRadiusM * pxPerMetre).clamp(22.0, side * 0.42);
+    final cx = size.width / 2;
+    final cy = size.height / 2 + 4;
+    final centers = pts == null
+        ? const <Offset>[]
+        : [
+            for (final p in pts)
+              Offset(cx + p.x * pxPerMetre, cy - (p.y - yCenter) * pxPerMetre),
+          ];
+    return _HeadmapLayout(cx: cx, cy: cy, r: r, centers: centers);
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
-    final side = size.width < size.height ? size.width : size.height;
-    final r = (side * 0.40).clamp(24.0, 200.0);
-    final cx = size.width / 2;
-    final cy = size.height / 2 + 4;
+    final l = layout ?? computeLayout(size, locatedLabels);
+    final cx = l.cx;
+    final cy = l.cy;
+    final r = l.r;
+
     final headPaint = Paint()
       ..style = PaintingStyle.stroke
       ..color = _textMuted
       ..strokeWidth = 1.4;
+    final guidePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..color = _textMuted.withOpacity(0.28)
+      ..strokeWidth = 0.9;
+
+    // Literature-style 10-05 inner 10-20 reference circle and Nz-Iz / T9-T10 axes.
+    canvas.drawCircle(Offset(cx, cy), r * 0.78, guidePaint);
+    canvas.drawLine(Offset(cx, cy - r), Offset(cx, cy + r), guidePaint);
+    canvas.drawLine(Offset(cx - r, cy), Offset(cx + r, cy), guidePaint);
+
+    // Outer head perimeter, nose, and ears.
     canvas.drawCircle(Offset(cx, cy), r, headPaint);
-    // Nose
     final nose = Path()
       ..moveTo(cx - r * 0.12, cy - r * 0.99)
       ..lineTo(cx, cy - r * 1.13)
       ..lineTo(cx + r * 0.12, cy - r * 0.99);
     canvas.drawPath(nose, headPaint);
-    // Ears
     canvas.drawOval(
       Rect.fromCenter(center: Offset(cx - r * 1.03, cy), width: r * 0.1, height: r * 0.34),
       headPaint,
@@ -11005,21 +12110,15 @@ class _ChannelHeadmapPainter extends CustomPainter {
       Rect.fromCenter(center: Offset(cx + r * 1.03, cy), width: r * 0.1, height: r * 0.34),
       headPaint,
     );
-    if (locatedLabels.isEmpty) return;
-    final pts = topoPositions(locatedLabels);
-    var scaleR = 0.115;
-    for (final p in pts) {
-      final rPt = math.sqrt(p.x * p.x + p.y * p.y);
-      if (rPt * 1.05 > scaleR) scaleR = rPt * 1.05;
-    }
+
+    if (l.centers.isEmpty) return;
     final dotPaint = Paint()..color = const Color(0xFF22C55E);
-    final dotRadius = pts.length > 100 ? 2.4 : 3.2;
-    for (var i = 0; i < pts.length; i++) {
-      // MNE standard_1005 head radius is ~0.095 m; dynamically widen for outer EGI 128/256 cheeks.
-      final dx = cx + (pts[i].x / scaleR) * r;
-      final dy = cy - (pts[i].y / scaleR) * r;
-      canvas.drawCircle(Offset(dx, dy), dotRadius, dotPaint);
-      if (pts.length <= 64) {
+    final dotRadius = l.centers.length > 100 ? 2.4 : 3.2;
+    for (var i = 0; i < l.centers.length; i++) {
+      if (i == highlightedPos) continue;
+      final pt = l.centers[i];
+      canvas.drawCircle(pt, dotRadius, dotPaint);
+      if (l.centers.length <= 64) {
         final tp = TextPainter(
           text: TextSpan(
             text: locatedLabels[i],
@@ -11027,13 +12126,77 @@ class _ChannelHeadmapPainter extends CustomPainter {
           ),
           textDirection: TextDirection.ltr,
         )..layout();
-        tp.paint(canvas, Offset(dx - tp.width / 2, dy + 3.5));
+        tp.paint(canvas, Offset(pt.dx - tp.width / 2, pt.dy + 3.5));
       }
+    }
+
+    // Highlighted / hovered dot + floating pill callout.
+    final hi = highlightedPos;
+    if (hi != null && hi >= 0 && hi < l.centers.length) {
+      final pt = l.centers[hi];
+      canvas.drawCircle(
+        pt,
+        dotRadius + 4.0,
+        Paint()..color = const Color(0xFFF59E0B).withOpacity(0.28),
+      );
+      canvas.drawCircle(
+        pt,
+        dotRadius + 1.8,
+        Paint()
+          ..color = const Color(0xFFF59E0B)
+          ..style = PaintingStyle.fill,
+      );
+      canvas.drawCircle(
+        pt,
+        dotRadius + 1.8,
+        Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2,
+      );
+      final labelText = highlightCallout ?? locatedLabels[hi];
+      final tp = TextPainter(
+        text: TextSpan(
+          text: labelText,
+          style: const TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final boxW = tp.width + 10;
+      final boxH = tp.height + 6;
+      final bx = (pt.dx - boxW / 2)
+          .clamp(4.0, math.max(4.0, size.width - boxW - 4.0))
+          .toDouble();
+      final aboveY = pt.dy - dotRadius - boxH - 5.0;
+      final by = (aboveY >= 4.0
+              ? aboveY
+              : (pt.dy + dotRadius + 5.0)
+                  .clamp(4.0, math.max(4.0, size.height - boxH - 4.0)))
+          .toDouble();
+      final rrect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(bx, by, boxW, boxH),
+        const Radius.circular(5),
+      );
+      canvas.drawRRect(rrect, Paint()..color = const Color(0xFF0F172A).withOpacity(0.92));
+      canvas.drawRRect(
+        rrect,
+        Paint()
+          ..color = const Color(0xFFF59E0B)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0,
+      );
+      tp.paint(canvas, Offset(bx + 5, by + 3));
     }
   }
 
   @override
   bool shouldRepaint(covariant _ChannelHeadmapPainter old) =>
+      old.highlightedPos != highlightedPos ||
+      old.highlightCallout != highlightCallout ||
       old.locatedLabels.length != locatedLabels.length ||
       !_listEquals(old.locatedLabels, locatedLabels);
 

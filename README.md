@@ -16,13 +16,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Latest release v1.3.2" src="https://img.shields.io/badge/Release-v1.3.2-2563eb"></a>
+  <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Latest release v1.3.3" src="https://img.shields.io/badge/Release-v1.3.3-2563eb"></a>
   <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/actions/workflows/build.yml"><img alt="Build desktop apps" src="https://github.com/CCS-NIMHANS/CCS_EEGStudio/actions/workflows/build.yml/badge.svg"></a>
   <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Download for macOS, Windows, and Linux" src="https://img.shields.io/badge/Downloads-macOS%20%7C%20Windows%20%7C%20Linux-16a34a"></a>
 </p>
 
 <p align="center">
-  <b>Current version: 1.3.2</b> ·
+  <b>Current version: 1.3.3</b> ·
   <a href="docs/wiki/Home.md"><b>Visual Wiki</b></a> ·
   <a href="CHANGELOG.md"><b>Release Notes</b></a> ·
   <a href="docs/methods_and_validation.md"><b>Methods &amp; Validation</b></a> ·
@@ -78,9 +78,18 @@ Non-admin users can install/update per-user without `sudo` (see [Server Controls
 
 ---
 
-## What's new in v1.3.2
+## What's new in v1.3.3
+
+- **Mastoid `M1`/`M2` Kept as EEG (`TP9`/`TP10`).** Stopped auto-dropping `M1` and `M2` as non-EEG auxiliary channels; both are now retained as EEG and canonicalized to `TP9`/`TP10` (with collision protection when `TP9`/`TP10` already exist).
+- **Batch Channel Include/Reject UI & Consistency Audit.** Automatically inspects queued batch files, populates channel controls from a random template file (with **Random file** shuffle), shows per-channel presence (`present/total`), logs cross-file channel count/label/order/rate consistency to the Activity Log and `Batch_Channel_Audit.csv` / `.json`, and adds **Keep common only** / **Reject uncommon** controls for batch statistics.
+- **Fixed `"Preprocessing failed with code 1"` & Protocol Save/Load.** Fixed binary staging for mapped recordings (`BatchChannels`), captured engine `stderr` reliably, persisted channel type overrides and batch channel mappings in `.ccspipeline` / `.ccsprotocol` files, and added direct preprocessing protocol Load/Save controls in Single File Preprocess.
+
+<details>
+<summary><b>Previously in v1.3.2</b></summary>
 
 - **Full Extended `10-05` & Up to 256-Ch BioSemi / EGI Montages.** Added the complete extended `10-05` inferior ring (`AF11/12`, `F11/12`, `FT11/12`, `T11/12`, `TP11/12`, `P11/12`, `PO11/12`, `O11/12`), `O9/O10`, `T1/T2`, and `CB1/CB2/CBz`, plus BioSemi ActiveTwo `128`/`160`/`256` (`A1`–`H32`) and EGI HydroCel `64/65` (complementing `128` and `256`) with collision-free `MontageNet` auto-detection and zero-padding cleanup (`A05`→`A5`, `E005`→`E5`).
+
+</details>
 
 <details>
 <summary><b>Previously in v1.3.1</b></summary>
