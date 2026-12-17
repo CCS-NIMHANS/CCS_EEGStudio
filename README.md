@@ -71,7 +71,9 @@ Non-admin users can install/update per-user without `sudo` (see [Server Controls
 </details>
 
 <p align="center">
-  <img src="screenshots/main.png" width="900" alt="CCS EEG Studio Main Workspace">
+  <img src="screenshots/preprocessing_demo.gif" width="900" alt="CCS EEG Studio Interactive Preprocessing Demo">
+  <br>
+  <sub><b>Interactive EEG Preprocessing Walkthrough:</b> Open Raw EDF → Filter &amp; Bad Channels → Auto ICA/ICLabel (39 blinks removed) → Muscle / ASR / GEDAI → Audit Logs → Side-by-Side QC (−84.1% RMS)</sub>
 </p>
 
 ---
