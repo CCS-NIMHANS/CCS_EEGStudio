@@ -4,6 +4,14 @@ All notable CCS EEG Studio changes are documented here. Version headings are
 also the source for GitHub Release notes, so a tagged release is rejected when
 its matching section is missing.
 
+## [1.3.3]
+
+### Mastoid `M1`/`M2` as `TP9`/`TP10`, Batch Channel Include/Reject & Consistency Audit, and Protocol/Mapping Crash Fixes
+
+- **Mastoid `M1` & `M2` Retained as EEG (`TP9` / `TP10`):** Removed `M1`/`M2` from automatic non-EEG reference exclusion so mastoid channels are preserved by default and canonicalized to `TP9`/`TP10` across Dart montage standardization and the Rust preprocessing engine (with duplicate-name collision protection if `TP9`/`TP10` already exist, while still allowing explicit exclusion).
+- **Batch Channel Include/Reject UI & Cross-File Consistency Audit:** Automatically inspects all queued batch recordings via fast header parsing (`batch_channel_audit.dart`), loads channel details from a random queued file (with a **Random file** shuffle action), displays per-channel presence counts (`present/total`), logs channel count/label/order/sample-rate consistency (and exports `Batch_Channel_Audit.csv` / `.json`), and adds **Keep common only** / **Reject uncommon** controls so every file outputs an identical channel set for batch statistical analysis.
+- **Fixed `"Preprocessing failed with code 1"` & Protocol Save/Load Crashes:** Fixed `_stageBinaryInputIfNeeded` so in-memory `BatchChannels` mappings stage to binary `.fif` instead of passing raw `.edf`/`.vhdr`/`.set` files as `ccseeg`; drained `stderr` before checking engine exit codes; persisted channel type overrides, batch channel mappings, common-channel policy, and `manual_bad_channels` safely in `.ccspipeline` / `.ccsprotocol` files; and added direct **Load/Save preprocessing protocol…** actions in Single File Preprocess.
+
 ## [1.3.2]
 
 ### Full Extended `10-05` Inferior Ring, BioSemi `128`/`160`/`256` & EGI `64`/`128`/`256` Montages

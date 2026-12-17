@@ -382,7 +382,6 @@ pub fn run(
     let mut warnings = Vec::new();
     let mut ica_report: Option<serde_json::Value> = None;
     let input_channels_total = rec.labels.len();
-    let orig_labels = rec.labels.clone();
     let input_sample_rate_hz = rec.rate;
     let input_samples = rec.channels.first().map(Vec::len).unwrap_or(0);
     let input_duration_sec = if input_sample_rate_hz > 0.0 {
@@ -390,12 +389,30 @@ pub fn run(
     } else {
         0.0
     };
-    normalize_channel_set(rec, &options.non_eeg_channels);
-    let non_eeg_channels_removed: Vec<String> = orig_labels
-        .into_iter()
-        .filter(|l| !rec.labels.iter().any(|k| k == l))
-        .collect();
+    let (non_eeg_channels_removed, renamed_map) = normalize_channel_set(rec, &options.non_eeg_channels);
     let input_eeg_channels = rec.labels.len();
+    let mapped_manual_bad: Vec<String> = options
+        .manual_bad_channels
+        .iter()
+        .map(|ch| {
+            renamed_map
+                .iter()
+                .find(|(old, _)| old.eq_ignore_ascii_case(ch.trim()))
+                .map(|(_, new_label)| new_label.clone())
+                .unwrap_or_else(|| ch.clone())
+        })
+        .collect();
+    let mapped_reference_channels: Vec<String> = options
+        .reference_channels
+        .iter()
+        .map(|ch| {
+            renamed_map
+                .iter()
+                .find(|(old, _)| old.eq_ignore_ascii_case(ch.trim()))
+                .map(|(_, new_label)| new_label.clone())
+                .unwrap_or_else(|| ch.clone())
+        })
+        .collect();
 
     eprintln!("PROGRESS 10 Converting channels to f64...");
     // Convert to f64 for all processing in parallel
@@ -490,7 +507,7 @@ pub fn run(
     } else {
         Vec::new()
     };
-    for manual in &options.manual_bad_channels {
+    for manual in &mapped_manual_bad {
         let trimmed = manual.trim();
         if !trimmed.is_empty() && !bad_channels.iter().any(|b| b.eq_ignore_ascii_case(trimmed)) {
             bad_channels.push(trimmed.to_string());
@@ -750,7 +767,7 @@ pub fn run(
     }
     if !options.reference_mode.is_empty() && options.reference_mode != "none" {
         cache.apply("reference", params(&["reference_mode","reference_channels"]), &mut f64_channels, rec, &mut warnings, |data, rec, _| {
-            apply_output_reference(data, &rec.labels, &options.reference_mode, &options.reference_channels)?;
+            apply_output_reference(data, &rec.labels, &options.reference_mode, &mapped_reference_channels)?;
             Ok(serde_json::Value::Null)
         })?;
     }
@@ -1128,7 +1145,44 @@ fn save_portable_with(path: &str, rec: &Recording, epoch_meta: Option<EpochMeta>
     writer.flush().map_err(err)
 }
 
-fn normalize_channel_set(rec: &mut Recording, non_eeg: &[String]) {
+fn strip_channel_affixes_upper(label: &str) -> String {
+    let mut s = label.trim().to_ascii_uppercase();
+    if let Some(rest) = s.strip_prefix("EEG ") {
+        s = rest.trim_start().to_string();
+    }
+    for suffix in ["-REF", "_REF", "-LE", "_LE", "-RE", "_RE", "-AVG", "_AVG", "-CAR", "_CAR"] {
+        if let Some(prefix) = s.strip_suffix(suffix) {
+            s = prefix.trim_end().to_string();
+            break;
+        }
+    }
+    s
+}
+
+fn canonicalize_mastoid_labels(labels: &mut [String]) -> Vec<(String, String)> {
+    let has_tp9 = labels
+        .iter()
+        .any(|l| strip_channel_affixes_upper(l) == "TP9");
+    let has_tp10 = labels
+        .iter()
+        .any(|l| strip_channel_affixes_upper(l) == "TP10");
+    let mut renamed = Vec::new();
+    for label in labels.iter_mut() {
+        let base = strip_channel_affixes_upper(label);
+        if base == "M1" && !has_tp9 {
+            let old = label.clone();
+            *label = "TP9".to_string();
+            renamed.push((old, "TP9".to_string()));
+        } else if base == "M2" && !has_tp10 {
+            let old = label.clone();
+            *label = "TP10".to_string();
+            renamed.push((old, "TP10".to_string()));
+        }
+    }
+    renamed
+}
+
+fn normalize_channel_set(rec: &mut Recording, non_eeg: &[String]) -> (Vec<String>, Vec<(String, String)>) {
     let keep: Vec<usize> = if non_eeg.is_empty() {
         rec.labels
             .iter()
@@ -1146,10 +1200,19 @@ fn normalize_channel_set(rec: &mut Recording, non_eeg: &[String]) {
             .map(|(i, _)| i)
             .collect()
     };
+    let mut removed = Vec::new();
     if !keep.is_empty() && keep.len() < rec.labels.len() {
+        let keep_set: std::collections::HashSet<usize> = keep.iter().copied().collect();
+        for (idx, label) in rec.labels.iter().enumerate() {
+            if !keep_set.contains(&idx) {
+                removed.push(label.clone());
+            }
+        }
         rec.labels = keep.iter().map(|i| rec.labels[*i].clone()).collect();
         rec.channels = keep.iter().map(|i| rec.channels[*i].clone()).collect();
     }
+    let renamed = canonicalize_mastoid_labels(&mut rec.labels);
+    (removed, renamed)
 }
 
 fn is_eeg_label(label: &str) -> bool {
@@ -2967,7 +3030,8 @@ mod tests {
             source_epoch_samples: None,
             epoch_labels: None,
         };
-        normalize_channel_set(&mut rec, &["ECG".to_string()]);
+        let (removed, _renamed) = normalize_channel_set(&mut rec, &["ECG".to_string()]);
+        assert_eq!(removed, vec!["ECG"]);
         assert_eq!(rec.labels, vec!["Fp1", "FT9"]);
         assert_eq!(rec.channels.len(), 2);
     }
@@ -3427,7 +3491,50 @@ mod outcome_tests {
         assert!(summary.outcomes.signal_change_nrmse_pct.is_some());
         assert!(summary.outcomes.signal_correlation_median.is_some());
         assert_eq!(summary.outcomes.interpolated_channels_count, summary.interpolated_channels.len());
-        assert!(summary.outcomes.output_range_max_uv > summary.outcomes.output_range_min_uv);
+        assert_eq!(summary.outcomes.output_range_max_uv > summary.outcomes.output_range_min_uv, true);
         assert!(summary.outcomes.signal_lost_pct >= 0.0);
+    }
+
+    #[test]
+    fn mastoid_m1_m2_are_kept_and_canonicalized_to_tp9_tp10() {
+        let mut rec = Recording {
+            rate: 100.0,
+            labels: vec![
+                "Fp1".into(),
+                "EEG M1-Ref".into(),
+                "M2".into(),
+                "ECG".into(),
+            ],
+            channels: vec![vec![1.0; 10], vec![2.0; 10], vec![3.0; 10], vec![4.0; 10]],
+            source_epoch_samples: None,
+            epoch_labels: None,
+        };
+        let (removed, renamed) = normalize_channel_set(&mut rec, &["ECG".to_string()]);
+        assert_eq!(removed, vec!["ECG"]);
+        assert_eq!(rec.labels, vec!["Fp1", "TP9", "TP10"]);
+        assert_eq!(rec.channels.len(), 3);
+        assert_eq!(
+            renamed,
+            vec![
+                ("EEG M1-Ref".to_string(), "TP9".to_string()),
+                ("M2".to_string(), "TP10".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn mastoid_m1_m2_can_be_explicitly_excluded_and_do_not_collide_with_existing_tp9_tp10() {
+        let mut rec = Recording {
+            rate: 100.0,
+            labels: vec!["Fp1".into(), "TP9".into(), "M1".into(), "M2".into()],
+            channels: vec![vec![1.0; 10], vec![2.0; 10], vec![3.0; 10], vec![4.0; 10]],
+            source_epoch_samples: None,
+            epoch_labels: None,
+        };
+        let (removed, renamed) = normalize_channel_set(&mut rec, &["M2".to_string()]);
+        assert_eq!(removed, vec!["M2"]);
+        // TP9 already exists so M1 stays M1 instead of creating duplicate TP9
+        assert_eq!(rec.labels, vec!["Fp1", "TP9", "M1"]);
+        assert!(renamed.is_empty());
     }
 }

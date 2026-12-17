@@ -261,10 +261,10 @@ class ExtractionService {
         if (_cancelled) process.kill();
         _activeProcess = process;
         final errors = <String>[];
-        process.stdout
+        final stdoutDone = process.stdout
             .transform(utf8.decoder)
             .transform(const LineSplitter())
-            .listen((line) {
+            .forEach((line) {
               if (line.startsWith('PROGRESS ')) {
                 final fields = line.split(' ');
                 final local = double.tryParse(fields[1]) ?? 0;
@@ -274,10 +274,10 @@ class ExtractionService {
                 onProgress(i / recordings.length, line);
               }
             });
-        process.stderr
+        final stderrDone = process.stderr
             .transform(utf8.decoder)
             .transform(const LineSplitter())
-            .listen((line) {
+            .forEach((line) {
               if (line.startsWith('PROGRESS ')) {
                 final fields = line.split(' ');
                 final local = double.tryParse(fields[1]) ?? 0;
@@ -289,6 +289,10 @@ class ExtractionService {
               }
             });
         final code = await process.exitCode;
+        await Future.wait([
+          stdoutDone.catchError((_) {}),
+          stderrDone.catchError((_) {}),
+        ]);
         _activeProcess = null;
         _checkCancelled();
         if (code != 0) {
@@ -511,10 +515,10 @@ class ExtractionService {
         );
       });
       final stderr = <String>[];
-      process.stderr
+      final stderrDone = process.stderr
           .transform(utf8.decoder)
           .transform(const LineSplitter())
-          .listen((line) {
+          .forEach((line) {
             if (line.startsWith('PROGRESS ')) {
               final fields = line.split(' ');
               lastStage = fields.skip(2).join(' ');
@@ -529,6 +533,7 @@ class ExtractionService {
           });
       final stdout = await process.stdout.transform(utf8.decoder).join();
       final code = await process.exitCode;
+      await stderrDone.catchError((_) {});
       heartbeat.cancel();
       _activeProcess = null;
       _checkCancelled();
@@ -840,12 +845,13 @@ class ExtractionService {
       final process = await Process.start(executable, [job.path]);
       _activeProcess = process;
       final stderrLines = <String>[];
-      process.stderr
+      final stderrDone = process.stderr
           .transform(utf8.decoder)
           .transform(const LineSplitter())
-          .listen(stderrLines.add);
+          .forEach(stderrLines.add);
       final stdout = await process.stdout.transform(utf8.decoder).join();
       final code = await process.exitCode;
+      await stderrDone.catchError((_) {});
       _activeProcess = null;
       _checkCancelled();
       if (code != 0) {
@@ -2601,9 +2607,12 @@ Future<(String, String)> _stageBinaryInputIfNeeded({
   required String tag,
   bool forceStage = false,
 }) async {
+  final hasInMemoryTransform =
+      recording.provenance.containsKey('batch_channel_mapping');
   final diskExists = File(recording.path).existsSync();
   final nativeOnDisk =
       diskExists &&
+      !hasInMemoryTransform &&
       (recording.format == 'ccseeg' || recording.format == 'fif') &&
       !forceStage;
   if (nativeOnDisk) {
@@ -2612,7 +2621,7 @@ Future<(String, String)> _stageBinaryInputIfNeeded({
   final needsStage =
       forceStage ||
       !diskExists ||
-      recording.provenance.containsKey('batch_channel_mapping') ||
+      hasInMemoryTransform ||
       recording.epochCount > 1 ||
       recording.format == 'orb' ||
       recording.format == 'xdf';

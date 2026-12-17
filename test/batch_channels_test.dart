@@ -95,4 +95,30 @@ void main() {
       throwsStateError,
     );
   });
+
+  test('M1 and M2 map to TP9 and TP10 unless TP9/TP10 already exist', () {
+    expect(suggestedEegName('M1'), 'TP9');
+    expect(suggestedEegName('M2'), 'TP10');
+    expect(suggestedEegName('EEG M1-Ref'), 'TP9');
+    expect(suggestedEegName('EEG M2-LE'), 'TP10');
+    expect(
+      suggestedEegName('M1', existingLabels: ['Fp1', 'TP9', 'M1', 'M2']),
+      'M1',
+    );
+    expect(
+      suggestedEegName('M2', existingLabels: ['Fp1', 'TP10', 'M1', 'M2']),
+      'M2',
+    );
+  });
+
+  test('BatchChannels JSON serialization round-trips names and byIndex', () {
+    final original = BatchChannels(
+      {'M1': 'TP9', 'M2': 'TP10', 'ECG': ''},
+      byIndex: {1: 'TP9', 2: 'TP10'},
+    );
+    final decoded = BatchChannels.fromJson(original.toJson());
+    expect(decoded, isNotNull);
+    expect(decoded!.names, original.names);
+    expect(decoded.byIndex, original.byIndex);
+  });
 }

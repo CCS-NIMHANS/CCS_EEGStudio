@@ -95,6 +95,7 @@ String suggestedEegName(
   String input, {
   bool egi256 = false,
   MontageNet? net,
+  Iterable<String>? existingLabels,
 }) {
   final cleaned = _stripAffixes(input);
   if (cleaned.isEmpty) return '';
@@ -116,10 +117,21 @@ String suggestedEegName(
     'T4': 'T8',
     'T5': 'P7',
     'T6': 'P8',
+    'M1': 'TP9',
+    'M2': 'TP10',
     'VREF': 'Cz',
   };
   if (legacyAliases.containsKey(upper)) {
-    return legacyAliases[upper]!;
+    final mapped = legacyAliases[upper]!;
+    if ((upper == 'M1' || upper == 'M2') && existingLabels != null) {
+      final targetUpper = mapped.toUpperCase();
+      final collides = existingLabels.any((other) {
+        final otherUpper = _stripAffixes(other).toUpperCase();
+        return otherUpper != upper && otherUpper == targetUpper;
+      });
+      if (collides) return upper;
+    }
+    return mapped;
   }
   final egiMatch = RegExp(r'^E0*([1-9]\d{0,2})$').firstMatch(upper);
   if (egiMatch != null) {
@@ -233,6 +245,30 @@ class BatchChannels {
   final Map<String, String> names;
   final Map<int, String> byIndex;
   BatchChannels(this.names, {this.byIndex = const {}});
+
+  Map<String, dynamic> toJson() => {
+    'names': names,
+    'by_index': {for (final e in byIndex.entries) '${e.key}': e.value},
+  };
+
+  static BatchChannels? fromJson(Map<String, dynamic> json) {
+    final rawNames = json['names'];
+    final rawByIndex = json['by_index'];
+    if (rawNames is! Map && rawByIndex is! Map) return null;
+    final parsedNames = <String, String>{
+      if (rawNames is Map)
+        for (final e in rawNames.entries) '${e.key}': '${e.value ?? ''}',
+    };
+    final parsedByIndex = <int, String>{};
+    if (rawByIndex is Map) {
+      for (final e in rawByIndex.entries) {
+        final idx = int.tryParse('${e.key}');
+        if (idx != null) parsedByIndex[idx] = '${e.value ?? ''}';
+      }
+    }
+    if (parsedNames.isEmpty && parsedByIndex.isEmpty) return null;
+    return BatchChannels(parsedNames, byIndex: parsedByIndex);
+  }
 
   static int? parseChannelNumber(String label) {
     final trimmed = label.trim();
