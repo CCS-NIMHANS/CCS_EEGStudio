@@ -21,13 +21,25 @@ pub struct AdvancedParameters {
     pub fooof_max_peaks:usize,
     pub fooof_peak_threshold:f64,
     pub irasa_factors:Vec<f64>,
+    /// "auto" (default): fit ranges follow the filters, "manual": use `spectral_fit_*`, "legacy": fixed 1-40 Hz.
+    pub spectral_range_mode:String,
+    pub spectral_fit_min_hz:f64,
+    pub spectral_fit_max_hz:f64,
+    /// Low-/high-pass of the acquisition system, if known (0 = unknown).
+    pub source_lowpass_hz:f64,
+    pub source_highpass_hz:f64,
+    /// Filled in by the engine from the resolved ranges (0 = not resolved, use 1-40 Hz).
+    pub irasa_fit_min_hz:usize,
+    pub irasa_fit_max_hz:usize,
+    pub fooof_fit_min_hz:usize,
+    pub fooof_fit_max_hz:usize,
     pub sample_entropy_tolerance:f64,
     pub higuchi_kmax:usize,
     pub acw_fraction:f64,
     pub gc_lags:usize,
 }
 impl Default for AdvancedParameters {
-    fn default()->Self {Self {fooof_max_peaks:20,fooof_peak_threshold:2.0,irasa_factors:Vec::new(),sample_entropy_tolerance:0.2,higuchi_kmax:10,acw_fraction:0.5,gc_lags:25}}
+    fn default()->Self {Self {fooof_max_peaks:5,fooof_peak_threshold:2.0,irasa_factors:Vec::new(),spectral_range_mode:"auto".into(),spectral_fit_min_hz:0.0,spectral_fit_max_hz:0.0,source_lowpass_hz:0.0,source_highpass_hz:0.0,irasa_fit_min_hz:0,irasa_fit_max_hz:0,fooof_fit_min_hz:0,fooof_fit_max_hz:0,sample_entropy_tolerance:0.2,higuchi_kmax:10,acw_fraction:0.5,gc_lags:25}}
 }
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Options {
@@ -187,6 +199,7 @@ pub mod set_loader;
 pub mod signal;
 pub mod source_loc;
 pub mod spectral;
+pub mod spectral_range;
 pub mod vhdr_loader;
 pub mod xpikan;
 

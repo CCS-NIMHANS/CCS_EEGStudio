@@ -4,6 +4,15 @@ All notable CCS EEG Studio changes are documented here. Version headings are
 also the source for GitHub Release notes, so a tagged release is rejected when
 its matching section is missing.
 
+## [1.3.4]
+
+### Filter-safe IRASA and FOOOF/specparam fit ranges
+
+- IRASA and FOOOF/specparam fit ranges now follow the filters applied to the data, so low-pass roll-off, high-pass and (for IRASA) the 1.9x resampling span no longer bias the exponent. The automatic FIR length now follows the real 0.5 Hz high-pass transition (it was clamped to 2 Hz, which left the passband starting at 1.25 Hz and removed delta from the fit); with the default 0.5-40 Hz FIR this gives IRASA 1-21 Hz and FOOOF 1-40 Hz, so Delta is kept. Bands above the range are NaN, and segments shorter than three kernel lengths (short epochs) keep the older 2 Hz kernel. IIR high-passes start the fit at 3x (order 2) or 2x (order >= 4) the cutoff. Auto, manual and legacy (fixed 1-40 Hz) modes; ranges and warnings are saved in `<output>.spectral_ranges.json` and the `.ccsanalysis` file.
+- Added a **FOOOF / IRASA fit range mode** selector (`auto` / `manual` / `legacy`), manual fit min/max Hz fields, and acquisition low-/high-pass fields in the Feature Extraction settings dialog. Preprocessing provenance (including `notch_hz` and nested `parent_provenance`) is automatically passed to the engine, and `<output>.spectral_ranges.json` is persisted alongside per-file, combined, and multi-window outputs.
+- `auc_FOOOF`/`auc_Irasa` now measure the oscillatory area above the aperiodic fit (they previously subtracted the aperiodic part twice, so spectra without peaks gave negative values); `oscspectraledge_*` is now the true frequency (interpolated, it read one bin low) below which half of the oscillatory power lies, and is NaN without oscillatory power (IRASA: oscillatory area below 5% of the aperiodic area). Values differ from earlier outputs. AUC is in absolute power units and depends on the fit range.
+- Default FOOOF maximum peaks changed from 20 to 5. Knee fitting is not implemented.
+
 ## [1.3.3]
 
 ### Mastoid `M1`/`M2` as `TP9`/`TP10`, Batch Channel Include/Reject & Consistency Audit, and Protocol/Mapping Crash Fixes

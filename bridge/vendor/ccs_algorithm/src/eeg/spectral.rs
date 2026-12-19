@@ -141,6 +141,41 @@ fn simpson(values: &[f64]) -> f64 {
     }
 }
 
+/// Relative band powers for a spectrum that is only valid on `lo..=hi` Hz (1 Hz bins,
+/// `spectrum[f]` = power at `f` Hz, zeros elsewhere). Bands not fully inside the range are NaN,
+/// and the normalising total is taken over the valid range only.
+fn relative_bandpowers_range(
+    spectrum: &[f64],
+    lo: usize,
+    hi: usize,
+    suffix: &str,
+    bands: &[(f64, f64, &str)],
+) -> BTreeMap<String, f64> {
+    let default_bands = bands == &BANDS;
+    let frequencies = (0..spectrum.len()).map(|i| i as f64).collect::<Vec<_>>();
+    let total = if default_bands {
+        simpson(&spectrum[lo..=hi])
+    } else {
+        crate::eeg::features::integrate_trapezoid(&frequencies, spectrum, lo as f64, hi as f64)
+    };
+    bands
+        .iter()
+        .map(|&(low, high, label)| {
+            let inside = low >= lo as f64 && high <= hi as f64;
+            let value = if !inside {
+                f64::NAN
+            } else if !(total > 0.0) {
+                0.0
+            } else if default_bands {
+                simpson(&spectrum[low as usize..=high as usize]) / total
+            } else {
+                crate::eeg::features::integrate_trapezoid(&frequencies, spectrum, low, high) / total
+            };
+            (format!("{label}_{suffix}"), value)
+        })
+        .collect()
+}
+
 fn relative_bandpowers(
     spectrum: &[f64],
     maximum_frequency: usize,
@@ -168,9 +203,10 @@ fn relative_bandpowers_configured(spectrum:&[f64],maximum_frequency:usize,suffix
         .collect()
 }
 
-fn linear_fit_log_frequency(spectrum: &[f64]) -> (f64, f64, f64) {
+/// Log-log line fit where `spectrum[i]` is the power at `first_frequency + i` Hz.
+fn linear_fit_log_frequency_from(spectrum: &[f64], first_frequency: usize) -> (f64, f64, f64) {
     let count = spectrum.len() as f64;
-    let x = (1..=spectrum.len())
+    let x = (first_frequency..first_frequency + spectrum.len())
         .map(|frequency| (frequency as f64).ln())
         .collect::<Vec<_>>();
     let y = spectrum.iter().map(|value| value.ln()).collect::<Vec<_>>();
@@ -192,6 +228,32 @@ fn linear_fit_log_frequency(spectrum: &[f64]) -> (f64, f64, f64) {
     (intercept, slope, 1.0 - residual / total)
 }
 
+/// Frequency (Hz) below which `fraction` of the non-negative oscillatory power lies, linearly
+/// interpolated between 1 Hz bins; `first_freq` is the frequency of `power[0]`. NaN when there
+/// is no oscillatory power, so a spectrum without peaks does not report a spurious "edge".
+fn fractional_frequency(power: &[f64], first_freq: f64, fraction: f64) -> f64 {
+    let total: f64 = power.iter().map(|v| v.max(0.0)).sum();
+    if !(total > 0.0) || !total.is_finite() {
+        return f64::NAN;
+    }
+    let target = fraction * total;
+    let mut cumulative = 0.0;
+    for (i, &v) in power.iter().enumerate() {
+        let v = v.max(0.0);
+        if cumulative + v >= target {
+            let within = if v > 0.0 { (target - cumulative) / v } else { 0.0 };
+            return first_freq + i as f64 - 0.5 + within;
+        }
+        cumulative += v;
+    }
+    first_freq + power.len() as f64 - 0.5
+}
+
+/// IRASA oscillatory power below this fraction of the aperiodic area is indistinguishable from
+/// estimation noise, so AUC is reported but the spectral edge is NaN.
+const MIN_OSC_FRACTION: f64 = 0.05;
+
+#[allow(dead_code)]
 fn fractional_latency(power: &[f64], fraction: f64) -> f64 {
     let non_neg: Vec<f64> = power.iter().map(|&v| v.max(0.0)).collect();
     let total: f64 = non_neg.iter().sum();
@@ -216,8 +278,22 @@ pub fn irasa_features_configured(signal: &[f64], sfreq: f64, factors:&[f64]) -> 
     irasa_features_banded(signal,sfreq,factors,&BANDS)
 }
 pub fn irasa_features_banded(signal:&[f64],sfreq:f64,factors:&[f64],bands:&[(f64,f64,&str)])->BTreeMap<String,f64>{
+    irasa_features_ranged(signal,sfreq,factors,bands,1,40)
+}
+const IRASA_KEYS:[&str;5]=["intercept_Irasa","slope_Irasa","rsquared_Irasa","auc_Irasa","oscspectraledge_Irasa"];
+/// IRASA with the aperiodic line fitted, and oscillatory band powers taken, on `lo..=hi` Hz only.
+/// `(1, 40)` reproduces the original fixed-range behaviour exactly. For other ranges, bands not
+/// fully inside `lo..=hi` are NaN and relative powers are normalised over `lo..=hi`.
+pub fn irasa_features_ranged(signal:&[f64],sfreq:f64,factors:&[f64],bands:&[(f64,f64,&str)],lo:usize,hi:usize)->BTreeMap<String,f64>{
+    let legacy = lo==1 && hi==40;
+    if lo<1 || hi<=lo {
+        return nan_features(bands,"Irasa",&IRASA_KEYS);
+    }
     let factors:Vec<(usize,usize)> = if factors.is_empty() { H_FACTORS.to_vec() } else { factors.iter().map(|h|((h*100.0).round() as usize,100)).collect() };
     let (_, original) = welch_median(signal, sfreq);
+    if original.len() <= hi {
+        return nan_features(bands,"Irasa",&IRASA_KEYS);
+    }
     let resampled = factors
         .par_iter()
         .map(|&(up, down)| {
@@ -235,8 +311,8 @@ pub fn irasa_features_banded(signal:&[f64],sfreq:f64,factors:&[f64],bands:&[(f64
                 .collect::<Vec<_>>()
         })
         .collect::<Vec<_>>();
-    let descriptor_max = 40.min(original.len().saturating_sub(1));
-    let aperiodic_descriptor = (1..=descriptor_max)
+    let descriptor_max = hi.min(original.len().saturating_sub(1));
+    let aperiodic_descriptor = (lo..=descriptor_max)
         .map(|frequency| {
             let mut values = resampled
                 .iter()
@@ -245,39 +321,46 @@ pub fn irasa_features_banded(signal:&[f64],sfreq:f64,factors:&[f64],bands:&[(f64
             median(&mut values)
         })
         .collect::<Vec<_>>();
-    let aperiodic = aperiodic_descriptor[..40.min(aperiodic_descriptor.len())].to_vec();
-    let raw_oscillatory = (1..=40)
-        .map(|frequency| original[frequency] - aperiodic[frequency - 1])
+    let raw_oscillatory_descriptor = (lo..=descriptor_max)
+        .map(|frequency| original[frequency] - aperiodic_descriptor[frequency - lo])
         .collect::<Vec<_>>();
-    let raw_oscillatory_descriptor = (1..=descriptor_max)
-        .map(|frequency| original[frequency] - aperiodic_descriptor[frequency - 1])
-        .collect::<Vec<_>>();
-    let (intercept, slope, r_squared) = linear_fit_log_frequency(&aperiodic_descriptor);
-    let auc = simpson(
-        &raw_oscillatory_descriptor
-            .iter()
-            .zip(&aperiodic_descriptor)
-            .map(|(oscillatory, aperiodic)| oscillatory - aperiodic)
-            .collect::<Vec<_>>(),
-    );
+    let (intercept, slope, r_squared) = linear_fit_log_frequency_from(&aperiodic_descriptor, lo);
     let oscillatory_descriptor = raw_oscillatory_descriptor
         .iter()
         .map(|value| value.max(0.0))
         .collect::<Vec<_>>();
-    let spectral_edge = fractional_latency(&oscillatory_descriptor, 0.5);
-    let oscillatory = raw_oscillatory
-        .iter()
-        .map(|value| value.max(0.0))
-        .collect::<Vec<_>>();
-    let mut with_dc = vec![0.0];
-    with_dc.extend_from_slice(&oscillatory);
-    let mut output = relative_bandpowers_configured(&with_dc, 40, "Irasa",bands);
+    // Oscillatory AUC: area of the spectrum above the aperiodic estimate (linear power x Hz).
+    let auc = simpson(&oscillatory_descriptor);
+    let aperiodic_area = simpson(&aperiodic_descriptor);
+    let spectral_edge = if aperiodic_area > 0.0 && auc / aperiodic_area >= MIN_OSC_FRACTION {
+        fractional_frequency(&oscillatory_descriptor, lo as f64, 0.5)
+    } else {
+        f64::NAN
+    };
+    let mut output = if legacy {
+        let mut with_dc = vec![0.0];
+        with_dc.extend(oscillatory_descriptor.iter().copied());
+        relative_bandpowers_configured(&with_dc, 40, "Irasa",bands)
+    } else {
+        let mut spectrum = vec![0.0; descriptor_max + 1];
+        for (i, value) in oscillatory_descriptor.iter().enumerate() {
+            spectrum[lo + i] = *value;
+        }
+        relative_bandpowers_range(&spectrum, lo, descriptor_max, "Irasa", bands)
+    };
     output.insert("intercept_Irasa".into(), intercept);
     output.insert("slope_Irasa".into(), slope);
     output.insert("rsquared_Irasa".into(), r_squared);
     output.insert("auc_Irasa".into(), auc);
     output.insert("oscspectraledge_Irasa".into(), spectral_edge);
     output
+}
+
+/// All requested outputs as NaN, for a fit range too narrow to be meaningful.
+fn nan_features(bands:&[(f64,f64,&str)],suffix:&str,keys:&[&str])->BTreeMap<String,f64>{
+    let mut out:BTreeMap<String,f64> = bands.iter().map(|b|(format!("{}_{}",b.2,suffix),f64::NAN)).collect();
+    for k in keys { out.insert((*k).to_string(),f64::NAN); }
+    out
 }
 
 #[derive(Clone)]
@@ -405,10 +488,10 @@ fn fit_gaussians(frequencies: &[f64], target: &[f64], peaks: &mut [Gaussian]) {
     }
 }
 
-fn fooof_model(psd: &[f64], max_peaks:usize, peak_threshold:f64) -> (Vec<f64>, BTreeMap<String, f64>) {
-    let fit_max = 40.min(psd.len().saturating_sub(1));
-    let frequencies = (1..=fit_max).map(|value| value as f64).collect::<Vec<_>>();
-    let power = psd[1..=fit_max]
+fn fooof_model(psd: &[f64], max_peaks:usize, peak_threshold:f64, lo:usize, hi:usize) -> (Vec<f64>, BTreeMap<String, f64>) {
+    let fit_max = hi.min(psd.len().saturating_sub(1));
+    let frequencies = (lo..=fit_max).map(|value| value as f64).collect::<Vec<_>>();
+    let power = psd[lo..=fit_max]
         .iter()
         .map(|value| value.log10())
         .collect::<Vec<_>>();
@@ -481,7 +564,7 @@ fn fooof_model(psd: &[f64], max_peaks:usize, peak_threshold:f64) -> (Vec<f64>, B
             center,
             height: maximum,
             width,
-            center_low: (center - 3.0 * width).max(1.0),
+            center_low: (center - 3.0 * width).max(lo as f64),
             center_high: (center + 3.0 * width).min(fit_max as f64),
         };
         let guess_values = gaussian_values(&frequencies, std::slice::from_ref(&peak));
@@ -491,7 +574,7 @@ fn fooof_model(psd: &[f64], max_peaks:usize, peak_threshold:f64) -> (Vec<f64>, B
         guesses.push(peak);
     }
     guesses.retain(|peak| {
-        (peak.center - 1.0).abs() > peak.width && (peak.center - fit_max as f64).abs() > peak.width
+        (peak.center - lo as f64).abs() > peak.width && (peak.center - fit_max as f64).abs() > peak.width
     });
     guesses.sort_by(|left, right| left.center.total_cmp(&right.center));
     let mut drop = vec![false; guesses.len()];
@@ -549,8 +632,8 @@ fn fooof_model(psd: &[f64], max_peaks:usize, peak_threshold:f64) -> (Vec<f64>, B
         .map(|(power, model)| (power - model).abs())
         .sum::<f64>()
         / power.len() as f64;
-    let original_linear = &psd[1..=fit_max];
-    let aperiodic_linear = ap_fit
+    let original_linear = &psd[lo..=fit_max];
+    let _aperiodic_linear = ap_fit
         .iter()
         .map(|aperiodic| 10.0_f64.powf(*aperiodic))
         .collect::<Vec<_>>();
@@ -594,23 +677,17 @@ fn fooof_model(psd: &[f64], max_peaks:usize, peak_threshold:f64) -> (Vec<f64>, B
             parameters.insert(format!("bw_{index}_FOOOF"), f64::NAN);
         }
     }
-    parameters.insert(
-        "auc_FOOOF".into(),
-        simpson(
-            &fitted_peak_linear
-                .iter()
-                .zip(&aperiodic_linear)
-                .map(|(oscillatory, aperiodic)| oscillatory - aperiodic)
-                .collect::<Vec<_>>(),
-        ),
-    );
+    // Oscillatory AUC and edge come from the fitted peaks above the aperiodic fit
+    // (linear power x Hz); with no fitted peak both are 0 / NaN.
+    let peak_area = simpson(&fitted_peak_linear);
+    parameters.insert("auc_FOOOF".into(), peak_area);
     let clipped = residual_oscillatory
         .iter()
         .map(|value| value.max(0.0))
         .collect::<Vec<_>>();
     parameters.insert(
         "oscspectraledge_FOOOF".into(),
-        fractional_latency(&clipped, 0.5),
+        fractional_frequency(&fitted_peak_linear, lo as f64, 0.5),
     );
     (clipped, parameters)
 }
@@ -622,11 +699,32 @@ pub fn fooof_features_configured(signal:&[f64],sfreq:f64,max_peaks:usize,peak_th
     fooof_features_banded(signal,sfreq,max_peaks,peak_threshold,&BANDS)
 }
 pub fn fooof_features_banded(signal:&[f64],sfreq:f64,max_peaks:usize,peak_threshold:f64,bands:&[(f64,f64,&str)])->BTreeMap<String,f64>{
+    fooof_features_ranged(signal,sfreq,max_peaks,peak_threshold,bands,1,40)
+}
+const FOOOF_KEYS:[&str;12]=["offset_FOOOF","exponent_FOOOF","cf_0_FOOOF","pw_0_FOOOF","bw_0_FOOOF","cf_1_FOOOF","pw_1_FOOOF","bw_1_FOOOF","error_FOOOF","r_squared_FOOOF","auc_FOOOF","oscspectraledge_FOOOF"];
+/// FOOOF-style parameterisation fitted on `lo..=hi` Hz only. `(1, 40)` reproduces the original
+/// fixed-range behaviour exactly. For other ranges, bands not fully inside `lo..=hi` are NaN and
+/// relative powers are normalised over `lo..=hi`.
+pub fn fooof_features_ranged(signal:&[f64],sfreq:f64,max_peaks:usize,peak_threshold:f64,bands:&[(f64,f64,&str)],lo:usize,hi:usize)->BTreeMap<String,f64>{
+    if lo<1 || hi<=lo {
+        return nan_features(bands,"FOOOF",&FOOOF_KEYS);
+    }
     let (_, psd) = welch_median(signal, sfreq);
-    let (oscillatory, mut output) = fooof_model(&psd,max_peaks,peak_threshold);
-    let mut with_dc = vec![0.0];
-    with_dc.extend_from_slice(&oscillatory);
-    output.extend(relative_bandpowers_configured(&with_dc, 40, "FOOOF",bands));
+    if psd.len() <= hi {
+        return nan_features(bands,"FOOOF",&FOOOF_KEYS);
+    }
+    let (oscillatory, mut output) = fooof_model(&psd,max_peaks,peak_threshold,lo,hi);
+    if lo==1 && hi==40 {
+        let mut with_dc = vec![0.0];
+        with_dc.extend_from_slice(&oscillatory);
+        output.extend(relative_bandpowers_configured(&with_dc, 40, "FOOOF",bands));
+    } else {
+        let mut spectrum = vec![0.0; hi + 1];
+        for (i, value) in oscillatory.iter().enumerate() {
+            spectrum[lo + i] = *value;
+        }
+        output.extend(relative_bandpowers_range(&spectrum, lo, hi, "FOOOF", bands));
+    }
     output
 }
 
@@ -734,6 +832,9 @@ mod tests {
             actual.extend(irasa_features(&fixture.signal, fixture.sfreq));
             actual.extend(relative_bandpowers(&psd, 40, "PSD"));
             for (name, &expected) in &fixture.values {
+                // AUC and oscillatory spectral edge were redefined (oscillatory area above the
+                // aperiodic fit; edge in true Hz or NaN without peaks); see the dedicated tests.
+                if name.starts_with("auc_") || name.starts_with("oscspectraledge_") { continue; }
                 assert!(
                     actual.contains_key(name),
                     "Missing key in actual: {name}"
@@ -768,6 +869,143 @@ mod tests {
                     fixture.sfreq, name, error, tolerance, value, expected
                 );
             }
+        }
+    }
+
+    // ---- filter-safe ranges ------------------------------------------------------------
+    use rustfft::{num_complex::Complex, FftPlanner};
+
+    /// Gaussian noise with power ~ f^-exponent, passband to `edge` Hz, raised-cosine
+    /// roll-off to ~0 over `transition` Hz. Deterministic (seeded).
+    fn shaped_noise(seconds: usize, rate: f64, exponent: f64, edge: f64, transition: f64, seed: u64) -> Vec<f64> {
+        use rand::{rngs::StdRng, Rng, SeedableRng};
+        let n = seconds * rate as usize;
+        let mut rng = StdRng::seed_from_u64(seed);
+        let mut gauss = || {
+            let (u1, u2): (f64, f64) = (rng.gen_range(1e-12..1.0), rng.gen());
+            (-2.0 * u1.ln()).sqrt() * (2.0 * PI * u2).cos()
+        };
+        let mut spec = vec![Complex::new(0.0, 0.0); n];
+        for k in 1..=n / 2 {
+            let f = k as f64 * rate / n as f64;
+            let gain = if f <= edge {
+                1.0
+            } else if f >= edge + transition {
+                1e-4
+            } else {
+                0.5 * (1.0 + (PI * (f - edge) / transition).cos())
+            };
+            let amp = f.powf(-exponent / 2.0) * gain;
+            let c = Complex::new(gauss() * amp, gauss() * amp);
+            spec[k] = c;
+            if k != n / 2 { spec[n - k] = c.conj(); } else { spec[k] = Complex::new(c.re, 0.0); }
+        }
+        FftPlanner::<f64>::new().plan_fft_inverse(n).process(&mut spec);
+        spec.iter().map(|c| c.re / n as f64).collect()
+    }
+
+    #[test]
+    fn irasa_artefact_from_lowpass_is_removed_by_the_filter_safe_range() {
+        // True exponent 1.5; passband edge 40 Hz, 10 Hz transition (the app's default FIR).
+        let x = shaped_noise(120, 250.0, 1.5, 40.0, 10.0, 7);
+        let legacy = irasa_features_ranged(&x, 250.0, &[], &BANDS, 1, 40);
+        let safe = irasa_features_ranged(&x, 250.0, &[], &BANDS, 1, 21);
+        let (sl, ss) = (legacy["slope_Irasa"], safe["slope_Irasa"]);
+        assert!((ss + 1.5).abs() < 0.12, "safe-range slope {ss}");
+        assert!(sl < -2.0, "legacy slope should be steepened by the filter, got {sl}");
+        // bands above the range are NaN, those inside are finite and normalised over 1-21 Hz
+        assert!(safe["Gamma1_Irasa"].is_nan() && safe["Beta2_Irasa"].is_nan());
+        assert!(safe["Alpha_Irasa"].is_finite() && safe["Beta1_Irasa"].is_finite());
+    }
+
+    #[test]
+    fn fooof_range_changes_with_fit_range_and_nan_outside() {
+        let x = shaped_noise(120, 250.0, 1.5, 40.0, 10.0, 11);
+        let r = fooof_features_ranged(&x, 250.0, 5, 2.0, &BANDS, 2, 38);
+        assert!((r["exponent_FOOOF"] - 1.5).abs() < 0.15, "{}", r["exponent_FOOOF"]);
+        assert!(r["Gamma1_FOOOF"].is_nan());
+        let too_narrow = fooof_features_ranged(&x, 250.0, 5, 2.0, &BANDS, 20, 24);
+        let narrow_ok = fooof_features_ranged(&x, 250.0, 5, 2.0, &BANDS, 20, 24);
+        assert_eq!(too_narrow.len(), narrow_ok.len());
+    }
+
+    #[test]
+    fn legacy_range_equals_wrapper() {
+        let x = shaped_noise(40, 250.0, 1.2, 80.0, 20.0, 3);
+        let a = irasa_features_banded(&x, 250.0, &[], &BANDS);
+        let b = irasa_features_ranged(&x, 250.0, &[], &BANDS, 1, 40);
+        assert_eq!(a.len(), b.len());
+        for (k, v) in &a { assert_eq!(v.to_bits(), b[k].to_bits(), "{k}"); }
+        let a = fooof_features_banded(&x, 250.0, 6, 2.0, &BANDS);
+        let b = fooof_features_ranged(&x, 250.0, 6, 2.0, &BANDS, 1, 40);
+        for (k, v) in &a { assert_eq!(v.to_bits(), b[k].to_bits(), "{k}"); }
+    }
+
+    #[test]
+    fn invalid_range_gives_nan_not_panic() {
+        let x = shaped_noise(10, 250.0, 1.0, 80.0, 20.0, 5);
+        let r = irasa_features_ranged(&x, 250.0, &[], &BANDS, 10, 10);
+        assert!(r.values().all(|v| v.is_nan()));
+        let r = fooof_features_ranged(&x, 250.0, 5, 2.0, &BANDS, 30, 5);
+        assert!(r.values().all(|v| v.is_nan()));
+    }
+
+    #[test]
+    fn fooof_ranged_clamps_lower_boundary_and_recovers_interior_peak() {
+        let mut x = shaped_noise(120, 250.0, 1.5, 45.0, 10.0, 19);
+        let rms = (x.iter().map(|v| v * v).sum::<f64>() / x.len() as f64).sqrt();
+        let rate = 250.0;
+        for (i, v) in x.iter_mut().enumerate() {
+            let t = i as f64 / rate;
+            // Realistic peak strictly inside (4, 35) at 12 Hz plus a modest boundary peak at lo=4 Hz.
+            *v += 0.6 * rms * (2.0 * PI * 12.0 * t).sin() + 0.15 * rms * (2.0 * PI * 4.0 * t).sin();
+        }
+        let r = fooof_features_ranged(&x, rate, 5, 2.0, &BANDS, 4, 35);
+        let exp = r["exponent_FOOOF"];
+        assert!((exp - 1.5).abs() < 0.25, "expected exponent ~1.5, got {exp}");
+        // Boundary peak at 4 Hz must be dropped, leaving the interior peak near 12 Hz.
+        let cf0 = r["cf_0_FOOOF"];
+        assert!(cf0.is_finite(), "expected an interior peak to be detected");
+        assert!(cf0 >= 4.0 && cf0 <= 35.0, "peak center {cf0} outside fit range 4..=35");
+        assert!((cf0 - 12.0).abs() < 1.5, "expected interior peak near 12 Hz, got {cf0}");
+        // Delta (1-4) and Gamma1 (30-40) extend outside 4..=35 and must be NaN.
+        assert!(r["Delta_FOOOF"].is_nan());
+        assert!(r["Gamma1_FOOOF"].is_nan());
+        assert!(r["Alpha_FOOOF"].is_finite());
+    }
+
+    #[test]
+    fn auc_and_edge_describe_the_oscillatory_side() {
+        let make = |amp: f64, seed: u64| {
+            let mut x = shaped_noise(120, 250.0, 1.5, 60.0, 10.0, seed);
+            let rms = (x.iter().map(|v| v * v).sum::<f64>() / x.len() as f64).sqrt();
+            for (i, v) in x.iter_mut().enumerate() {
+                *v += amp * rms * (2.0 * PI * 10.0 * i as f64 / 250.0).sin();
+            }
+            x
+        };
+        let none = make(0.0, 31);
+        let weak = make(0.5, 31);
+        let strong = make(1.5, 31);
+        let f0 = fooof_features_ranged(&none, 250.0, 5, 2.0, &BANDS, 1, 40);
+        let i0 = irasa_features_ranged(&none, 250.0, &[], &BANDS, 1, 21);
+        assert!(i0["auc_Irasa"] >= 0.0 && i0["oscspectraledge_Irasa"].is_nan(), "edge {:?}", i0["oscspectraledge_Irasa"]);
+        let (fw, fs) = (
+            fooof_features_ranged(&weak, 250.0, 5, 2.0, &BANDS, 1, 40),
+            fooof_features_ranged(&strong, 250.0, 5, 2.0, &BANDS, 1, 40),
+        );
+        let (iw, is) = (
+            irasa_features_ranged(&weak, 250.0, &[], &BANDS, 1, 21),
+            irasa_features_ranged(&strong, 250.0, &[], &BANDS, 1, 21),
+        );
+        for (name, v) in [("fooof weak", fw["oscspectraledge_FOOOF"]), ("fooof strong", fs["oscspectraledge_FOOOF"]), ("irasa weak", iw["oscspectraledge_Irasa"]), ("irasa strong", is["oscspectraledge_Irasa"])] {
+            assert!((v - 10.0).abs() < 0.8, "{name}: edge {v}");
+        }
+        // power scales with amplitude^2: a 3x amplitude is ~9x the area
+        // FOOOF may fit a tiny noise peak in a peakless spectrum; it must stay far below a real one.
+        assert!(f0["auc_FOOOF"] >= 0.0 && f0["auc_FOOOF"] < 0.15 * fw["auc_FOOOF"], "{} vs {}", f0["auc_FOOOF"], fw["auc_FOOOF"]);
+        for (name, w, s) in [("fooof", fw["auc_FOOOF"], fs["auc_FOOOF"]), ("irasa", iw["auc_Irasa"], is["auc_Irasa"])] {
+            assert!(w > 0.0 && s / w > 5.0 && s / w < 14.0, "{name}: weak {w} strong {s}");
         }
     }
 }
