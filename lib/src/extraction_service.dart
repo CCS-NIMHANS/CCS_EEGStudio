@@ -88,6 +88,37 @@ class ExtractionOutputs {
 }
 
 class ExtractionService {
+  /// Filters already applied to [recording], walking nested `parent_provenance`
+  /// maps (up to depth 8) so the engine can keep IRASA and FOOOF/specparam fit
+  /// ranges clear of filter roll-off. Prefers the most recent preprocessing
+  /// entry where `filter == true`, falling back to the nearest entry.
+  static Map<String, dynamic>? filterContextFor(EegRecording recording) {
+    Map? current = recording.provenance;
+    Map? fallback;
+    for (var depth = 0; depth < 8 && current != null; depth++) {
+      final raw = current['preprocessing'];
+      if (raw is Map) {
+        if (raw['filter'] == true) {
+          return _filterContextMap(raw);
+        }
+        fallback ??= raw;
+      }
+      final parent = current['parent_provenance'];
+      current = parent is Map ? parent : null;
+    }
+    return fallback == null ? null : _filterContextMap(fallback);
+  }
+
+  static Map<String, dynamic> _filterContextMap(Map raw) => {
+    'filter_applied': raw['filter'] == true,
+    'low_hz': (raw['low_hz'] as num?)?.toDouble() ?? 0.0,
+    'high_hz': (raw['high_hz'] as num?)?.toDouble() ?? 0.0,
+    'filter_type': (raw['filter_type'] as String?) ?? 'fir',
+    'iir_order': (raw['iir_order'] as num?)?.toInt() ?? 4,
+    'fir_taps': (raw['fir_taps'] as num?)?.toInt() ?? 0,
+    'notch_hz': (raw['notch_hz'] as num?)?.toDouble() ?? 0.0,
+  };
+
   ExtractionService({String? enginePath}) : _enginePath = enginePath;
   final String? _enginePath;
   Process? _activeProcess;
@@ -146,6 +177,8 @@ class ExtractionService {
         final combined = File('${staging.path}/combined.csv');
         final sink = combined.openWrite();
         String? header;
+        Map<String, dynamic>? firstSpectralRanges;
+        File? firstRangesSidecar;
         try {
           for (var i = 0; i < windowLengths.length; i++) {
             if (_cancelled) throw StateError('Operation cancelled by user.');
@@ -159,6 +192,23 @@ class ExtractionService {
                 (i + p) / windowLengths.length, '${seconds}s window · $message',
               ),
             );
+            if (firstSpectralRanges == null) {
+              final innerAnalysis = File('$path.ccsanalysis');
+              if (await innerAnalysis.exists()) {
+                try {
+                  final decoded = jsonDecode(await innerAnalysis.readAsString());
+                  if (decoded is Map && decoded['spectral_fit_ranges'] is Map) {
+                    firstSpectralRanges = Map<String, dynamic>.from(
+                      decoded['spectral_fit_ranges'] as Map,
+                    );
+                  }
+                } catch (_) {}
+              }
+              final innerSidecar = File('$path.spectral_ranges.json');
+              if (await innerSidecar.exists()) {
+                firstRangesSidecar = innerSidecar;
+              }
+            }
             var first = true;
             await for (final line in File(path).openRead()
                 .transform(utf8.decoder).transform(const LineSplitter())) {
@@ -181,7 +231,11 @@ class ExtractionService {
         }
         if (_cancelled) throw StateError('Operation cancelled by user.');
         await combined.copy(outputPath);
+        if (firstRangesSidecar != null && await firstRangesSidecar.exists()) {
+          await firstRangesSidecar.copy('$outputPath.spectral_ranges.json');
+        }
         await File('$outputPath.ccsanalysis').writeAsString(jsonEncode({
+          'spectral_fit_ranges': ?firstSpectralRanges,
           'options': options.toJson(),
           'analysis_window_lengths_seconds': windowLengths,
           'recordings': [
@@ -200,6 +254,7 @@ class ExtractionService {
     final temp = await Directory.systemTemp.createTemp('ccs_eeg_');
     final parts = <File>[];
     final writtenPerFile = <String>[];
+    final spectralRanges = <String, dynamic>{};
     try {
       for (var i = 0; i < recordings.length; i++) {
         var recording = recordings[i];
@@ -251,6 +306,7 @@ class ExtractionService {
                 ? 0
                 : epochOverlapSeconds,
             'options': options.toJson(),
+            'filter_context': filterContextFor(recording),
             'selected_channels': selection.selectedChannels,
             'accepted_intervals': selection.acceptedIntervals,
             'rejected_intervals': selection.rejectedIntervals,
@@ -304,6 +360,14 @@ class ExtractionService {
         }
         await appendFeatureEvents(part, recording);
         parts.add(part);
+        final rangesFile = File('${part.path}.spectral_ranges.json');
+        if (await rangesFile.exists()) {
+          try {
+            spectralRanges[recording.path] = jsonDecode(
+              await rangesFile.readAsString(),
+            );
+          } catch (_) {}
+        }
 
         // Persist this recording's own CSV before it is merged away.
         final destination = perFilePaths?[recording.path];
@@ -311,6 +375,9 @@ class ExtractionService {
           final dir = Directory(File(destination).parent.path);
           if (!dir.existsSync()) dir.createSync(recursive: true);
           await part.copy(destination);
+          if (await rangesFile.exists()) {
+            await rangesFile.copy('$destination.spectral_ranges.json');
+          }
           writtenPerFile.add(destination);
           onProgress(
             (i + 1) / recordings.length,
@@ -342,6 +409,14 @@ class ExtractionService {
         } finally {
           await sink.close();
         }
+        if (spectralRanges.isNotEmpty) {
+          final payload = recordings.length == 1
+              ? spectralRanges.values.first
+              : spectralRanges;
+          await File('$outputPath.spectral_ranges.json').writeAsString(
+            const JsonEncoder.withIndent('  ').convert(payload),
+          );
+        }
         combined = outputPath;
         onProgress(1, 'Saved $outputPath');
       } else {
@@ -349,6 +424,7 @@ class ExtractionService {
       }
 
       final analysisMetadata = {
+        'spectral_fit_ranges': spectralRanges,
         'options': options.toJson(),
         'recordings': [
           for (final recording in recordings)

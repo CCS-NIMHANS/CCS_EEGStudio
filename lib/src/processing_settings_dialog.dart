@@ -51,8 +51,24 @@ Future<bool> showProcessingSettings(
   final psdMultitaperNw = TextEditingController(
     text: '${config.psdMultitaperNw}',
   );
+  const validSpectralRangeModes = ['auto', 'manual', 'legacy'];
+  final rawSpectralRangeMode =
+      (config.featureParameters['spectral_range_mode'] as String?) ?? 'auto';
+  var spectralRangeMode = validSpectralRangeModes.contains(rawSpectralRangeMode)
+      ? rawSpectralRangeMode
+      : 'auto';
+  const spectralRangeKeys = {
+    'spectral_fit_min_hz',
+    'spectral_fit_max_hz',
+    'source_lowpass_hz',
+    'source_highpass_hz',
+  };
   final definitions = <String, (String, String, double, double, bool)>{
-    'fooof_max_peaks': ('FOOOF maximum peaks', '20', 0, 20, true),
+    'fooof_max_peaks': ('FOOOF maximum peaks', '5', 0, 20, true),
+    'spectral_fit_min_hz': ('Manual FOOOF/IRASA fit minimum, Hz (0 = automatic)', '0', 0, 39, false),
+    'spectral_fit_max_hz': ('Manual FOOOF/IRASA fit maximum, Hz (0 = automatic)', '0', 0, 40, false),
+    'source_lowpass_hz': ('Acquisition low-pass already in the data, Hz (0 = unknown)', '0', 0, 1000, false),
+    'source_highpass_hz': ('Acquisition high-pass already in the data, Hz (0 = unknown)', '0', 0, 50, false),
     'fooof_peak_threshold': ('FOOOF peak threshold (SD)', '2', 0.01, 10, false),
     'sample_entropy_tolerance': (
       'Sample entropy tolerance (× SD)',
@@ -870,16 +886,46 @@ Future<bool> showProcessingSettings(
                       contentPadding: EdgeInsets.zero,
                     ),
                   ],
+                  if (section == null || section == 'FOOOF' || section == 'IRASA')
+                    DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      initialValue: spectralRangeMode,
+                      decoration: const InputDecoration(
+                        labelText: 'FOOOF / IRASA fit range mode',
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'auto',
+                          child: Text('Automatic (filter-safe, recommended)'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'manual',
+                          child: Text('Manual (fixed min–max Hz)'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'legacy',
+                          child: Text('Legacy (fixed 1–40 Hz, ignores filters)'),
+                        ),
+                      ],
+                      onChanged: (v) => setState(() => spectralRangeMode = v!),
+                    ),
                   for (final entry in definitions.entries)
-                    if (section == null || (entry.key == 'gc_lags' && roiSettings && section != 'MIC' && section != 'MIM') ||
-                        section ==
-                            (entry.key.startsWith('fooof_')
-                                ? 'FOOOF'
-                                : entry.key == 'gc_lags'
-                                ? 'GC'
-                                : entry.key == 'acw_fraction'
-                                ? 'ACW'
-                                : 'Nonlinear'))
+                    if (section == null ||
+                        (spectralRangeKeys.contains(entry.key) &&
+                            (section == 'FOOOF' || section == 'IRASA')) ||
+                        (entry.key == 'gc_lags' &&
+                            roiSettings &&
+                            section != 'MIC' &&
+                            section != 'MIM') ||
+                        (!spectralRangeKeys.contains(entry.key) &&
+                            section ==
+                                (entry.key.startsWith('fooof_')
+                                    ? 'FOOOF'
+                                    : entry.key == 'gc_lags'
+                                    ? 'GC'
+                                    : entry.key == 'acw_fraction'
+                                    ? 'ACW'
+                                    : 'Nonlinear')))
                       field(advanced[entry.key]!, entry.value.$1),
                   if (section == null || section == 'IRASA')
                   field(
@@ -1130,6 +1176,16 @@ Future<bool> showProcessingSettings(
                         ? value.toInt()
                         : value;
                   }
+                  final manualMin =
+                      (advancedValues['spectral_fit_min_hz'] as num).toDouble();
+                  final manualMax =
+                      (advancedValues['spectral_fit_max_hz'] as num).toDouble();
+                  if (manualMin > 0 && manualMax > 0 && manualMax <= manualMin) {
+                    throw const FormatException(
+                      'Manual fit maximum must exceed manual fit minimum.',
+                    );
+                  }
+                  advancedValues['spectral_range_mode'] = spectralRangeMode;
                   final hs = factors.text
                       .split(',')
                       .where((s) => s.trim().isNotEmpty)
@@ -1261,7 +1317,7 @@ class _FrequencyBandEditorState extends State<_FrequencyBandEditor> {
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
     const Text('Frequency bands (shared by band-based features)', style: TextStyle(fontWeight: FontWeight.bold)),
     if (rows.isEmpty) const Text('Standard bands (Hz): Delta 1–4 · Theta 4–8 · ThetaAlpha 6–10 · Alpha 8–12 · Beta1 12–18 · Beta2 18–30 · Gamma1 30–40. Add rows to use custom bands instead.'),
-    const Text('Connectivity uses 4–40 Hz; FOOOF / IRASA use 1–40 Hz.'),
+    const Text('Connectivity uses 4–40 Hz. FOOOF / IRASA fit ranges follow the filters applied (IRASA reads up to 1.9× its fit range); bands outside the range are NaN. Set the manual range to override.'),
     for (final row in rows) Row(children: [
       for (var i = 0; i < 3; i++) Expanded(child: Padding(padding: const EdgeInsets.all(4), child: TextField(controller: row[i], decoration: InputDecoration(labelText: ['Band name', 'From (Hz)', 'To (Hz)'][i]), onChanged: (_) => sync()))),
       IconButton(tooltip: 'Remove band', icon: const Icon(Icons.delete_outline), onPressed: () => setState(() { rows.remove(row); for (final c in row) { c.dispose(); } sync(); })),

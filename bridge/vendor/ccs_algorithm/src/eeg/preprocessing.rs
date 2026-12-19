@@ -1276,6 +1276,9 @@ fn biquad_zero_phase(x:&mut [f64],b:[f64;3],a:[f64;2]) {
 fn fir_bandpass(x: &mut [f64], rate: f64, low: f64, high: f64) {
     fir_bandpass_custom(x,rate,low,high,0)
 }
+/// Smallest transition band (Hz) the automatic FIR length will resolve.
+pub const MIN_FIR_TRANSITION_HZ: f64 = 0.5;
+
 fn fir_bandpass_custom(x: &mut [f64], rate: f64, low: f64, high: f64, taps: usize) {
     if x.is_empty() {
         return;
@@ -1290,15 +1293,25 @@ fn fir_bandpass_custom(x: &mut [f64], rate: f64, low: f64, high: f64, taps: usiz
     let high_cutoff = high + h_trans / 2.0;
 
     // Calculate filter length based on transition band, clamped to min 2.0 Hz for speed & stability
-    let mut trans = if low > 0.0 && high > 0.0 {
+    let trans = if low > 0.0 && high > 0.0 {
         l_trans.min(h_trans)
     } else if low > 0.0 {
         l_trans
     } else {
         h_trans
     };
-    trans = trans.max(2.0);
-    let len = if taps == 0 { mne_filter_len(rate, trans) } else { taps.max(3) | 1 };
+    // Automatic length follows the real transition band (MNE-style, floor 0.5 Hz), so a
+    // 0.5 Hz high-pass is a 0.5 Hz high-pass and 1-4 Hz delta stays in the passband for
+    // IRASA/FOOOF. Segments shorter than three kernel lengths (short epochs) keep the older,
+    // shorter 2 Hz-transition kernel, because a long kernel would mostly see reflected padding.
+    let sharp_len = mne_filter_len(rate, trans.max(MIN_FIR_TRANSITION_HZ));
+    let len = if taps != 0 {
+        taps.max(3) | 1
+    } else if x.len() >= 3 * sharp_len {
+        sharp_len
+    } else {
+        mne_filter_len(rate, trans.max(2.0))
+    };
 
     let kernel = match (low > 0.0, high > 0.0 && high < rate / 2.0) {
         (true, true) => fir_bandpass_kernel(rate, low_cutoff, high_cutoff, len),
@@ -3536,5 +3549,32 @@ mod outcome_tests {
         // TP9 already exists so M1 stays M1 instead of creating duplicate TP9
         assert_eq!(rec.labels, vec!["Fp1", "TP9", "M1"]);
         assert!(renamed.is_empty());
+    }
+
+    #[test]
+    fn default_fir_keeps_delta_in_passband() {
+        // Impulse response of the default 0.5-40 Hz FIR at 250 Hz, measured on a long impulse train.
+        let rate = 250.0;
+        let n = 60_000usize;
+        let mut x = vec![0.0; n];
+        x[n / 2] = 1.0;
+        fir_bandpass_custom(&mut x, rate, 0.5, 40.0, 0);
+        let gain = |f: f64| {
+            let (mut re, mut im) = (0.0, 0.0);
+            for (i, v) in x.iter().enumerate() {
+                let w = 2.0 * std::f64::consts::PI * f * i as f64 / rate;
+                re += v * w.cos();
+                im -= v * w.sin();
+            }
+            20.0 * (re * re + im * im).sqrt().log10()
+        };
+        assert!(gain(1.0).abs() < 0.2, "1 Hz gain {}", gain(1.0));
+        assert!(gain(0.5).abs() < 0.6, "0.5 Hz is the passband edge, got {}", gain(0.5));
+        assert!(gain(0.25) < -3.0 && gain(0.25) > -9.0, "-6 dB point at 0.25 Hz, got {}", gain(0.25));
+        assert!(gain(20.0).abs() < 0.1);
+        // a short segment keeps the older, shorter kernel (no panic, still filters)
+        let mut short = vec![1.0; 600];
+        fir_bandpass_custom(&mut short, rate, 0.5, 40.0, 0);
+        assert!(short.iter().all(|v| v.is_finite()));
     }
 }

@@ -129,3 +129,21 @@ warning and must not be reported as equivalent leadfield-based GEDAI.
 ## Release checks
 
 Use `bash scripts/preflight_release.sh` at the project root (runs `cargo test --release --locked`, `flutter analyze --no-fatal-infos`, `flutter test`, version sync, and Linux dependency checks). Documentation and [Release CI SOP](RELEASE_SOP.md) explain CI packaging verification across macOS, Windows, Ubuntu `.deb`, and AlmaLinux 9 `.rpm`.
+
+## IRASA and FOOOF/specparam fit ranges (filter-safe)
+
+IRASA estimates the aperiodic power at f from spectra resampled by h and 1/h, so it reads [f/hmax, f*hmax].
+FOOOF/specparam reads only the band it fits. Any filter roll-off, high-pass or plateau inside what a method reads
+biases its exponent (synthetic 1/f^1.5 data with a 40 Hz FIR: legacy 1-40 Hz IRASA slope -2.34, filter-safe range -1.50;
+on real EEG a 40 Hz FIR added to unfiltered data raised the 2-40 Hz IRASA exponent by about 2).
+
+Auto mode (default) sets the ranges from the filters applied:
+- FOOOF: [high-pass edge, low-pass edge]; IRASA: [high-pass edge x hmax, low-pass edge / hmax].
+- FIR: the automatic filter length follows the high-pass transition (floor 0.5 Hz), so the default 0.5-40 Hz FIR has a 0.5 Hz passband edge -> IRASA 1-21 Hz, FOOOF 1-40 Hz, Delta kept. (Before this change the length was clamped to a 2 Hz transition, which put the passband edge at 1.25 Hz.) Short epochs (< 3 kernel lengths, about 20 s at 250 Hz) keep the shorter 2 Hz kernel; for those, set the manual range. IIR: low-pass margin 0.6 (order <= 2) or 0.75 (order >= 4) of the cutoff; high-pass fit start at 3x (order 2) or 2x (order >= 4) the cutoff, because a zero-phase order-2 high-pass is still -0.5 dB at 2x and tilts a log-log fit.
+- Order of trust: filter applied by the app, then the acquisition filter entered in settings, then a roll-off detected in the data.
+  Detection is a safety net only (it misses gentle IIR roll-offs and can read steep beta peaks as filters); it warns when it
+  disagrees with a declared filter. Use one range per study; exponents from different ranges are not comparable.
+- Bands outside the range are NaN. Ranges, sources and warnings go to `<output>.spectral_ranges.json` and the `.ccsanalysis` file.
+- Modes: auto, manual (set min/max in advanced parameters), legacy (fixed 1-40 Hz, previous behaviour).
+- Default FOOOF maximum peaks is now 5 (recommended 3-5). Knee fitting is not implemented (fixed mode only).
+- IRASA and FOOOF are different estimators and need not agree; on strongly curved spectra they differ even without artefacts.

@@ -16,13 +16,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Latest release v1.3.3" src="https://img.shields.io/badge/Release-v1.3.3-2563eb"></a>
+  <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Latest release v1.3.4" src="https://img.shields.io/badge/Release-v1.3.4-2563eb"></a>
   <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/actions/workflows/build.yml"><img alt="Build desktop apps" src="https://github.com/CCS-NIMHANS/CCS_EEGStudio/actions/workflows/build.yml/badge.svg"></a>
   <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Download for macOS, Windows, and Linux" src="https://img.shields.io/badge/Downloads-macOS%20%7C%20Windows%20%7C%20Linux-16a34a"></a>
 </p>
 
 <p align="center">
-  <b>Current version: 1.3.3</b> ·
+  <b>Current version: 1.3.4</b> ·
   <a href="docs/wiki/Home.md"><b>Visual Wiki</b></a> ·
   <a href="CHANGELOG.md"><b>Release Notes</b></a> ·
   <a href="docs/methods_and_validation.md"><b>Methods &amp; Validation</b></a> ·
@@ -78,11 +78,20 @@ Non-admin users can install/update per-user without `sudo` (see [Server Controls
 
 ---
 
-## What's new in v1.3.3
+## What's new in v1.3.4
+
+- **Filter-Safe IRASA & FOOOF/specparam Fit Ranges (`auto` / `manual` / `legacy`).** Fit ranges now adapt to the filters applied to the recording (low-pass, high-pass, and IRASA's `1.9×` resampling span) with a sharper automatic FIR high-pass (`0.5 Hz` transition floor, restoring Delta: IRASA `1–21 Hz`, FOOOF `1–40 Hz` on default `0.5–40 Hz` FIR), updated IIR margins (low-pass `0.6×` / `0.75×`; high-pass `3×` order 2 / `2×` order ≥ 4), roll-off safety-net detection, settings dialog controls (including manual min/max Hz and acquisition filter inputs), and `<output>.spectral_ranges.json` + `.ccsanalysis` provenance export.
+- **Fixed Oscillatory AUC & Spectral Edge (`auc_FOOOF`, `auc_Irasa`, `oscspectraledge_*`).** Removed double aperiodic subtraction so AUC reports positive oscillatory area above the aperiodic fit, and fixed `oscspectraledge_*` to the interpolated true frequency below which half of the oscillatory power lies (`NaN` when no oscillatory power is present; IRASA gates at 5% of the aperiodic area). Values differ from earlier outputs.
+- **Updated FOOOF Defaults.** Changed default FOOOF maximum peaks from `20` to `5`.
+
+<details>
+<summary><b>Previously in v1.3.3</b></summary>
 
 - **Mastoid `M1`/`M2` Kept as EEG (`TP9`/`TP10`).** Stopped auto-dropping `M1` and `M2` as non-EEG auxiliary channels; both are now retained as EEG and canonicalized to `TP9`/`TP10` (with collision protection when `TP9`/`TP10` already exist).
 - **Batch Channel Include/Reject UI & Consistency Audit.** Automatically inspects queued batch files, populates channel controls from a random template file (with **Random file** shuffle), shows per-channel presence (`present/total`), logs cross-file channel count/label/order/rate consistency to the Activity Log and `Batch_Channel_Audit.csv` / `.json`, and adds **Keep common only** / **Reject uncommon** controls for batch statistics.
 - **Fixed `"Preprocessing failed with code 1"` & Protocol Save/Load.** Fixed binary staging for mapped recordings (`BatchChannels`), captured engine `stderr` reliably, persisted channel type overrides and batch channel mappings in `.ccspipeline` / `.ccsprotocol` files, and added direct preprocessing protocol Load/Save controls in Single File Preprocess.
+
+</details>
 
 <details>
 <summary><b>Previously in v1.3.2</b></summary>

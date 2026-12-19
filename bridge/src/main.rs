@@ -25,6 +25,9 @@ struct Job {
     epoch_start_seconds: Vec<f64>,
     options: Options,
     preprocessing: Option<preprocessing::PreprocessOptions>,
+    /// Filters already applied to the data being analysed (from the preprocessing provenance).
+    #[serde(default)]
+    filter_context: Option<spectral_range::FilterContext>,
     selected_channels: Option<Vec<String>>,
     accepted_intervals: Option<Vec<[f64; 2]>>,
     rejected_intervals: Option<Vec<[f64; 2]>>,
@@ -253,7 +256,7 @@ fn main() -> Result<(), String> {
         println!("{}", serde_json::to_string(&res).map_err(err)?);
         return Ok(());
     }
-    let job: Job = serde_json::from_slice(&fs::read(&resolved_job_path).map_err(err)?).map_err(err)?;
+    let mut job: Job = serde_json::from_slice(&fs::read(&resolved_job_path).map_err(err)?).map_err(err)?;
     eprintln!("PROGRESS 0 Loading {}", job.input);
     if job.job_type == "microstates" {
         let paths = if job.microstate_inputs.is_empty() {
@@ -602,7 +605,7 @@ fn main() -> Result<(), String> {
         let bands = psd_bands(&job.options);
         if (job.options.fooof || job.options.irasa) && bands.iter().any(|b| b.0 < 1.0 || b.1 > 40.0)
         {
-            return Err("FOOOF/IRASA band definitions must be within 1-40 Hz".into());
+            return Err("FOOOF/IRASA band definitions must be within 1-40 Hz (bands outside the filter-safe fit range are reported as NaN)".into());
         }
         if job.options.connectivity
             && (bands.iter().any(|b| b.1 > 40.0 || (b.0 < 4.0 && b.1 > 4.0))
@@ -647,14 +650,111 @@ fn main() -> Result<(), String> {
     {
         return Err("IRASA factors must be between 1 and 2 (exclusive)".into());
     }
+    validate_spectral_range_params(parameters)?;
     if (job.options.fooof || job.options.irasa) && epoch_samples < recording.rate.round() as usize {
         return Err("FOOOF and IRASA require epochs at least one second long".into());
     }
     if (job.options.fooof || job.options.irasa) && recording.rate < 80.0 {
         return Err(
-            "FOOOF and IRASA require a sampling rate of at least 80 Hz for its 1-40 Hz bands"
+            "FOOOF and IRASA require a sampling rate of at least 80 Hz (their fit range reaches 40 Hz)"
                 .into(),
         );
+    }
+    if job.options.fooof || job.options.irasa {
+        let hmax = job
+            .options
+            .advanced_parameters
+            .irasa_factors
+            .iter()
+            .cloned()
+            .fold(f64::NAN, f64::max);
+        let hmax = if hmax.is_finite() { hmax } else { 1.9 };
+        let filter_ctx = job.filter_context.clone().or_else(|| {
+            job.preprocessing.as_ref().map(|p| spectral_range::FilterContext {
+                filter_applied: p.filter,
+                low_hz: p.low_hz,
+                high_hz: p.high_hz,
+                filter_type: p.filter_type.clone(),
+                iir_order: p.iir_order,
+                fir_taps: p.fir_taps,
+                notch_hz: p.notch_hz,
+            })
+        });
+        let mains = filter_ctx
+            .as_ref()
+            .map(|c| c.notch_hz)
+            .filter(|m| *m > 0.0)
+            .or_else(|| {
+                job.preprocessing
+                    .as_ref()
+                    .map(|p| p.notch_hz)
+                    .filter(|m| *m > 0.0)
+            })
+            .unwrap_or(50.0);
+        let raw_mode = job.options.advanced_parameters.spectral_range_mode.trim().to_ascii_lowercase();
+        let mut mode = if raw_mode.is_empty() { "auto".into() } else { raw_mode };
+        if mode == "auto"
+            && (job.options.advanced_parameters.spectral_fit_min_hz > 0.0
+                || job.options.advanced_parameters.spectral_fit_max_hz > 0.0)
+        {
+            mode = "manual".into();
+        }
+        let detected = if mode.eq_ignore_ascii_case("auto") {
+            let n = recording.channels.len();
+            let step = (n / 16).max(1);
+            let sample: Vec<Vec<f64>> = recording
+                .channels
+                .iter()
+                .step_by(step)
+                .take(16)
+                .map(|c| c.iter().take((120.0 * recording.rate) as usize).map(|v| *v as f64).collect())
+                .collect();
+            let refs: Vec<&[f64]> = sample.iter().map(|v| v.as_slice()).collect();
+            spectral_range::detection_psd(&refs, recording.rate, 120.0)
+                .and_then(|(f, p)| spectral_range::detect_lowpass(&f, &p, mains))
+        } else {
+            None
+        };
+        let ap = &job.options.advanced_parameters;
+        let resolved = spectral_range::resolve(&spectral_range::ResolveInput {
+            mode: &mode,
+            manual_min_hz: ap.spectral_fit_min_hz,
+            manual_max_hz: ap.spectral_fit_max_hz,
+            filter: filter_ctx.as_ref(),
+            source_lowpass_hz: ap.source_lowpass_hz,
+            source_highpass_hz: ap.source_highpass_hz,
+            detected_lowpass_hz: detected,
+            rate: recording.rate,
+            hmax,
+        });
+        for w in &resolved.warnings {
+            eprintln!("WARNING spectral fit range: {w}");
+        }
+        eprintln!(
+            "Spectral fit ranges ({}): IRASA {}-{} Hz{}, FOOOF {}-{} Hz{}",
+            resolved.mode,
+            resolved.irasa.min_hz,
+            resolved.irasa.max_hz,
+            if resolved.irasa.usable { "" } else { " (unusable: NaN)" },
+            resolved.fooof.min_hz,
+            resolved.fooof.max_hz,
+            if resolved.fooof.usable { "" } else { " (unusable: NaN)" },
+        );
+        {
+            let ap = &mut job.options.advanced_parameters;
+            if job.options.irasa {
+                ap.irasa_fit_min_hz = if resolved.irasa.usable { resolved.irasa.min_hz } else { usize::MAX };
+                ap.irasa_fit_max_hz = if resolved.irasa.usable { resolved.irasa.max_hz } else { usize::MAX };
+            }
+            if job.options.fooof {
+                ap.fooof_fit_min_hz = if resolved.fooof.usable { resolved.fooof.min_hz } else { usize::MAX };
+                ap.fooof_fit_max_hz = if resolved.fooof.usable { resolved.fooof.max_hz } else { usize::MAX };
+            }
+        }
+        let sidecar = format!("{}.spectral_ranges.json", job.output);
+        if let Ok(bytes) = serde_json::to_vec_pretty(&resolved) {
+            let _ = fs::write(&sidecar, bytes);
+        }
     }
     let offsets = analysis_offsets(
         recording.channels[0].len(),
@@ -1399,6 +1499,49 @@ fn psd_bands(options: &Options) -> Vec<(f64, f64, &str)> {
     }
 }
 
+fn validate_spectral_range_params(p: &AdvancedParameters) -> Result<String, String> {
+    let trimmed = p.spectral_range_mode.trim().to_ascii_lowercase();
+    let mode = if trimmed.is_empty() {
+        "auto".to_string()
+    } else {
+        trimmed
+    };
+    if !matches!(mode.as_str(), "auto" | "manual" | "legacy") {
+        return Err(format!(
+            "Invalid spectral_range_mode '{}': must be auto, manual, or legacy",
+            p.spectral_range_mode
+        ));
+    }
+    for (name, v) in [
+        ("spectral_fit_min_hz", p.spectral_fit_min_hz),
+        ("spectral_fit_max_hz", p.spectral_fit_max_hz),
+        ("source_lowpass_hz", p.source_lowpass_hz),
+        ("source_highpass_hz", p.source_highpass_hz),
+    ] {
+        if !v.is_finite() || v < 0.0 {
+            return Err(format!("Invalid {name}: must be finite and >= 0"));
+        }
+    }
+    if p.spectral_fit_min_hz > 0.0
+        && p.spectral_fit_max_hz > 0.0
+        && p.spectral_fit_max_hz <= p.spectral_fit_min_hz
+    {
+        return Err("Manual spectral_fit_max_hz must exceed spectral_fit_min_hz".into());
+    }
+    Ok(mode)
+}
+
+/// 0 = unresolved (legacy 1-40 Hz); usize::MAX = resolved as unusable (all features NaN).
+fn fit_range(lo: usize, hi: usize) -> (usize, usize) {
+    if lo == 0 && hi == 0 {
+        (1, 40)
+    } else if lo == usize::MAX || hi == usize::MAX {
+        (1, 1)
+    } else {
+        (lo, hi)
+    }
+}
+
 fn features(x: &[f32], rate: f64, o: &Options, dfa_context: &[f32]) -> Vec<f64> {
     let signal: Vec<f64> = x.iter().map(|value| *value as f64).collect();
     let mut out = Vec::new();
@@ -1442,12 +1585,15 @@ fn features(x: &[f32], rate: f64, o: &Options, dfa_context: &[f32]) -> Vec<f64> 
         );
     }
     if o.fooof {
-        let values = spectral::fooof_features_banded(
+        let (lo, hi) = fit_range(o.advanced_parameters.fooof_fit_min_hz, o.advanced_parameters.fooof_fit_max_hz);
+        let values = spectral::fooof_features_ranged(
             &signal,
             rate,
             o.advanced_parameters.fooof_max_peaks,
             o.advanced_parameters.fooof_peak_threshold,
             &psd_bands(o),
+            lo,
+            hi,
         );
         out.extend(
             psd_bands(o)
@@ -1470,11 +1616,14 @@ fn features(x: &[f32], rate: f64, o: &Options, dfa_context: &[f32]) -> Vec<f64> 
         ]);
     }
     if o.irasa {
-        let values = spectral::irasa_features_banded(
+        let (lo, hi) = fit_range(o.advanced_parameters.irasa_fit_min_hz, o.advanced_parameters.irasa_fit_max_hz);
+        let values = spectral::irasa_features_ranged(
             &signal,
             rate,
             &o.advanced_parameters.irasa_factors,
             &psd_bands(o),
+            lo,
+            hi,
         );
         out.extend(
             psd_bands(o)
@@ -2326,5 +2475,47 @@ mod iaf_sliding_tests {
             (alpha_spiky - 9.5).abs() < 0.35,
             "10-order median filter failed to reject phase-slip spikes: {alpha_spiky}"
         );
+    }
+}
+
+#[cfg(test)]
+mod spectral_range_wiring_tests {
+    use super::*;
+
+    #[test]
+    fn fit_range_maps_sentinels_and_resolved_bounds() {
+        assert_eq!(fit_range(0, 0), (1, 40));
+        assert_eq!(fit_range(usize::MAX, usize::MAX), (1, 1));
+        assert_eq!(fit_range(1, usize::MAX), (1, 1));
+        assert_eq!(fit_range(1, 21), (1, 21));
+        assert_eq!(fit_range(2, 38), (2, 38));
+    }
+
+    #[test]
+    fn validate_spectral_range_modes_and_bounds() {
+        let mut p = AdvancedParameters::default();
+        assert_eq!(validate_spectral_range_params(&p).unwrap(), "auto");
+        p.spectral_range_mode = "".into();
+        assert_eq!(validate_spectral_range_params(&p).unwrap(), "auto");
+        p.spectral_range_mode = " MANUAL ".into();
+        assert_eq!(validate_spectral_range_params(&p).unwrap(), "manual");
+        p.spectral_range_mode = "Legacy".into();
+        assert_eq!(validate_spectral_range_params(&p).unwrap(), "legacy");
+        p.spectral_range_mode = "bogus".into();
+        assert!(validate_spectral_range_params(&p).is_err());
+
+        p.spectral_range_mode = "manual".into();
+        p.spectral_fit_min_hz = 20.0;
+        p.spectral_fit_max_hz = 10.0;
+        assert!(validate_spectral_range_params(&p).is_err());
+        p.spectral_fit_max_hz = 20.0;
+        assert!(validate_spectral_range_params(&p).is_err());
+        p.spectral_fit_max_hz = 30.0;
+        assert_eq!(validate_spectral_range_params(&p).unwrap(), "manual");
+
+        p.source_lowpass_hz = -1.0;
+        assert!(validate_spectral_range_params(&p).is_err());
+        p.source_lowpass_hz = f64::NAN;
+        assert!(validate_spectral_range_params(&p).is_err());
     }
 }
