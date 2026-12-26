@@ -1,0 +1,1355 @@
+{
+ "schema": "ccs-erp-group-protocol-v1",
+ "name": "EMOANGEL v2, E-Prime CCS_EEG_EMOANGELv2 Level 1 to 3",
+ "sessions": [
+  {
+   "name": "L1",
+   "epoch": [
+    -0.2,
+    0.8
+   ],
+   "baseline": [
+    -0.2,
+    0.0
+   ],
+   "conditions": [
+    {
+     "name": "Face absent",
+     "codes": [
+      "86",
+      "87",
+      "94",
+      "95",
+      "118",
+      "119",
+      "126",
+      "127"
+     ],
+     "delay_ms": 0.0
+    },
+    {
+     "name": "Face present",
+     "codes": [
+      "84",
+      "85",
+      "92",
+      "93",
+      "116",
+      "117",
+      "124",
+      "125"
+     ],
+     "delay_ms": 0.0
+    },
+    {
+     "name": "Frequent",
+     "codes": [
+      "84",
+      "86",
+      "92",
+      "94",
+      "116",
+      "118",
+      "124",
+      "126"
+     ],
+     "delay_ms": 0.0
+    },
+    {
+     "name": "Rare",
+     "codes": [
+      "85",
+      "87",
+      "93",
+      "95",
+      "117",
+      "119",
+      "125",
+      "127"
+     ],
+     "delay_ms": 0.0
+    },
+    {
+     "name": "Lower distractor",
+     "codes": [
+      "254"
+     ],
+     "delay_ms": 0.0
+    },
+    {
+     "name": "Upper distractor",
+     "codes": [
+      "253"
+     ],
+     "delay_ms": 0.0
+    },
+    {
+     "name": "Ipsilateral to picture",
+     "codes": [
+      "92",
+      "93",
+      "94",
+      "95",
+      "124",
+      "125",
+      "126",
+      "127"
+     ],
+     "delay_ms": 0.0,
+     "mirror_codes": [
+      "84",
+      "85",
+      "86",
+      "87",
+      "116",
+      "117",
+      "118",
+      "119"
+     ]
+    },
+    {
+     "name": "Contralateral to picture",
+     "codes": [
+      "84",
+      "85",
+      "86",
+      "87",
+      "116",
+      "117",
+      "118",
+      "119"
+     ],
+     "delay_ms": 0.0,
+     "mirror_codes": [
+      "92",
+      "93",
+      "94",
+      "95",
+      "124",
+      "125",
+      "126",
+      "127"
+     ]
+    },
+    {
+     "name": "Standard tone",
+     "codes": [
+      "220"
+     ],
+     "delay_ms": 0.0
+    },
+    {
+     "name": "Deviant tone",
+     "codes": [
+      "225"
+     ],
+     "delay_ms": 0.0
+    },
+    {
+     "name": "First tone",
+     "codes": [
+      "220"
+     ],
+     "delay_ms": 0.0
+    },
+    {
+     "name": "Second tone",
+     "codes": [
+      "220"
+     ],
+     "delay_ms": 500.0
+    },
+    {
+     "name": "Delayed tone",
+     "codes": [
+      "247"
+     ],
+     "delay_ms": 0.0
+    },
+    {
+     "name": "Tone with press",
+     "codes": [
+      "246"
+     ],
+     "delay_ms": 0.0
+    },
+    {
+     "name": "Press without tone",
+     "codes": [
+      "248"
+     ],
+     "delay_ms": 0.0
+    }
+   ],
+   "comparisons": [
+    {
+     "name": "Face detection",
+     "a": "Face absent",
+     "b": "Face present",
+     "components": [
+      {
+       "name": "N170",
+       "window": [
+        0.2,
+        0.27
+       ],
+       "polarity": -1.0,
+       "roi": [
+        "P7",
+        "PO7",
+        "P8",
+        "PO8"
+       ]
+      },
+      {
+       "name": "P3b",
+       "window": [
+        0.3,
+        0.5
+       ],
+       "polarity": 1.0,
+       "roi": [
+        "CPz",
+        "Pz",
+        "P1",
+        "P2",
+        "POz"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Oddball",
+     "a": "Frequent",
+     "b": "Rare",
+     "components": [
+      {
+       "name": "P3b",
+       "window": [
+        0.3,
+        0.5
+       ],
+       "polarity": 1.0,
+       "roi": [
+        "CPz",
+        "Pz",
+        "P1",
+        "P2",
+        "POz"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Visual field",
+     "a": "Lower distractor",
+     "b": "Upper distractor",
+     "components": [
+      {
+       "name": "C1",
+       "window": [
+        0.09,
+        0.13
+       ],
+       "polarity": -1.0,
+       "roi": [
+        "Pz",
+        "POz"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Attended side",
+     "a": "Ipsilateral to picture",
+     "b": "Contralateral to picture",
+     "components": [
+      {
+       "name": "N2pc",
+       "window": [
+        0.19,
+        0.26
+       ],
+       "polarity": -1.0,
+       "roi": [
+        "PO8",
+        "P8"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Tone mismatch",
+     "a": "Standard tone",
+     "b": "Deviant tone",
+     "components": [
+      {
+       "name": "MMN",
+       "window": [
+        0.15,
+        0.23
+       ],
+       "polarity": -1.0,
+       "roi": [
+        "Fz",
+        "F1",
+        "F2",
+        "FCz",
+        "FC1",
+        "FC2"
+       ]
+      },
+      {
+       "name": "P3a",
+       "window": [
+        0.25,
+        0.35
+       ],
+       "polarity": 1.0,
+       "roi": [
+        "FCz",
+        "Cz",
+        "FC1",
+        "FC2"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Tone repetition",
+     "a": "First tone",
+     "b": "Second tone",
+     "components": [
+      {
+       "name": "P50",
+       "window": [
+        0.04,
+        0.08
+       ],
+       "polarity": 1.0,
+       "roi": [
+        "FCz",
+        "Cz",
+        "C1",
+        "C2"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Corollary discharge",
+     "a": "Delayed tone",
+     "b": "Tone with press",
+     "components": [
+      {
+       "name": "N1",
+       "window": [
+        0.07,
+        0.13
+       ],
+       "polarity": -1.0,
+       "roi": [
+        "FCz",
+        "Cz",
+        "C1",
+        "C2"
+       ]
+      },
+      {
+       "name": "P2",
+       "window": [
+        0.16,
+        0.26
+       ],
+       "polarity": 1.0,
+       "roi": [
+        "FCz",
+        "Cz",
+        "C1",
+        "C2"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Tone after press",
+     "a": "Press without tone",
+     "b": "Tone with press",
+     "components": [
+      {
+       "name": "N1",
+       "window": [
+        0.07,
+        0.13
+       ],
+       "polarity": -1.0,
+       "roi": [
+        "FCz",
+        "Cz",
+        "C1",
+        "C2"
+       ]
+      },
+      {
+       "name": "P2",
+       "window": [
+        0.16,
+        0.26
+       ],
+       "polarity": 1.0,
+       "roi": [
+        "FCz",
+        "Cz",
+        "C1",
+        "C2"
+       ]
+      }
+     ]
+    }
+   ],
+   "practice_gap": 10.0,
+   "eprime": "1_CCS_EEG_EMOANGELv2_Level1"
+  },
+  {
+   "name": "L1 responses",
+   "epoch": [
+    -0.8,
+    0.4
+   ],
+   "baseline": [
+    -0.8,
+    -0.6
+   ],
+   "conditions": [
+    {
+     "name": "Ipsilateral to hand",
+     "codes": [
+      "PRESS 5"
+     ],
+     "delay_ms": 0.0,
+     "mirror_codes": [
+      "PRESS 1"
+     ]
+    },
+    {
+     "name": "Contralateral to hand",
+     "codes": [
+      "PRESS 1"
+     ],
+     "delay_ms": 0.0,
+     "mirror_codes": [
+      "PRESS 5"
+     ]
+    },
+    {
+     "name": "Correct response",
+     "codes": [
+      "CORRECT"
+     ],
+     "delay_ms": 0.0
+    },
+    {
+     "name": "Wrong response",
+     "codes": [
+      "WRONG"
+     ],
+     "delay_ms": 0.0
+    }
+   ],
+   "comparisons": [
+    {
+     "name": "LRP",
+     "a": "Ipsilateral to hand",
+     "b": "Contralateral to hand",
+     "components": [
+      {
+       "name": "LRP",
+       "window": [
+        -0.1,
+        0.0
+       ],
+       "polarity": -1.0,
+       "roi": [
+        "C4"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Response accuracy",
+     "a": "Correct response",
+     "b": "Wrong response",
+     "components": [
+      {
+       "name": "ERN",
+       "window": [
+        0.0,
+        0.1
+       ],
+       "polarity": -1.0,
+       "roi": [
+        "FCz",
+        "Cz",
+        "FC1",
+        "FC2"
+       ]
+      },
+      {
+       "name": "Pe",
+       "window": [
+        0.2,
+        0.4
+       ],
+       "polarity": 1.0,
+       "roi": [
+        "CPz",
+        "Pz",
+        "Cz"
+       ]
+      }
+     ]
+    }
+   ],
+   "from": "L1",
+   "practice_gap": 10.0,
+   "eprime": "1_CCS_EEG_EMOANGELv2_Level1"
+  },
+  {
+   "name": "L2",
+   "epoch": [
+    -0.2,
+    0.8
+   ],
+   "baseline": [
+    -0.2,
+    0.0
+   ],
+   "conditions": [
+    {
+     "name": "Standard picture",
+     "codes": [
+      "120",
+      "220"
+     ],
+     "delay_ms": 164.0
+    },
+    {
+     "name": "Emotional picture",
+     "codes": [
+      "130",
+      "230",
+      "140",
+      "240"
+     ],
+     "delay_ms": 164.0
+    },
+    {
+     "name": "Positive picture",
+     "codes": [
+      "140",
+      "240"
+     ],
+     "delay_ms": 164.0
+    },
+    {
+     "name": "Negative picture",
+     "codes": [
+      "130",
+      "230"
+     ],
+     "delay_ms": 164.0
+    },
+    {
+     "name": "Neutral picture (passive)",
+     "codes": [
+      "30"
+     ],
+     "delay_ms": 164.0
+    },
+    {
+     "name": "Standard tone",
+     "codes": [
+      "8"
+     ],
+     "delay_ms": 164.0,
+     "log_onset": "CheeseVariableTwo"
+    },
+    {
+     "name": "Deviant tone",
+     "codes": [
+      "9"
+     ],
+     "delay_ms": 164.0,
+     "log_onset": "CheeseVariableTwo"
+    },
+    {
+     "name": "First tone",
+     "codes": [
+      "8"
+     ],
+     "delay_ms": 164.0,
+     "log_onset": "CheeseVariableTwo"
+    },
+    {
+     "name": "Second tone",
+     "codes": [
+      "8"
+     ],
+     "delay_ms": 664.0,
+     "log_onset": "CheeseVariableTwo"
+    }
+   ],
+   "comparisons": [
+    {
+     "name": "Emotional oddball",
+     "a": "Standard picture",
+     "b": "Emotional picture",
+     "components": [
+      {
+       "name": "EPN",
+       "window": [
+        0.2,
+        0.3
+       ],
+       "polarity": -1.0,
+       "roi": [
+        "PO7",
+        "O1",
+        "O2",
+        "PO8"
+       ]
+      },
+      {
+       "name": "P3b",
+       "window": [
+        0.3,
+        0.5
+       ],
+       "polarity": 1.0,
+       "roi": [
+        "CPz",
+        "Pz",
+        "P1",
+        "P2",
+        "POz"
+       ]
+      },
+      {
+       "name": "LPP",
+       "window": [
+        0.4,
+        0.8
+       ],
+       "polarity": 1.0,
+       "roi": [
+        "CPz",
+        "Pz",
+        "P1",
+        "P2",
+        "POz"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Valence",
+     "a": "Positive picture",
+     "b": "Negative picture",
+     "components": [
+      {
+       "name": "EPN",
+       "window": [
+        0.2,
+        0.3
+       ],
+       "polarity": -1.0,
+       "roi": [
+        "PO7",
+        "O1",
+        "O2",
+        "PO8"
+       ]
+      },
+      {
+       "name": "LPP",
+       "window": [
+        0.4,
+        0.8
+       ],
+       "polarity": 1.0,
+       "roi": [
+        "CPz",
+        "Pz",
+        "P1",
+        "P2",
+        "POz"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Negative vs neutral",
+     "a": "Neutral picture (passive)",
+     "b": "Negative picture",
+     "components": [
+      {
+       "name": "EPN",
+       "window": [
+        0.2,
+        0.3
+       ],
+       "polarity": -1.0,
+       "roi": [
+        "PO7",
+        "O1",
+        "O2",
+        "PO8"
+       ]
+      },
+      {
+       "name": "LPP",
+       "window": [
+        0.4,
+        0.8
+       ],
+       "polarity": 1.0,
+       "roi": [
+        "CPz",
+        "Pz",
+        "P1",
+        "P2",
+        "POz"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Positive vs neutral",
+     "a": "Neutral picture (passive)",
+     "b": "Positive picture",
+     "components": [
+      {
+       "name": "EPN",
+       "window": [
+        0.2,
+        0.3
+       ],
+       "polarity": -1.0,
+       "roi": [
+        "PO7",
+        "O1",
+        "O2",
+        "PO8"
+       ]
+      },
+      {
+       "name": "LPP",
+       "window": [
+        0.4,
+        0.8
+       ],
+       "polarity": 1.0,
+       "roi": [
+        "CPz",
+        "Pz",
+        "P1",
+        "P2",
+        "POz"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Tone mismatch",
+     "a": "Standard tone",
+     "b": "Deviant tone",
+     "components": [
+      {
+       "name": "MMN",
+       "window": [
+        0.15,
+        0.23
+       ],
+       "polarity": -1.0,
+       "roi": [
+        "Fz",
+        "F1",
+        "F2",
+        "FCz",
+        "FC1",
+        "FC2"
+       ]
+      },
+      {
+       "name": "P3a",
+       "window": [
+        0.25,
+        0.35
+       ],
+       "polarity": 1.0,
+       "roi": [
+        "FCz",
+        "Cz",
+        "FC1",
+        "FC2"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Tone repetition",
+     "a": "First tone",
+     "b": "Second tone",
+     "components": [
+      {
+       "name": "P50",
+       "window": [
+        0.04,
+        0.08
+       ],
+       "polarity": 1.0,
+       "roi": [
+        "FCz",
+        "Cz",
+        "C1",
+        "C2"
+       ]
+      },
+      {
+       "name": "N1",
+       "window": [
+        0.07,
+        0.13
+       ],
+       "polarity": -1.0,
+       "roi": [
+        "FCz",
+        "Cz",
+        "C1",
+        "C2"
+       ]
+      },
+      {
+       "name": "P2",
+       "window": [
+        0.16,
+        0.26
+       ],
+       "polarity": 1.0,
+       "roi": [
+        "FCz",
+        "Cz",
+        "C1",
+        "C2"
+       ]
+      }
+     ]
+    }
+   ],
+   "eprime": "2_CCS_EEG_EMOANGELv2_Level2"
+  },
+  {
+   "name": "L2 responses",
+   "epoch": [
+    -0.8,
+    0.4
+   ],
+   "baseline": [
+    -0.8,
+    -0.6
+   ],
+   "conditions": [
+    {
+     "name": "Ipsilateral to hand",
+     "codes": [
+      "PRESS 5"
+     ],
+     "delay_ms": 80.0,
+     "mirror_codes": [
+      "PRESS 1"
+     ]
+    },
+    {
+     "name": "Contralateral to hand",
+     "codes": [
+      "PRESS 1"
+     ],
+     "delay_ms": 80.0,
+     "mirror_codes": [
+      "PRESS 5"
+     ]
+    },
+    {
+     "name": "Correct response",
+     "codes": [
+      "CORRECT"
+     ],
+     "delay_ms": 80.0
+    },
+    {
+     "name": "Wrong response",
+     "codes": [
+      "WRONG"
+     ],
+     "delay_ms": 80.0
+    }
+   ],
+   "comparisons": [
+    {
+     "name": "LRP",
+     "a": "Ipsilateral to hand",
+     "b": "Contralateral to hand",
+     "components": [
+      {
+       "name": "LRP",
+       "window": [
+        -0.1,
+        0.0
+       ],
+       "polarity": -1.0,
+       "roi": [
+        "C4"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Response accuracy",
+     "a": "Correct response",
+     "b": "Wrong response",
+     "components": [
+      {
+       "name": "ERN",
+       "window": [
+        0.0,
+        0.1
+       ],
+       "polarity": -1.0,
+       "roi": [
+        "FCz",
+        "Cz",
+        "FC1",
+        "FC2"
+       ]
+      },
+      {
+       "name": "Pe",
+       "window": [
+        0.2,
+        0.4
+       ],
+       "polarity": 1.0,
+       "roi": [
+        "CPz",
+        "Pz",
+        "Cz"
+       ]
+      }
+     ]
+    }
+   ],
+   "from": "L2",
+   "eprime": "2_CCS_EEG_EMOANGELv2_Level2"
+  },
+  {
+   "name": "L3",
+   "epoch": [
+    -0.2,
+    0.8
+   ],
+   "baseline": [
+    -0.2,
+    0.0
+   ],
+   "conditions": [
+    {
+     "name": "Congruent",
+     "codes": [
+      "11",
+      "14",
+      "21",
+      "24"
+     ],
+     "delay_ms": 528.0
+    },
+    {
+     "name": "Incongruent",
+     "codes": [
+      "12",
+      "13",
+      "22",
+      "23"
+     ],
+     "delay_ms": 528.0
+    },
+    {
+     "name": "Positive picture",
+     "codes": [
+      "11",
+      "13",
+      "21",
+      "23"
+     ],
+     "delay_ms": 528.0
+    },
+    {
+     "name": "Negative picture",
+     "codes": [
+      "12",
+      "14",
+      "22",
+      "24"
+     ],
+     "delay_ms": 528.0
+    },
+    {
+     "name": "Positive word and picture",
+     "codes": [
+      "11",
+      "21"
+     ],
+     "delay_ms": 528.0
+    },
+    {
+     "name": "Negative word and picture",
+     "codes": [
+      "14",
+      "24"
+     ],
+     "delay_ms": 528.0
+    },
+    {
+     "name": "Standard tone",
+     "codes": [
+      "8"
+     ],
+     "delay_ms": 528.0,
+     "log_onset": "CheeseVariableTwo"
+    },
+    {
+     "name": "Deviant tone",
+     "codes": [
+      "9"
+     ],
+     "delay_ms": 528.0,
+     "log_onset": "CheeseVariableTwo"
+    },
+    {
+     "name": "First tone",
+     "codes": [
+      "8"
+     ],
+     "delay_ms": 528.0,
+     "log_onset": "CheeseVariableTwo"
+    },
+    {
+     "name": "Second tone",
+     "codes": [
+      "8"
+     ],
+     "delay_ms": 1028.0,
+     "log_onset": "CheeseVariableTwo"
+    }
+   ],
+   "comparisons": [
+    {
+     "name": "Affective priming",
+     "a": "Congruent",
+     "b": "Incongruent",
+     "components": [
+      {
+       "name": "N400",
+       "window": [
+        0.3,
+        0.5
+       ],
+       "polarity": -1.0,
+       "roi": [
+        "FCz",
+        "Cz",
+        "C1",
+        "C2",
+        "CPz"
+       ]
+      },
+      {
+       "name": "LPP",
+       "window": [
+        0.4,
+        0.8
+       ],
+       "polarity": 1.0,
+       "roi": [
+        "CPz",
+        "Pz",
+        "P1",
+        "P2",
+        "POz"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Valence",
+     "a": "Positive picture",
+     "b": "Negative picture",
+     "components": [
+      {
+       "name": "EPN",
+       "window": [
+        0.2,
+        0.3
+       ],
+       "polarity": -1.0,
+       "roi": [
+        "PO7",
+        "O1",
+        "O2",
+        "PO8"
+       ]
+      },
+      {
+       "name": "LPP",
+       "window": [
+        0.4,
+        0.8
+       ],
+       "polarity": 1.0,
+       "roi": [
+        "CPz",
+        "Pz",
+        "P1",
+        "P2",
+        "POz"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Valence, matching word",
+     "a": "Positive word and picture",
+     "b": "Negative word and picture",
+     "components": [
+      {
+       "name": "LPP",
+       "window": [
+        0.4,
+        0.8
+       ],
+       "polarity": 1.0,
+       "roi": [
+        "CPz",
+        "Pz",
+        "P1",
+        "P2",
+        "POz"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Tone mismatch",
+     "a": "Standard tone",
+     "b": "Deviant tone",
+     "components": [
+      {
+       "name": "MMN",
+       "window": [
+        0.15,
+        0.23
+       ],
+       "polarity": -1.0,
+       "roi": [
+        "Fz",
+        "F1",
+        "F2",
+        "FCz",
+        "FC1",
+        "FC2"
+       ]
+      },
+      {
+       "name": "P3a",
+       "window": [
+        0.25,
+        0.35
+       ],
+       "polarity": 1.0,
+       "roi": [
+        "FCz",
+        "Cz",
+        "FC1",
+        "FC2"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Tone repetition",
+     "a": "First tone",
+     "b": "Second tone",
+     "components": [
+      {
+       "name": "P50",
+       "window": [
+        0.04,
+        0.08
+       ],
+       "polarity": 1.0,
+       "roi": [
+        "FCz",
+        "Cz",
+        "C1",
+        "C2"
+       ]
+      },
+      {
+       "name": "N1",
+       "window": [
+        0.07,
+        0.13
+       ],
+       "polarity": -1.0,
+       "roi": [
+        "FCz",
+        "Cz",
+        "C1",
+        "C2"
+       ]
+      },
+      {
+       "name": "P2",
+       "window": [
+        0.16,
+        0.26
+       ],
+       "polarity": 1.0,
+       "roi": [
+        "FCz",
+        "Cz",
+        "C1",
+        "C2"
+       ]
+      }
+     ]
+    }
+   ],
+   "eprime": "3_CCS_EEG_EMOANGELv2_Level3"
+  },
+  {
+   "name": "L3 responses",
+   "epoch": [
+    -0.8,
+    0.4
+   ],
+   "baseline": [
+    -0.8,
+    -0.6
+   ],
+   "conditions": [
+    {
+     "name": "Ipsilateral to hand",
+     "codes": [
+      "PRESS 5"
+     ],
+     "delay_ms": 445.0,
+     "mirror_codes": [
+      "PRESS 1"
+     ]
+    },
+    {
+     "name": "Contralateral to hand",
+     "codes": [
+      "PRESS 1"
+     ],
+     "delay_ms": 445.0,
+     "mirror_codes": [
+      "PRESS 5"
+     ]
+    },
+    {
+     "name": "Correct response",
+     "codes": [
+      "CORRECT"
+     ],
+     "delay_ms": 445.0
+    },
+    {
+     "name": "Wrong response",
+     "codes": [
+      "WRONG"
+     ],
+     "delay_ms": 445.0
+    }
+   ],
+   "comparisons": [
+    {
+     "name": "LRP",
+     "a": "Ipsilateral to hand",
+     "b": "Contralateral to hand",
+     "components": [
+      {
+       "name": "LRP",
+       "window": [
+        -0.1,
+        0.0
+       ],
+       "polarity": -1.0,
+       "roi": [
+        "C4"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Response accuracy",
+     "a": "Correct response",
+     "b": "Wrong response",
+     "components": [
+      {
+       "name": "ERN",
+       "window": [
+        0.0,
+        0.1
+       ],
+       "polarity": -1.0,
+       "roi": [
+        "FCz",
+        "Cz",
+        "FC1",
+        "FC2"
+       ]
+      },
+      {
+       "name": "Pe",
+       "window": [
+        0.2,
+        0.4
+       ],
+       "polarity": 1.0,
+       "roi": [
+        "CPz",
+        "Pz",
+        "Cz"
+       ]
+      }
+     ]
+    }
+   ],
+   "from": "L3",
+   "eprime": "3_CCS_EEG_EMOANGELv2_Level3"
+  }
+ ],
+ "cleaning": {
+  "high_pass": 0.1,
+  "low_pass": 30.0,
+  "target_rate": 250.0,
+  "reference": "average",
+  "online_reference": "FCz",
+  "interpolate_bad": true,
+  "remove_blinks": true,
+  "reject_uv": 100.0
+ },
+ "overlap": true,
+ "note": "Codes and delays belong to the E-Prime programs 1_, 2_ and 3_CCS_EEG_EMOANGELv2_Level1 to Level3 as recorded in 2021 and 2022. For any other version, create the design from its E-Prime logs."
+}

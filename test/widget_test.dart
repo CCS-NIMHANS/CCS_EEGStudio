@@ -436,6 +436,10 @@ void main() {
     expect(find.text('ERP'), findsOneWidget);
     await tester.tap(find.text('ERP'));
     await tester.pumpAndSettle();
+    // Group comparison is the default; the older workbench stays one tap away.
+    expect(find.text('1. Recordings'), findsOneWidget);
+    await tester.tap(find.text('Older workbench'));
+    await tester.pumpAndSettle();
     expect(find.text('ERP batch workflow'), findsOneWidget);
     expect(find.byKey(const ValueKey('erp-stage-0')), findsOneWidget);
     await tester.tap(find.text('Microstates'));

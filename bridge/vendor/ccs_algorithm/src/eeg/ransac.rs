@@ -1,6 +1,5 @@
 use nalgebra::DMatrix;
 
-fn calc_g(x:f64)->f64 {calc_g_order(x,4)}
 fn calc_g_order(x: f64, stiffness:i32) -> f64 {
     let mut g = 0.0;
     let mut p_n_minus_1 = x; // P_1

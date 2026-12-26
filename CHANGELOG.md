@@ -4,6 +4,34 @@ All notable CCS EEG Studio changes are documented here. Version headings are
 also the source for GitHub Release notes, so a tagged release is rejected when
 its matching section is missing.
 
+## [Unreleased]
+
+### Guided group ERP comparison
+
+- **Batch Workspace → ERP** now opens on a guided five-step flow: recordings, conditions, participant review, window and channels, results. The previous screen is unchanged under **Older workbench**. Every step has its own help.
+- Raw BrainVision, Neuroscan, EDF, BDF, FIF and XDF recordings can be compared directly. Loading, filtering, bad-electrode repair, blink removal, averaging and statistics run in Rust, several recordings at a time. Averages are cached in a compact binary format, so reopening a study or excluding a participant never reads EEG again.
+- Interactive participant review: thumbnails of every ERP, quality flags, mouse or keyboard exclusion with a reason, a live average, and names and groups hidden by default. Exclusions are always reported next to the analysis with everyone included.
+- Window and channels are chosen on the average of everyone, without group information: drag the window, click electrodes, or pick from difference maps through the trial, with scalp statistics.
+- ERP image of every trial, rejected ones included, to check quality flags. The live average shows what exclusions changed.
+- Results show scalp maps per group and between groups with electrode-wise statistics; so does the report.
+- Between-group statistics: Welch tests on the difference wave and on overall amplitude, effect sizes with confidence intervals, FDR, and whole-scalp cluster permutation tests.
+- Works for one to six groups and one or more sessions: overall and pairwise group tests, change between sessions within and between groups. Reads BIDS `participants.tsv`.
+- No naming scheme is assumed: participants, sessions and groups are worked out from any consistent file names and can be corrected from an example. Groups can come from a spreadsheet, with unmatched participants listed.
+- A cleaned recording is used instead of its raw version in the same folder, and is not cleaned twice. Saved `.ccserp` averages of earlier analyses can be compared without the recordings.
+- Large `.ccsmeta` companion files are read without their stored ICA traces.
+- Key presses are read from the E-Prime log next to a recording when the EEG has no markers for them, and **Add response analysis** averages the same recordings around the press. The EMOANGEL template now covers C1, N170, N2pc, P50, N1, P2, MMN, P3a, P3b, EPN, LPP, N400, LRP, ERN and Pe.
+- EMOANGEL timing corrected: level 3 pictures follow their marker by 528 ms, level 2 and 3 tones are timed by the E-Prime log, and key presses are tied to the picture marker instead of the tone marker.
+- Overlap correction in the manner of Unfold: plain and corrected averages of the same trials, a switch in every step, and both results side by side and in the reports.
+- **Create from E-Prime logs** builds conditions, delays and comparisons for any E-Prime task from its logs, matches logs to recordings by their trials, and lists what the logs leave open. Templates name the E-Prime program they belong to, with a warning when recordings come from another one.
+- Neuroscan `.cnt` recordings (16 and 32 bit) can be compared directly.
+- A code prefix shared by all file names is no longer taken for the group.
+- Reusable templates: EMOANGEL and ERP CORE built in, plus **Save as template**. Sessions are matched by event codes. Trials can depend on the response, and lateralised components (N2pc, LRP) are supported.
+- Long steps show elapsed time, a log of finished files and a Stop button.
+- One results folder: `Report.html`, `Statistics.csv`, `Measurements.csv`, `Participants.csv`, `Group waveforms.csv`. The report needs no Python.
+- A stimulus delay can be set per condition when triggers were sent before the stimulus appeared. The EMOANGEL protocol (levels 1 to 3) is included.
+- The live ERP preview now draws positive voltage up; condition and difference traces were drawn negative up.
+- The full workbench loads recordings in parallel, reads BrainVision directly, and decodes large result files off the UI thread.
+
 ## [1.3.4]
 
 ### Filter-safe IRASA and FOOOF/specparam fit ranges

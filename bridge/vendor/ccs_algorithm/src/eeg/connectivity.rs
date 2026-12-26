@@ -619,7 +619,6 @@ fn morlet(sfreq: f64, frequency: f64, cycles: f64) -> Vec<Complex64> {
     wavelet
 }
 
-fn band_means(values:&[f64],frequencies:&[f64])->Vec<f64> {band_means_configured(values,frequencies,&BANDS[1..])}
 fn band_means_configured(values: &[f64], frequencies: &[f64],bands:&[(f64,f64,&str)]) -> Vec<f64> {
     bands
         .iter()

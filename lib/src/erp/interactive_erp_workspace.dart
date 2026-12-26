@@ -388,7 +388,7 @@ class _InteractiveErpWorkspaceState extends State<InteractiveErpWorkspace> {
                                               spacing: 8, runSpacing: 4,
                                               children: [
                                                 Text(
-                                                  'Live ERP Preview (${input.labels[_channel]}) · negative up',
+                                                  'Live ERP Preview (${input.labels[_channel]}) · positive up',
                                                   style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
                                                 ),
                                                 const SizedBox(width: 14),
@@ -1655,7 +1655,7 @@ class _AveragePainter extends CustomPainter {
       final path = Path();
       for (var j = 0; j < mean.length; j++) {
         final x = box.left + box.width * j / math.max(1, mean.length - 1),
-            y = box.center.dy + mean[j] / maxV * box.height * .5;
+            y = box.center.dy - mean[j] / maxV * box.height * .5;
         if (j == 0) {
           path.moveTo(x, y);
         } else {
@@ -1676,7 +1676,7 @@ class _AveragePainter extends CustomPainter {
       final diffPath = Path();
       for (var j = 0; j < math.min(a.length, b.length); j++) {
         final x = box.left + box.width * j / math.max(1, a.length - 1);
-        final y = box.center.dy + (b[j] - a[j]) / maxV * box.height * .5;
+        final y = box.center.dy - (b[j] - a[j]) / maxV * box.height * .5;
         if (j == 0) {
           diffPath.moveTo(x, y);
         } else {

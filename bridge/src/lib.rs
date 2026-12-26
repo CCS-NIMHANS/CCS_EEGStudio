@@ -13,6 +13,11 @@ pub mod xdf_loader;
 
 pub mod erp_math;
 pub mod erp_workbench;
+pub mod erp_group;
+pub mod erp_overlap;
+pub mod erp_protocol;
+pub mod neuroscan;
+pub mod erp_group_report;
 pub mod ersp_itc;
 pub mod factorial_lmm;
 pub mod feature_csv;

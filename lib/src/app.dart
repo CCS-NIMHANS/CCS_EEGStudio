@@ -52,6 +52,7 @@ import 'group_statistics.dart';
 import 'processing_settings_dialog.dart';
 import 'connectivity/connectivity_view.dart';
 import 'erp/erp_workbench_view.dart';
+import 'erp/group_compare/erp_batch_home.dart';
 import 'batch_profiles.dart';
 import 'erp/stim_epoch_panel.dart';
 import 'epoch_service.dart';
@@ -8607,7 +8608,11 @@ class _FeatureHomeState extends State<FeatureHome>
       profile: _batchProfile,
       onChanged: (v) => setState(() => _batchProfile = v),
       eeg: _buildEegBatchBar(fillAvailable: true),
-      erp: ErpWorkbenchView(
+      erp: ErpBatchHome(
+        // Files sent over from the interactive screen belong to the full workbench.
+        startGuided: _erpBatchTransferRevision == 0,
+        key: ValueKey('erp-batch-home-$_erpBatchTransferRevision'),
+        workbench: ErpWorkbenchView(
         compactLayout: _panelsHidden,
         key: ValueKey('erp-batch-profile-$_erpBatchTransferRevision'),
         config: _cfg,
@@ -8620,6 +8625,7 @@ class _FeatureHomeState extends State<FeatureHome>
         ),
         onRunPreprocessing: _runBatchPreprocessing,
         onCloseBatch: () => setState(() => _batchMaximized = false),
+      ),
       ),
       microstates: MicrostateAnalysisView(
         key: const ValueKey('microstate-batch-profile'),

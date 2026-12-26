@@ -176,6 +176,7 @@ fn relative_bandpowers_range(
         .collect()
 }
 
+#[cfg(test)]
 fn relative_bandpowers(
     spectrum: &[f64],
     maximum_frequency: usize,
