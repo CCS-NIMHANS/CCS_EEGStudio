@@ -1,0 +1,1 @@
+fn main(){let p=std::env::args().nth(1).unwrap();let m=ccs_eeg_engine::set_loader::load_set(std::path::Path::new(&p)).unwrap();let c=&m.fields["chanlocs"][0];println!("dims {:?} fields {:?}",c.dims,c.fields.iter().map(|(k,v)|(k,v.len())).collect::<Vec<_>>());for l in &c.fields["labels"]{println!("{:?} {:?}",l.text,l.dims);}}
