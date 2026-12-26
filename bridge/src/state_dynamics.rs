@@ -766,7 +766,6 @@ pub fn run(job: &Job) -> Result<StateDynamicsResult, String> {
         // Parse rows grouped by (win_ms, epoch)
         struct Row {
             chan: String,
-            epoch: usize,
             t_start: f64,
             t_end: f64,
             markers: String,
@@ -821,7 +820,6 @@ pub fn run(job: &Job) -> Result<StateDynamicsResult, String> {
                 .or_default()
                 .push(Row {
                     chan,
-                    epoch,
                     t_start,
                     t_end,
                     markers,
@@ -1371,8 +1369,6 @@ pub fn run(job: &Job) -> Result<StateDynamicsResult, String> {
     struct Stage {
         rec_idx: usize,
         stage_idx: usize,
-        win_a: usize,
-        win_b: usize,
         global_win_a: usize,
         global_win_b: usize,
         dur_s: f64,
@@ -1412,8 +1408,6 @@ pub fn run(job: &Job) -> Result<StateDynamicsResult, String> {
             stages.push(Stage {
                 rec_idx,
                 stage_idx: s_idx,
-                win_a: a,
-                win_b: b,
                 global_win_a: global_a,
                 global_win_b: global_b,
                 dur_s: stage_dur,

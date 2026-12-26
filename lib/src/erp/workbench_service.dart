@@ -1,6 +1,7 @@
 import '../recording_subject.dart';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import '../extraction_service.dart';
 
 class ErpWorkbenchService {
@@ -65,13 +66,18 @@ class ErpWorkbenchService {
           : (await File('$output/erp_results.ccserp').exists()
               ? '$output/erp_results.ccserp'
               : '$output/erp_results.json');
-      return Map<String, dynamic>.from(
-        jsonDecode(await File(outPath).readAsString()) as Map,
-      );
+      // Batch waveform files can reach hundreds of megabytes: decode them off the UI thread.
+      return await _decodeFile(outPath);
     } finally {
       if (await temp.exists()) await temp.delete(recursive: true);
     }
   }
+
+  static Future<Map<String, dynamic>> _decodeFile(String path) => Isolate.run(
+    () => Map<String, dynamic>.from(
+      jsonDecode(File(path).readAsStringSync()) as Map,
+    ),
+  );
 
   Future<Map<String, dynamic>> runErspItc(Map<String, dynamic> payload) async {
     return _runDirectJob({'job_type': 'ersp_itc', ...payload});

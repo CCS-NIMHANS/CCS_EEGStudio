@@ -502,7 +502,15 @@ pub fn read_events(path: &Path) -> Result<(Vec<Event>, String), String> {
         let xdf = crate::xdf_loader::load_xdf(path)?;
         return Ok((xdf.events, "XDF event streams".into()));
     }
+    if crate::neuroscan::is_cnt(&path.to_string_lossy()) {
+        return Ok((crate::neuroscan::events(path)?, "Neuroscan events".into()));
+    }
     let sidecar = path.with_extension("evt");
+    if !sidecar.exists()
+        && path.extension().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case("vhdr"))
+    {
+        return Ok((crate::erp_group::vhdr_events(path)?, "BrainVision markers".into()));
+    }
     if sidecar.exists() {
         let text = fs::read_to_string(&sidecar).map_err(|e| e.to_string())?;
         let mut lines = text.lines();
@@ -945,6 +953,13 @@ fn epoch_metadata(path: &str) -> Option<Value> {
     }
     Some(restore_epoch_zero(value,path))
 }
+/// Recorded epoch limits (seconds) of a saved-epoch file.
+pub fn saved_epoch_range(path: &str) -> Option<(f64, f64)> {
+    let m = epoch_metadata(path)?;
+    let (n, rate) = (m["source_epoch_samples"].as_u64()?, m["sample_rate"].as_f64()?);
+    let zero = m["epoch_tmin"].as_f64()?;
+    Some((zero, zero + (n.max(1) - 1) as f64 / rate))
+}
 fn original_epoch_codes(path: &str, meta: &Value) -> BTreeMap<usize, String> {
     let sidecar: Value = fs::read(format!("{}.ccshistory", path)).or_else(|_| fs::read(format!("{}.preprocessing.json", path)))
         .ok()
@@ -1035,7 +1050,7 @@ fn prepared_profile(path: &str, o: &Options, meta: Option<&Value>) -> Result<Pro
     Ok(p)
 }
 pub fn inspect(inputs: &[Input], o: &Options) -> Value {
-    json!({"files":inputs.iter().map(|i| {
+    json!({"files":inputs.par_iter().map(|i| {
    let meta=epoch_metadata(&i.path);
    let p=prepared_profile(&i.path,o,meta.as_ref()).ok();
    let subj = if i.subject.is_empty() { participant(&i.path) } else { i.subject.clone() };
@@ -2448,9 +2463,9 @@ fn group(files: &[&FileResult], o: &Options) -> Value {
     }
     json!({"task":first.task,"component_name":first.profile.component_name,"profile":first.profile,"subjects":names,"n_subjects":subjects.len(),"n_files":files.len(),"times":first.times,"a":a,"b":b,"difference":difference,"sem_difference":sem,"grand_difference_measurements":grand_difference_measurements,"condition_names":first.condition_names,"condition_waves":grand_condition_waves,"condition_sems":grand_condition_sems,"grand_condition_measurements":grand_condition_measurements,"channel_conditions":if same_channels{Some(grand_channel_conditions)}else{None},"regression_inference":regression_inference,"gfp_a":gfp_a,"gfp_b":gfp_b,"labels":common_labels,"topo_a":if same_channels{Some(avg(&topoa))}else{None},"topo_b":if same_channels{Some(avg(&topob))}else{None},"topo_difference":if same_channels{Some(avg(&topo))}else{None},"topo_t":topo_t,"topo_p_fwer":topo_p,"bin_times":first.bin_times,"spatiotemporal_t":temporal_t,"spatiotemporal_p_fwer":temporal_p,"statistics":stats,"tanova_gmd":tanova,"tanova_p":tanova_p,"permutation_patterns":flip.len(),"inference_unit":"participant; multiple recordings averaged within participant","warning":if !same_channels{"Fewer than four common channels: topographical inference omitted"}else if subjects.len()<2{"One participant: descriptive results only"}else{"Separate max-|t| families: component-window channels and all channel×time bins"}})
 }
-pub fn run<F>(job: &Job, mut load: F) -> Result<Value, String>
+pub fn run<F>(job: &Job, load: F) -> Result<Value, String>
 where
-    F: FnMut(&str) -> Result<Recording, String>,
+    F: Fn(&str) -> Result<Recording, String> + Sync,
 {
     if job.inputs.is_empty() {
         return Err("Choose at least one input recording".into());
@@ -2458,19 +2473,33 @@ where
     fs::create_dir_all(&job.output).map_err(|e| e.to_string())?;
     let mut files = Vec::new();
     let mut failures = Vec::new();
-    for (i, input) in job.inputs.iter().enumerate() {
-        eprintln!("PROGRESS {} ERP {}", i * 85 / job.inputs.len(), input.path);
-        let mut effective_opts = job.options.clone();
-        if effective_opts.grand_average_preview {
-            effective_opts.regression = false;
-            effective_opts.deconvolution = false;
-            effective_opts.decoding = false;
-            effective_opts.temporal_generalization = false;
-            effective_opts.export_trial_measurements = false;
-        }
-        match load(&input.path).and_then(|rec| analyse_file(input, rec, &effective_opts)) {
-            Ok(f) => files.push(f),
-            Err(error) => failures.push(json!({"path":input.path,"error":error})),
+    let mut effective_opts = job.options.clone();
+    if effective_opts.grand_average_preview {
+        effective_opts.regression = false;
+        effective_opts.deconvolution = false;
+        effective_opts.decoding = false;
+        effective_opts.temporal_generalization = false;
+        effective_opts.export_trial_measurements = false;
+    }
+    // A few recordings at a time: decoding saved epochs dominates the run, and each decoded
+    // recording can hold several hundred megabytes. Results keep the input order.
+    let together = std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).clamp(2, 4));
+    let done = std::sync::atomic::AtomicUsize::new(0);
+    for chunk in job.inputs.chunks(together) {
+        let results: Vec<_> = chunk
+            .par_iter()
+            .map(|input| {
+                let r = load(&input.path).and_then(|rec| analyse_file(input, rec, &effective_opts));
+                let d = done.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                eprintln!("PROGRESS {} ERP {}", d * 85 / job.inputs.len(), input.path);
+                r
+            })
+            .collect();
+        for (input, result) in chunk.iter().zip(results) {
+            match result {
+                Ok(f) => files.push(f),
+                Err(error) => failures.push(json!({"path":input.path,"error":error})),
+            }
         }
     }
     if job.options.grand_average_preview {

@@ -53,6 +53,10 @@ fn main() -> Result<(), String> {
     let resolved_job_path = preprocessing::long_path(Path::new(&job_path));
     let erp_value: serde_json::Value =
         serde_json::from_slice(&fs::read(&resolved_job_path).map_err(err)?).map_err(err)?;
+    if let Some(result) = erp_group::dispatch(&erp_value) {
+        println!("{}", serde_json::to_string(&result?).map_err(err)?);
+        return Ok(());
+    }
     if erp_value["job_type"]
         .as_str()
         .is_some_and(|t| t == "erp_workbench" || t == "inspect_erp")
@@ -61,20 +65,7 @@ fn main() -> Result<(), String> {
         let result = if erp_value["job_type"] == "inspect_erp" {
             erp_workbench::inspect(&erp_job.inputs, &erp_job.options)
         } else {
-            erp_workbench::run(&erp_job, |path| {
-                let mut rec = if path.to_lowercase().ends_with(".edf") {
-                    load_edf(Path::new(path))?
-                } else if path.to_lowercase().ends_with(".fif") {
-                    mne_fif::load_fif(Path::new(path))?
-                } else if path.to_lowercase().ends_with(".xdf") {
-                    let xdf = ccs_eeg_engine::xdf_loader::load_xdf(Path::new(path))?;
-                    xdf.recording
-                } else {
-                    preprocessing::load_portable(Path::new(path))?
-                };
-                recording_metadata::apply(&mut rec,Path::new(path))?;
-                Ok(rec)
-            })?
+            erp_workbench::run(&erp_job, erp_group::load_any)?
         };
         println!("{}", serde_json::to_string(&result).map_err(err)?);
         return Ok(());
@@ -1227,13 +1218,14 @@ fn sliding_median_filter(x: &[f64], win_odd: usize) -> Vec<f64> {
     out
 }
 
-/// Computes IAF (restingIAF Savitzky-Golay + 1/f background PAF/CoG),
-/// Klimesch individual theta/alpha relative PSD, and Cohen (2014) 10-order
-/// median-filtered plateau-bandpass frequency sliding.
+#[cfg(test)]
 fn iaf_and_sliding_features(signal: &[f64], rate: f64) -> (f64, f64, f64, f64, f64) {
     iaf_and_sliding_features_range(signal, rate, 7.0, 14.0)
 }
 
+/// Computes IAF (restingIAF Savitzky-Golay + 1/f background PAF/CoG),
+/// Klimesch individual theta/alpha relative PSD, and Cohen (2014) 10-order
+/// median-filtered plateau-bandpass frequency sliding.
 fn iaf_and_sliding_features_range(
     signal: &[f64],
     rate: f64,

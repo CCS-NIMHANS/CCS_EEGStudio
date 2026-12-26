@@ -1,0 +1,629 @@
+{
+ "schema": "ccs-erp-group-protocol-v1",
+ "name": "ERP CORE (seven tasks)",
+ "sessions": [
+  {
+   "name": "MMN",
+   "epoch": [
+    -0.2,
+    0.8
+   ],
+   "baseline": [
+    -0.2,
+    0
+   ],
+   "practice_gap": 0,
+   "conditions": [
+    {
+     "name": "Standard",
+     "codes": [
+      "80"
+     ],
+     "delay_ms": 0
+    },
+    {
+     "name": "Deviant",
+     "codes": [
+      "70"
+     ],
+     "delay_ms": 0
+    }
+   ],
+   "comparisons": [
+    {
+     "name": "MMN",
+     "a": "Standard",
+     "b": "Deviant",
+     "components": [
+      {
+       "name": "MMN",
+       "window": [
+        0.125,
+        0.225
+       ],
+       "polarity": -1,
+       "roi": [
+        "FCz"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "N170",
+   "epoch": [
+    -0.2,
+    0.8
+   ],
+   "baseline": [
+    -0.2,
+    0
+   ],
+   "practice_gap": 0,
+   "conditions": [
+    {
+     "name": "Car",
+     "codes": [
+      "41",
+      "42",
+      "43",
+      "44",
+      "45",
+      "46",
+      "47",
+      "48",
+      "49",
+      "50",
+      "51",
+      "52",
+      "53",
+      "54",
+      "55",
+      "56",
+      "57",
+      "58",
+      "59",
+      "60",
+      "61",
+      "62",
+      "63",
+      "64",
+      "65",
+      "66",
+      "67",
+      "68",
+      "69",
+      "70",
+      "71",
+      "72",
+      "73",
+      "74",
+      "75",
+      "76",
+      "77",
+      "78",
+      "79",
+      "80"
+     ],
+     "delay_ms": 0,
+     "rule": {
+      "next": [
+       "201"
+      ],
+      "not_next": [
+       "202"
+      ],
+      "within_ms": [
+       200,
+       1000
+      ]
+     }
+    },
+    {
+     "name": "Face",
+     "codes": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8",
+      "9",
+      "10",
+      "11",
+      "12",
+      "13",
+      "14",
+      "15",
+      "16",
+      "17",
+      "18",
+      "19",
+      "20",
+      "21",
+      "22",
+      "23",
+      "24",
+      "25",
+      "26",
+      "27",
+      "28",
+      "29",
+      "30",
+      "31",
+      "32",
+      "33",
+      "34",
+      "35",
+      "36",
+      "37",
+      "38",
+      "39",
+      "40"
+     ],
+     "delay_ms": 0,
+     "rule": {
+      "next": [
+       "201"
+      ],
+      "not_next": [
+       "202"
+      ],
+      "within_ms": [
+       200,
+       1000
+      ]
+     }
+    }
+   ],
+   "comparisons": [
+    {
+     "name": "N170",
+     "a": "Car",
+     "b": "Face",
+     "components": [
+      {
+       "name": "N170",
+       "window": [
+        0.11,
+        0.15
+       ],
+       "polarity": -1,
+       "roi": [
+        "PO7",
+        "PO8"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "N2pc",
+   "epoch": [
+    -0.2,
+    0.8
+   ],
+   "baseline": [
+    -0.2,
+    0
+   ],
+   "practice_gap": 0,
+   "conditions": [
+    {
+     "name": "Ipsilateral",
+     "codes": [
+      "121",
+      "122",
+      "221",
+      "222"
+     ],
+     "delay_ms": 0,
+     "mirror_codes": [
+      "111",
+      "112",
+      "211",
+      "212"
+     ],
+     "rule": {
+      "next": [
+       "201"
+      ],
+      "not_next": [
+       "202"
+      ],
+      "within_ms": [
+       200,
+       1000
+      ]
+     }
+    },
+    {
+     "name": "Contralateral",
+     "codes": [
+      "111",
+      "112",
+      "211",
+      "212"
+     ],
+     "delay_ms": 0,
+     "mirror_codes": [
+      "121",
+      "122",
+      "221",
+      "222"
+     ],
+     "rule": {
+      "next": [
+       "201"
+      ],
+      "not_next": [
+       "202"
+      ],
+      "within_ms": [
+       200,
+       1000
+      ]
+     }
+    }
+   ],
+   "comparisons": [
+    {
+     "name": "N2pc",
+     "a": "Ipsilateral",
+     "b": "Contralateral",
+     "components": [
+      {
+       "name": "N2pc",
+       "window": [
+        0.2,
+        0.275
+       ],
+       "polarity": -1,
+       "roi": [
+        "PO8"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "N400",
+   "epoch": [
+    -0.2,
+    0.8
+   ],
+   "baseline": [
+    -0.2,
+    0
+   ],
+   "practice_gap": 0,
+   "conditions": [
+    {
+     "name": "Related target",
+     "codes": [
+      "211",
+      "212"
+     ],
+     "delay_ms": 0,
+     "rule": {
+      "next": [
+       "201"
+      ],
+      "not_next": [
+       "202"
+      ],
+      "within_ms": [
+       200,
+       1000
+      ]
+     }
+    },
+    {
+     "name": "Unrelated target",
+     "codes": [
+      "221",
+      "222"
+     ],
+     "delay_ms": 0,
+     "rule": {
+      "next": [
+       "201"
+      ],
+      "not_next": [
+       "202"
+      ],
+      "within_ms": [
+       200,
+       1000
+      ]
+     }
+    }
+   ],
+   "comparisons": [
+    {
+     "name": "N400",
+     "a": "Related target",
+     "b": "Unrelated target",
+     "components": [
+      {
+       "name": "N400",
+       "window": [
+        0.3,
+        0.5
+       ],
+       "polarity": -1,
+       "roi": [
+        "CPz",
+        "Cz"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "P3",
+   "epoch": [
+    -0.2,
+    0.8
+   ],
+   "baseline": [
+    -0.2,
+    0
+   ],
+   "practice_gap": 0,
+   "conditions": [
+    {
+     "name": "Non-target",
+     "codes": [
+      "12",
+      "13",
+      "14",
+      "15",
+      "21",
+      "23",
+      "24",
+      "25",
+      "31",
+      "32",
+      "34",
+      "35",
+      "41",
+      "42",
+      "43",
+      "45",
+      "51",
+      "52",
+      "53",
+      "54"
+     ],
+     "delay_ms": 0,
+     "rule": {
+      "next": [
+       "201"
+      ],
+      "not_next": [
+       "202"
+      ],
+      "within_ms": [
+       200,
+       1000
+      ]
+     }
+    },
+    {
+     "name": "Target",
+     "codes": [
+      "11",
+      "22",
+      "33",
+      "44",
+      "55"
+     ],
+     "delay_ms": 0,
+     "rule": {
+      "next": [
+       "201"
+      ],
+      "not_next": [
+       "202"
+      ],
+      "within_ms": [
+       200,
+       1000
+      ]
+     }
+    }
+   ],
+   "comparisons": [
+    {
+     "name": "P3",
+     "a": "Non-target",
+     "b": "Target",
+     "components": [
+      {
+       "name": "P3",
+       "window": [
+        0.3,
+        0.6
+       ],
+       "polarity": 1,
+       "roi": [
+        "Pz"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "LRP",
+   "epoch": [
+    -0.8,
+    0.2
+   ],
+   "baseline": [
+    -0.8,
+    -0.6
+   ],
+   "practice_gap": 0,
+   "conditions": [
+    {
+     "name": "Ipsilateral",
+     "codes": [
+      "212",
+      "222"
+     ],
+     "delay_ms": 0,
+     "mirror_codes": [
+      "111",
+      "121"
+     ],
+     "rule": {
+      "previous": [
+       "11",
+       "12",
+       "21",
+       "22"
+      ],
+      "within_ms": [
+       200,
+       1000
+      ]
+     }
+    },
+    {
+     "name": "Contralateral",
+     "codes": [
+      "111",
+      "121"
+     ],
+     "delay_ms": 0,
+     "mirror_codes": [
+      "212",
+      "222"
+     ],
+     "rule": {
+      "previous": [
+       "11",
+       "12",
+       "21",
+       "22"
+      ],
+      "within_ms": [
+       200,
+       1000
+      ]
+     }
+    }
+   ],
+   "comparisons": [
+    {
+     "name": "LRP",
+     "a": "Ipsilateral",
+     "b": "Contralateral",
+     "components": [
+      {
+       "name": "LRP",
+       "window": [
+        -0.1,
+        0
+       ],
+       "polarity": -1,
+       "roi": [
+        "C4"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ERN",
+   "epoch": [
+    -0.6,
+    0.4
+   ],
+   "baseline": [
+    -0.4,
+    -0.2
+   ],
+   "practice_gap": 0,
+   "conditions": [
+    {
+     "name": "Correct response",
+     "codes": [
+      "111",
+      "121",
+      "212",
+      "222"
+     ],
+     "delay_ms": 0,
+     "rule": {
+      "previous": [
+       "11",
+       "12",
+       "21",
+       "22"
+      ],
+      "within_ms": [
+       200,
+       1000
+      ]
+     }
+    },
+    {
+     "name": "Error response",
+     "codes": [
+      "112",
+      "122",
+      "211",
+      "221"
+     ],
+     "delay_ms": 0,
+     "rule": {
+      "previous": [
+       "11",
+       "12",
+       "21",
+       "22"
+      ],
+      "within_ms": [
+       200,
+       1000
+      ]
+     }
+    }
+   ],
+   "comparisons": [
+    {
+     "name": "ERN",
+     "a": "Correct response",
+     "b": "Error response",
+     "components": [
+      {
+       "name": "ERN",
+       "window": [
+        0,
+        0.1
+       ],
+       "polarity": -1,
+       "roi": [
+        "FCz"
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "cleaning": {
+  "raw_input": false,
+  "reject_uv": 0
+ }
+}

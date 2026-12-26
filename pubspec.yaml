@@ -28,6 +28,8 @@ dev_dependencies:
 flutter:
   assets:
     - assets/group_stats.py
+    - assets/erp_group_protocols/emoangel.json
+    - assets/erp_group_protocols/erp_core.json
     - assets/erp_factorial_models.py
     - assets/erp_group_figures.py
     - assets/source_regions.json
