@@ -260,7 +260,7 @@ fn stage_outputs(outdir: &Path, r: &StageResult) -> Result<(), String> {
 /// ICA step 2 end to end. Case: `fit.f64` (nbchan x pnts, data for ICA), `data.f64` target, meta (+options).
 pub fn cmd_ica2(indir: &Path, outdir: &Path) -> Result<(), String> {
     let meta = read_json(&indir.join("meta.json"))?;
-    // `data.f64` (the target EEG) may be longer than `fit.f64` (ASR removed samples before ICA): `ntarget` = its #samples
+    // `data.f64` (the target EEG) may be longer than `fit.f64` (when fit-copy windows were excluded before ICA): `ntarget` = its #samples
     let mut tmeta = meta.clone();
     if let Some(nt) = ji(&meta, "ntarget") {
         tmeta["pnts"] = json!(nt);
@@ -363,7 +363,7 @@ pub fn cmd_blink(indir: &Path, outdir: &Path) -> Result<(), String> {
     std::fs::write(outdir.join("events.json"), json!({ "events": ev }).to_string()).map_err(|e| e.to_string())
 }
 
-/// `studio`: end-to-end `studio::clean_ica` on one case: `meta.json {nchan,pnts,srate,method,fit_asr,seed,chanlocs:[{label,theta,radius}]}`
+/// `studio`: end-to-end `studio::clean_ica` on one case: `meta.json {nchan,pnts,srate,method,fit_exclude_high_amp,seed,chanlocs:[{label,theta,radius}]}`
 /// + `data.f64` (target) [+ `hp.f64`].  Writes `clean.f64` and `report.json`.
 pub fn cmd_studio(indir: &Path, outdir: &Path) -> Result<(), String> {
     use crate::studio::*;

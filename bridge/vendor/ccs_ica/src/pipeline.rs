@@ -5,7 +5,7 @@
 //! * `ica2_other` (`pop_runica` + `pop_iclabel` + `accs_autoICAremoval.m`): ICA on the cleaned continuous data,
 //!   ICLabel, dynamic threshold on Muscle / Line Noise / Channel Noise, projection removal.
 //!
-//! Blink detection, epoching, high-pass filtering and ASR are upstream preprocessing steps that are *inputs*
+//! Blink detection, epoching, high-pass filtering and fit-window screening are upstream preprocessing steps that are *inputs*
 //! here (they are not part of the ICA/ICLabel stage).
 
 use crate::autoremove::*;
@@ -84,7 +84,7 @@ fn attach(eeg: &mut Eeg, ica: &IcaResult) {
     eeg.icachansind = ica.icachansind.clone();
 }
 
-/// ICA step 2.  `fit_data` is `tempEEG.data` (high-passed, ASR-cleaned, interpolated); `target` is `EEG` (the data
+/// ICA step 2.  `fit_data` is the screened 1 Hz high-passed fit copy; `target` is `EEG` (the data
 /// the weights are attached to, ICLabel is evaluated on and which is finally cleaned).
 pub fn ica2_other(
     fit_data: &Mat,

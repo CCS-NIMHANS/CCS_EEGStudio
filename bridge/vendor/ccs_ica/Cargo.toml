@@ -2,7 +2,7 @@
 name = "ccs_ica"
 version = "0.1.0"
 edition = "2021"
-description = "Vendored from ccs_toolbox/rust_ica: EEGLAB runica/Picard ICA, ICLabel, blink detection and clean_rawdata ASR (parity-validated against MATLAB)"
+description = "EEGLAB runica/Picard ICA, ICLabel, blink detection, and BSS-CCA muscle cleaning for CCS EEG Studio"
 publish = false
 autobins = false
 

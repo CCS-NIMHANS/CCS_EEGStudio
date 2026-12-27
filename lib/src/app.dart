@@ -2422,7 +2422,7 @@ class _FeatureHomeState extends State<FeatureHome>
         content: Text(
           '${unlocated.length} channel(s) have no standard 10-05 scalp location:\n\n'
           '${unlocated.join(', ')}\n\n'
-          'Keeping non-EEG channels during ICA or GEDAI can prevent spatial leadfield cleaning. Exclude them from EEG preprocessing?',
+          'Keeping non-EEG channels during ICA or interpolation can degrade spatial cleaning. Exclude them from EEG preprocessing?',
         ),
         actions: [
           TextButton(
@@ -11436,7 +11436,6 @@ class _FeatureHomeState extends State<FeatureHome>
   bool _hasParameterSettings(String label) => [
     'Bandpass + notch filter',
     'Bad channel detection',
-    'GEDAI denoising',
     'Interpolate bad channels',
     'PSD band power',
     'Individual Alpha (IAF, Ind. Alpha & Theta)',
@@ -11483,7 +11482,6 @@ class _FeatureHomeState extends State<FeatureHome>
                             [
                               'Bandpass + notch filter',
                               'Bad channel detection',
-                              'GEDAI denoising',
                               'Interpolate bad channels',
                             ].contains(text)
                             ? 'Preprocessing'
@@ -11494,7 +11492,6 @@ class _FeatureHomeState extends State<FeatureHome>
                           stage,
                           section: switch (text) {
                             'Bandpass + notch filter' => 'Filter',
-                            'GEDAI denoising' => 'GEDAI',
                             'PSD band power' => 'PSD',
                             'Individual Alpha (IAF, Ind. Alpha & Theta)' => 'IAF',
                             'FOOOF / specparam' => 'FOOOF',

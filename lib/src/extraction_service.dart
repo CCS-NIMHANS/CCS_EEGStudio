@@ -500,7 +500,7 @@ class ExtractionService {
     emit(0, 'Preparing input…');
     final executable = _enginePath ?? ExtractionService.findEngine();
     // Stimulus-locked epochs: pick the events from the raw markers here; the
-    // engine cuts them after filtering and before GEDAI. Interval selections
+    // engine cuts them after filtering and before bad-channel / interpolation stages. Interval selections
     // then filter events instead of removing samples (which would shift the
     // event times).
     Map<String, dynamic>? stimJson;

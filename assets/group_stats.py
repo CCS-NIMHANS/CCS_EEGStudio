@@ -441,7 +441,7 @@ def prepare_eeg_table(df, metadata_path=None, metadata_key=None, include_non_eeg
             + [c for c in ("epoch_condition", "condition", "Condition", "component", "Component") if c in df.columns]
             + (["Chan"] if "Chan" in df.columns else [])
         )
-        ignored = {"Epoch", "Bin", "Start_s", "End_s", "EpochStart_s", "EpochEnd_s", "bin_idx", "bin_start_s", "bin_end_s", "epoch_label", "mode", "epoch_start_s", "epoch_end_s", "dfa_fei_window_s", "dfa_fei_context_start_s", "dfa_fei_context_end_s", "event_markers", "connectivity_settings"}
+        ignored = {"Epoch", "Bin", "Start_s", "End_s", "EpochStart_s", "EpochEnd_s", "bin_idx", "bin_start_s", "bin_end_s", "epoch_label", "mode", "epoch_start_s", "epoch_end_s", "dfa_window_s", "dfa_context_start_s", "dfa_context_end_s", "dfa_fei_window_s", "dfa_fei_context_start_s", "dfa_fei_context_end_s", "event_markers", "connectivity_settings"}
         metrics = [c for c in df.columns if c not in ignored and is_feature_metric_column(c)]
         if not metrics:
             raise ValueError("No EEG feature columns found")
@@ -637,7 +637,7 @@ def detect_columns(df: pd.DataFrame) -> dict[str, Any]:
             continue
         if cl in ("session", "sessn", "sl.no.", "sno", "index"):
             continue
-        if c in (subject_id, group_col, subgroup_col, "source_file", "source_path", "filename", "file", "Chan", "Epoch", "Bin", "Start_s", "End_s", "subjid", "sessn", "condn", "bin_idx", "bin_start_s", "bin_end_s", "epoch_start_s", "epoch_end_s", "window_start_ms", "window_end_ms", "polarity", "n_trials", "dfa_fei_window_s", "dfa_fei_context_start_s", "dfa_fei_context_end_s", "event_markers", "connectivity_settings"):
+        if c in (subject_id, group_col, subgroup_col, "source_file", "source_path", "filename", "file", "Chan", "Epoch", "Bin", "Start_s", "End_s", "subjid", "sessn", "condn", "bin_idx", "bin_start_s", "bin_end_s", "epoch_start_s", "epoch_end_s", "window_start_ms", "window_end_ms", "polarity", "n_trials", "dfa_window_s", "dfa_context_start_s", "dfa_context_end_s", "dfa_fei_window_s", "dfa_fei_context_start_s", "dfa_fei_context_end_s", "event_markers", "connectivity_settings"):
             continue
         if c in covariates:
             continue
@@ -721,10 +721,10 @@ def categorize_metrics(metrics: list[str]) -> dict[str, list[str]]:
             categories.setdefault("ERP component measurements",[]).append(m)
             continue
         if ml.endswith(('_dfa_short','_fei_short')):
-            categories.setdefault('Exploratory short-scale DFA / fE:I',[]).append(m)
+            categories.setdefault('Exploratory short-scale DFA',[]).append(m)
             continue
         if ml.endswith(('_dfa','_fei')):
-            categories.setdefault('Amplitude-envelope DFA / fE:I',[]).append(m)
+            categories.setdefault('Amplitude-envelope DFA',[]).append(m)
             continue
         if "cap_" in ml or ml.startswith("cap") or "cyclic" in ml:
             categories["CAP (Cyclic Alternating Pattern)"].append(m)
