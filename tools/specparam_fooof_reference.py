@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """FOOOF/specparam reference helper.
 
-This uses the local `/Users/username/Code/Python_misc/fooof-main` checkout and
-emits CCS-compatible FOOOF columns for a JSON payload:
+This uses an installed `specparam` package (or a checkout pointed to by
+`FOOOF_DIR`) and emits CCS-compatible FOOOF columns for a JSON payload:
 
 {
   "sfreq": 1000.0,
@@ -27,8 +27,9 @@ import numpy as np
 from scipy import integrate
 from scipy.signal import welch
 
-FOOOF_MAIN = Path("/Users/username/Code/Python_misc/fooof-main")
-sys.path.insert(0, str(FOOOF_MAIN))
+fooof_dir = os.environ.get("FOOOF_DIR")
+if fooof_dir:
+    sys.path.insert(0, fooof_dir)
 
 from specparam.models import SpectralModel  # noqa: E402
 

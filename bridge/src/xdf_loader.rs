@@ -572,12 +572,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_load_personj_personi() {
-        let p = Path::new("/data/example/sub-P001_ses-S001_task-Default_run-001_eeg.xdf");
+    fn test_load_xdf_multi_channel_fixture() {
+        let Ok(root) = std::env::var("CCS_TEST_DATA") else {
+            return;
+        };
+        let p = Path::new(&root).join("xdf_fixture_1.xdf");
         if !p.exists() {
             return;
         }
-        let res = load_xdf(p).expect("Failed to load personi XDF");
+        let res = load_xdf(&p).expect("Failed to load XDF fixture");
         assert_eq!(res.recording.channels.len(), 36);
         assert!(res.recording.rate > 249.0 && res.recording.rate < 251.0);
         assert_eq!(res.recording.labels[0], "Fp1");
@@ -586,12 +589,15 @@ mod tests {
     }
 
     #[test]
-    fn test_load_personj_personh_and_normalize() {
-        let p = Path::new("/data/example/sub-P001_ses-S001_task-Default_run-001_eeg.xdf");
+    fn test_load_xdf_normalize_fixture() {
+        let Ok(root) = std::env::var("CCS_TEST_DATA") else {
+            return;
+        };
+        let p = Path::new(&root).join("xdf_fixture_2.xdf");
         if !p.exists() {
             return;
         }
-        let res = load_xdf(p).expect("Failed to load personh XDF");
+        let res = load_xdf(&p).expect("Failed to load XDF fixture");
         assert_eq!(res.recording.channels.len(), 35);
         // Generic channels 1..32 should be normalized to standard 10-20
         assert_eq!(res.recording.labels[0], "Fp1");

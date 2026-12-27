@@ -7,9 +7,8 @@ import 'package:ccs_eeg_app/src/models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-const _epo =
-    '/data/example/'
-    '2_Pilot_Study_01.01.2026_EM_MMN_VR-epo_clean.ccseeg.json';
+final _testData = Platform.environment['CCS_TEST_DATA'] ?? '';
+final _epo = '$_testData/sample-epo_clean.ccseeg.json';
 
 void main() {
   testWidgets('ERP view lays out without overflow', (tester) async {
@@ -36,7 +35,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: ThemeData.dark(),
-          home: const Scaffold(body: ErpAnalysisView(extraFiles: [_epo])),
+          home: Scaffold(body: ErpAnalysisView(extraFiles: [_epo])),
         ),
       );
       await tester.runAsync(() => Future.delayed(const Duration(seconds: 4)));

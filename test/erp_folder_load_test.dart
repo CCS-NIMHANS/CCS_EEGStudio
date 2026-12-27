@@ -90,8 +90,8 @@ void main() {
   });
 
   test('loads a bounded sample of real recordings via loadErpFolderInWorker', () async {
-    final dirPath = Platform.environment['CCS_ERP_TEST_FOLDER'] ??
-        '/data/example/TestBin_20261119';
+    final dirPath = Platform.environment['CCS_TEST_DATA'] ?? '';
+    if (dirPath.isEmpty) return;
     final dir = Directory(dirPath);
     if (!dir.existsSync()) return;
     final entries = await dir

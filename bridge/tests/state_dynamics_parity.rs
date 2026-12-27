@@ -3,7 +3,11 @@ use std::path::Path;
 
 #[test]
 fn test_state_dynamics_parity() {
-    let dir = Path::new("/data/example/Analysis_v01");
+    let Ok(root) = std::env::var("CCS_TEST_DATA") else {
+        eprintln!("CCS_TEST_DATA not set, skipping parity test");
+        return;
+    };
+    let dir = Path::new(&root);
     if !dir.exists() {
         eprintln!("Feature directory not found, skipping parity test");
         return;

@@ -11,10 +11,14 @@ void main() {
   test(
     'isolate preprocessing stages on the supplied ERN recording',
     () async {
-      const source =
-          '/data/example/39_ERN_cleaned.edf';
-      const side =
-          '/data/example/39_ERN_cleaned-epo_clean.ccseeg.json.preprocessing.json';
+      final base = Platform.environment['CCS_TEST_DATA'] ?? '';
+      final source = '$base/ERP_CORE_EDFformat/ERN/39_ERN_cleaned.edf';
+      final side =
+          '$base/39_ERN_cleaned-epo_clean.ccseeg.json.preprocessing.json';
+      if (base.isEmpty || !File(source).existsSync() || !File(side).existsSync()) {
+        markTestSkipped('Set CCS_TEST_DATA to the ERP CORE directory');
+        return;
+      }
       final provenance = jsonDecode(await File(side).readAsString()) as Map;
       expect(provenance['source_path'], source);
       final saved = Map<String, dynamic>.from(

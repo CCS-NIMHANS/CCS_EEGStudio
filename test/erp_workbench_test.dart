@@ -33,8 +33,9 @@ void main() {
     },
   );
   test('raw EDF loading exposes ERP CORE sidecar markers', () {
-    final p =
-        '/data/example/1_MMN_cleaned.edf';
+    final base = Platform.environment['CCS_TEST_DATA'] ?? '';
+    if (base.isEmpty) return;
+    final p = '$base/ERP_CORE_EDFformat/MMN/1_MMN_cleaned.edf';
     if (!File(p).existsSync()) return;
     final raw = EdfLoader().load(p);
     expect(raw.markers.length, 1002);

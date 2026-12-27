@@ -7,8 +7,8 @@ import 'package:ccs_eeg_app/src/recording_transform.dart';
 import 'package:ccs_eeg_app/src/erp/workbench_service.dart';
 
 void main() {
-  const source =
-      '/data/example/39_ERN_cleaned.edf';
+  final testData = Platform.environment['CCS_TEST_DATA'] ?? '';
+  final source = '$testData/ERP_CORE_EDFformat/ERN/39_ERN_cleaned.edf';
   test(
     'epoch-only preserves supplied cleaned ERP CORE ERN without extra cleaning',
     () async {

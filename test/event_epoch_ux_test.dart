@@ -117,9 +117,10 @@ void main() {
       final font = FontLoader('DejaVuSans')
         ..addFont(rootBundle.load('assets/fonts/DejaVuSans.ttf'));
       await font.load();
-      const path =
-          '/data/example/39_ERN_cleaned.edf';
-      final loaded = File(path).existsSync() ? EdfLoader().load(path) : null;
+      final base = Platform.environment['CCS_TEST_DATA'] ?? '';
+      final path = '$base/ERP_CORE_EDFformat/ERN/39_ERN_cleaned.edf';
+      final loaded =
+          base.isNotEmpty && File(path).existsSync() ? EdfLoader().load(path) : null;
       final rec = loaded != null
           ? EegRecording(
               path: path,

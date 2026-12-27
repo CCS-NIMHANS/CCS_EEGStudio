@@ -18,18 +18,20 @@ import 'package:ccs_eeg_app/src/recording_loader.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-const _study = '/data/example/PilotStudy';
+final _study = Platform.environment['CCS_TEST_DATA'] ?? '';
 
-final _cases = [
-  (
-    '$_study/20260101/RawData/2_Pilot_Study_01.01.2026_EM_MMN_VR.vhdr',
-    '$_study/20260101/Figures_TopoStats_Dart/erp_pipeline',
-  ),
-  (
-    '$_study/20260103/RawData/2_Pilot_Study_01.01.2026_Meditation.vhdr',
-    '$_study/20260103/Analysis_20260103/ERP',
-  ),
-];
+final _cases = _study.isEmpty
+    ? <(String, String)>[]
+    : [
+        (
+          '$_study/raw_session_1.vhdr',
+          '$_study/out_session_1',
+        ),
+        (
+          '$_study/raw_session_2.vhdr',
+          '$_study/out_session_2',
+        ),
+      ];
 
 Future<void> _fonts() async {
   final f = FontLoader('DejaVuSans')

@@ -54,14 +54,14 @@ void main() {
     expect(aligned.interceptBS, closeTo(12.5, 1e-3));
   });
 
-  test('ANGEL PsychoPy alignment achieves full numerical parity with align_angel_edf_markers.py', () async {
-    const baseDir = '/data/example/Pre Processed Data';
-    final edfFile = File('$baseDir/SYNTH001_1-1+_prepared_eeg_mapped_clean.edf');
-    final markersFile = File('$baseDir/angel_personf_m_pre_28_11_1_20260101_000000_markers.csv');
-    final trialsFile = File('$baseDir/angel_personf_m_pre_28_11_1_20260101_000000.csv');
+  test('PsychoPy marker alignment achieves numerical parity on optional fixture', () async {
+    final baseDir = Platform.environment['CCS_TEST_DATA'] ?? '';
+    final edfFile = File('$baseDir/marker_fixture.edf');
+    final markersFile = File('$baseDir/marker_fixture_markers.csv');
+    final trialsFile = File('$baseDir/marker_fixture_trials.csv');
 
-    if (!edfFile.existsSync() || !markersFile.existsSync() || !trialsFile.existsSync()) {
-      markTestSkipped('PersonO_DST reference dataset not present on this machine.');
+    if (baseDir.isEmpty || !edfFile.existsSync() || !markersFile.existsSync() || !trialsFile.existsSync()) {
+      markTestSkipped('Set CCS_TEST_DATA to run optional marker alignment test.');
       return;
     }
 

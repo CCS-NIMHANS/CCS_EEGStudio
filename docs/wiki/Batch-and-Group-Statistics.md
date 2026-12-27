@@ -13,9 +13,9 @@ flowchart LR
   B3 --> B4["Stage 4: Plots & Group Stats<br/>Participant labels, LMM / GLM, eTFCE"]
 ```
 
-| Batch Pipeline Configuration | Live Batch Progress & File Status |
-| :---: | :---: |
-| ![Batch Analysis Pipeline](../../screenshots/batch_analysis.png) | ![Batch Progress](../../screenshots/batch_progress.png) |
+| Batch Pipeline Configuration |
+| :---: |
+| ![Batch Analysis Pipeline](../../screenshots/batch_analysis.png) |
 
 ---
 

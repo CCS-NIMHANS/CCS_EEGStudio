@@ -5,10 +5,9 @@ import 'package:ccs_eeg_app/src/recording_loader.dart';
 import 'package:ccs_eeg_app/src/report/feature_report.dart';
 
 void main() {
-  const csv =
-      '/data/example/sub-PC001_ses-01_task-meditation_Clean-ft.features.csv';
-  const mat =
-      '/data/example/sub-PC001_ses-01_task-meditation_Clean-ft.mat';
+  final testData = Platform.environment['CCS_TEST_DATA'] ?? '';
+  final csv = '$testData/sub-PC001_ses-01_task-meditation_Clean-ft.features.csv';
+  final mat = '$testData/sub-PC001_ses-01_task-meditation_Clean-ft.mat';
   testWidgets(
     'compact report for 64-channel FieldTrip input',
     (tester) async {
@@ -29,6 +28,6 @@ void main() {
         );
       });
     },
-    skip: !File(csv).existsSync() || !File(mat).existsSync(),
+    skip: testData.isEmpty || !File(csv).existsSync() || !File(mat).existsSync(),
   );
 }

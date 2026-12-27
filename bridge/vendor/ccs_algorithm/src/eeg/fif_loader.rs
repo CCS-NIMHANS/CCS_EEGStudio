@@ -198,11 +198,14 @@ mod tests {
 
     #[test]
     fn test_load_fif_real_file() {
-        let path = Path::new("/data/example/S_1_PRE_TASK_P300_epo.fif");
+        let Ok(root) = std::env::var("CCS_TEST_DATA") else {
+            return;
+        };
+        let path = Path::new(&root).join("sample_epo.fif");
         if !path.exists() {
             return;
         }
-        let rec = load_fif(path).unwrap();
+        let rec = load_fif(&path).unwrap();
         assert_eq!(rec.rate, 1000.0);
         assert_eq!(rec.labels.len(), 65);
         assert_eq!(rec.source_epoch_samples, Some(2001));

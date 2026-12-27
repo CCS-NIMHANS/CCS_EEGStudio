@@ -169,12 +169,11 @@ void main() {
     }
   });
 
-  test('Pure-Dart engine handles real 93 MB Sub03_TKG03 Meditation CSV quickly without crash', () async {
-    const p1 =
-        '/data/example/Sub03_TKG03_1_Pilot_Study_01.01.2026_PreMedRest_clean.features.csv';
-    const p2 =
-        '/data/example/Sub03_TKG03_2_Pilot_Study_01.01.2026_Meditation_clean.features.csv';
-    if (!File(p1).existsSync() || !File(p2).existsSync()) {
+  test('Pure-Dart engine handles large multi-session feature CSV fixture when CCS_TEST_DATA is set', () async {
+    final base = Platform.environment['CCS_TEST_DATA'] ?? '';
+    final p1 = '$base/session_1.features.csv';
+    final p2 = '$base/session_2.features.csv';
+    if (base.isEmpty || !File(p1).existsSync() || !File(p2).existsSync()) {
       return;
     }
 
@@ -213,12 +212,11 @@ void main() {
     }
   });
 
-  test('Rust parseFeatureCsvsViaRustSync parses real 93 MB Sub03_TKG03 CSV + events quickly', () async {
-    const p1 =
-        '/data/example/Sub03_TKG03_1_Pilot_Study_01.01.2026_PreMedRest_clean.features.csv';
-    const p2 =
-        '/data/example/Sub03_TKG03_2_Pilot_Study_01.01.2026_Meditation_clean.features.csv';
-    if (!File(p1).existsSync() || !File(p2).existsSync()) {
+  test('Rust parseFeatureCsvsViaRustSync parses large feature CSV fixture when CCS_TEST_DATA is set', () async {
+    final base = Platform.environment['CCS_TEST_DATA'] ?? '';
+    final p1 = '$base/session_1.features.csv';
+    final p2 = '$base/session_2.features.csv';
+    if (base.isEmpty || !File(p1).existsSync() || !File(p2).existsSync()) {
       return;
     }
     final parsed = parseFeatureCsvsViaRustSync(
@@ -471,10 +469,11 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('Rust ML & TreeSHAP uses ALL 5 extraction windows as distinct features on PersonC/Testbin', () async {
-    const pRest = '/data/example/PersonC_02_PreTaskRestEC_20210412_clean.features.csv';
-    const pTask = '/data/example/PersonC_03_WMTask01_20210412_clean.features.csv';
-    if (!File(pRest).existsSync() || !File(pTask).existsSync()) {
+  test('Rust ML & TreeSHAP uses ALL extraction windows as distinct features when CCS_TEST_DATA is set', () async {
+    final base = Platform.environment['CCS_TEST_DATA'] ?? '';
+    final pRest = '$base/rest_mw.features.csv';
+    final pTask = '$base/task_mw.features.csv';
+    if (base.isEmpty || !File(pRest).existsSync() || !File(pTask).existsSync()) {
       return;
     }
 
@@ -524,8 +523,11 @@ void main() {
     }
   });
 
-  test('Rust ML & TreeSHAP runs 11-recording multi-window 500-perm PersonC/Testbin fast without 63% stall', () async {
-    const dirPath = '/data/example/Testbin';
+  test('Rust ML & TreeSHAP runs multi-window batch CSVs when CCS_TEST_DATA is set', () async {
+    final dirPath = Platform.environment['CCS_TEST_DATA'] ?? '';
+    if (dirPath.isEmpty) {
+      return;
+    }
     final dir = Directory(dirPath);
     if (!dir.existsSync()) {
       return;

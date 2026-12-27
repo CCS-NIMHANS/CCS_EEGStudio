@@ -4,8 +4,7 @@
 // Mirrors PlotFeatures_20260101.py using the real Study pilot data.
 //
 // Run with:
-//   cd /Users/username/Code/ActiveProjects/CCS_EEGStudio
-//   flutter test test/feature_plotter_test.dart --timeout 5m
+//   CCS_TEST_DATA=/path/to/features flutter test test/feature_plotter_test.dart --timeout 5m
 
 // ignore_for_file: avoid_print
 
@@ -33,9 +32,11 @@ void main() {
     'conn_wpli_Theta',
   ];
 
-  final dataDir = '/data/example/20260102';
-  final outDir = '/data/example/DartPlots';
+  final testData = Platform.environment['CCS_TEST_DATA'] ?? '';
+  final dataDir = testData;
+  final outDir = testData.isEmpty ? '' : '$testData/DartPlots';
   final fixtureAvailable =
+      testData.isNotEmpty &&
       Directory(dataDir).existsSync() &&
       Directory(dataDir).listSync().whereType<File>().any(
         (file) =>

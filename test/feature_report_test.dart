@@ -9,10 +9,9 @@ import 'package:ccs_eeg_app/src/topostats/topostats_batch.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-const _analysis =
-    '/data/example/Analysis_20260103';
-const _out =
-    '/data/example/Figures_TopoStats_Dart';
+final _testData = Platform.environment['CCS_TEST_DATA'] ?? '';
+final _analysis = _testData;
+final _out = _testData.isEmpty ? '' : '$_testData/Figures_TopoStats_Dart';
 
 Future<void> _loadFont() async {
   final f = FontLoader('DejaVuSans')
@@ -27,7 +26,7 @@ Future<void> _loadFont() async {
 }
 
 void main() {
-  final has = Directory(_analysis).existsSync();
+  final has = _analysis.isNotEmpty && Directory(_analysis).existsSync();
 
   testWidgets(
     'feature report PDF',
@@ -35,18 +34,18 @@ void main() {
       await tester.runAsync(() async {
         await _loadFont();
         Directory(_out).createSync(recursive: true);
-        const stem = '$_analysis/4_Pilot_Study_01.01.2026_Pre-Med_Rest_clean';
+        final stem = '$_analysis/sample_clean';
         final rec = await RecordingLoader().load('$stem.ccseeg.json');
         final sw = Stopwatch()..start();
         await writeFeatureReport(
-          outputPath: '$_out/Pre-Med_Rest_features_report.pdf',
+          outputPath: '$_out/sample_features_report.pdf',
           csvPath: '$stem.features.csv',
           recording: rec,
         );
         // ignore: avoid_print
         print(
           'report ${sw.elapsedMilliseconds} ms, '
-          '${File('$_out/Pre-Med_Rest_features_report.pdf').lengthSync()} bytes',
+          '${File('$_out/sample_features_report.pdf').lengthSync()} bytes',
         );
       });
     },

@@ -43,8 +43,12 @@ void main() {
     expect(ptsEgi256, hasLength(4));
   });
 
-  test('real COHORT015_TASK2.set locates all 129 channels and preprocesses fast with muscle cleaning', () async {
-    const setPath = '/data/example/COHORT015_TASK2.set';
+  test('129-ch EGI .set locates all 129 channels and preprocesses fast with muscle cleaning', () async {
+    final testData = Platform.environment['CCS_TEST_DATA'];
+    if (testData == null || testData.isEmpty) {
+      return;
+    }
+    final setPath = '$testData/sample_129ch.set';
     if (!File(setPath).existsSync()) {
       return;
     }
@@ -93,7 +97,7 @@ void main() {
         onProgress: (_, msg) => messages.add(msg),
       );
       sw.stop();
-      expect(sw.elapsed.inSeconds, lessThan(20), reason: 'COHORT015_TASK2.set took ${sw.elapsed}');
+      expect(sw.elapsed.inSeconds, lessThan(20), reason: '129-ch fixture took ${sw.elapsed}');
       expect(
         messages.any((m) => m.contains('skipped for epoched input')),
         isFalse,
@@ -107,9 +111,13 @@ void main() {
   });
 
   test('128-ch RapidCap datasets resolve all 128 channels (including F11/F12/FT11/FT12/CBZ)', () async {
-    const paths = [
-      '/data/example/sub-006_s02_2.set',
-      '/data/example/PersonG_H_E_201125_s01_1.set',
+    final testData = Platform.environment['CCS_TEST_DATA'];
+    if (testData == null || testData.isEmpty) {
+      return;
+    }
+    final paths = [
+      '$testData/rapidcap_1.set',
+      '$testData/rapidcap_2.set',
     ];
     for (final setPath in paths) {
       if (!File(setPath).existsSync()) continue;

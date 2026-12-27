@@ -192,9 +192,9 @@ void main() {
     expect(find.textContaining('2. Results & Figures (1)'), findsOneWidget);
   });
 
-  testWidgets('TopoStatsView opens real Sub03_TKG03 8-session CSV folder without sticking on Preparing', (tester) async {
-    const dirPath =
-        '/data/example/Analysis';
+  testWidgets('TopoStatsView opens multi-session CSV folder without sticking on Preparing', (tester) async {
+    final dirPath = Platform.environment['CCS_TEST_DATA'] ?? '';
+    if (dirPath.isEmpty) return;
     final dir = Directory(dirPath);
     if (!dir.existsSync()) return;
 
@@ -240,8 +240,9 @@ void main() {
     expect(find.text('No feature CSV yet — run Feature Extraction or pick files'), findsNothing);
   });
 
-  testWidgets('TopoStatsView switches features reliably on multi-window PersonC/Testbin (11 recordings)', (tester) async {
-    const dirPath = '/data/example/Testbin';
+  testWidgets('TopoStatsView switches features reliably on multi-window CSV folder', (tester) async {
+    final dirPath = Platform.environment['CCS_TEST_DATA'] ?? '';
+    if (dirPath.isEmpty) return;
     final dir = Directory(dirPath);
     if (!dir.existsSync()) return;
 

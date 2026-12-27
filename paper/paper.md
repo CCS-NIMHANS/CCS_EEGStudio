@@ -35,7 +35,7 @@ Electroencephalography (EEG) is a foundational non-invasive tool in cognitive ne
 
 CCS EEG Studio requires no local Python or MATLAB installation. Pre-compiled standalone installers for macOS, Windows, and Linux allow immediate deployment on clinical, shared institutional, and personal workstations without package-dependency friction.
 
-![The CCS EEG Studio main workspace showcasing multi-channel continuous EEG visualization, topographic scalp maps, and configurable processing pipelines.](figures/main_window.png){width=100%}
+<!-- Figure placeholder: retake figures/main_window.png from ERP CORE or simulated data before submission. -->
 
 # Statement of need
 

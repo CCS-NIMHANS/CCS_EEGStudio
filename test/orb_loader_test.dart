@@ -16,8 +16,8 @@ void main() {
       expect(rec.preview[0], [-1, -2]);
     });
 
-    const testPath =
-        '/data/example/Sub01_P0000000000000_Watching_Video_2026-06-28T20-52-28.778337.orb';
+    final testData = Platform.environment['CCS_TEST_DATA'] ?? '';
+    final testPath = '$testData/sample_orbit.orb';
     test(
       'successfully loads real timestamp-prefixed Orbit .orb files',
       () {
@@ -29,9 +29,9 @@ void main() {
         expect(recording.sampleCount, greaterThan(0));
         expect(recording.sampleRate, 250.0);
       },
-      skip: File(testPath).existsSync()
+      skip: testData.isNotEmpty && File(testPath).existsSync()
           ? false
-          : 'External Orbit fixture is unavailable',
+          : 'Set CCS_TEST_DATA to run optional Orbit fixture test',
     );
   });
 }

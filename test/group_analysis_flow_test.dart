@@ -54,8 +54,8 @@ void main() {
   });
 
   test('reads real Groups.xlsx without a Python Excel dependency', () async {
-    const base = '/data/example/Study_Analysis';
-    if (!await File('$base/Groups.xlsx').exists()) return;
+    final base = Platform.environment['CCS_TEST_DATA'] ?? '';
+    if (base.isEmpty || !await File('$base/Groups.xlsx').exists()) return;
     final dir = await Directory.systemTemp.createTemp('real_groups_');
     try {
       final path = await prepareGroupMetadataForPython('$base/Groups.xlsx', dir);

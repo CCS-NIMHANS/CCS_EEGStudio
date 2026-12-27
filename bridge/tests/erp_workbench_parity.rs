@@ -93,9 +93,10 @@ fn erp_core_profiles_encode_all_seven_tasks() {
 }
 #[test]
 fn sidecar_and_status_event_sequences_are_preserved() {
-    let root = std::path::Path::new(
-        "/data/example/ERP_CORE_EDFformat",
-    );
+    let Ok(base) = std::env::var("CCS_TEST_DATA") else {
+        return;
+    };
+    let root = std::path::PathBuf::from(base).join("ERP_CORE_EDFformat");
     if !root.exists() {
         return;
     }

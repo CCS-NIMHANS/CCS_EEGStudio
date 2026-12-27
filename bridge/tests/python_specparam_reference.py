@@ -6,7 +6,9 @@ import argparse
 from pathlib import Path
 import numpy as np
 
-sys.path.insert(0, "/Users/username/Code/Python_misc/fooof-main")
+fooof_dir = os.environ.get("FOOOF_DIR")
+if fooof_dir:
+    sys.path.insert(0, fooof_dir)
 from specparam import SpectralModel
 from specparam.bands import Bands
 

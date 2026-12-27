@@ -106,8 +106,8 @@ void main() {
   test(
     'continuous FieldTrip inspection and overlapping extraction retain full data',
     () async {
-      const path =
-          '/data/example/sub-PC001_ses-01_task-meditation_Clean-ft.mat';
+      final testData = Platform.environment['CCS_TEST_DATA'] ?? '';
+      final path = '$testData/sub-PC001_ses-01_task-meditation_Clean-ft.mat';
       final rec = await RecordingLoader().load(path);
       expect(rec.isEpoched, false);
       expect(rec.pointsPerEpoch, isNull);
@@ -141,8 +141,9 @@ void main() {
     },
     skip:
         !engine.existsSync() ||
+        (Platform.environment['CCS_TEST_DATA'] ?? '').isEmpty ||
         !File(
-          '/data/example/sub-PC001_ses-01_task-meditation_Clean-ft.mat',
+          '${Platform.environment['CCS_TEST_DATA']}/sub-PC001_ses-01_task-meditation_Clean-ft.mat',
         ).existsSync(),
   );
   test('Orbit input is handed to engine as portable data', () async {

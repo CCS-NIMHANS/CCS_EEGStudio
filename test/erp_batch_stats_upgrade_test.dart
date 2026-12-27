@@ -78,10 +78,10 @@ void main() {
       expect((m['cell_descriptives'] as Map), isNotEmpty);
     });
 
-    test('reads real Groups.xlsx if present on volume', () async {
-      const xlsxPath =
-          '/data/example/Groups.xlsx';
-      if (!File(xlsxPath).existsSync()) return;
+    test('reads real Groups.xlsx if present in CCS_TEST_DATA', () async {
+      final base = Platform.environment['CCS_TEST_DATA'] ?? '';
+      final xlsxPath = '$base/Groups.xlsx';
+      if (base.isEmpty || !File(xlsxPath).existsSync()) return;
       final parsed = await TabularSheetReader.read(xlsxPath);
       expect(parsed.headers, containsAll(['subject', 'Group']));
       expect(parsed.rows.length, greaterThan(100));

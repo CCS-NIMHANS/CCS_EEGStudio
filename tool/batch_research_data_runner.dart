@@ -12,8 +12,13 @@ import 'package:ccs_eeg_app/src/erp/output_naming.dart';
 void main() async {
   RecordingStorage.preferredFormat = RecordingFileFormat.edf;
 
-  const srcDir = '/data/example/STUDY_DATA';
-  const outDir = '/data/example/Analysis_20260104';
+  final testData = Platform.environment['CCS_TEST_DATA'] ?? '';
+  if (testData.isEmpty) {
+    stderr.writeln('Set CCS_TEST_DATA to the folder containing input EDFs.');
+    exit(1);
+  }
+  final srcDir = '$testData/input';
+  final outDir = '$testData/output';
 
   final dir = Directory(outDir);
   if (!dir.existsSync()) dir.createSync(recursive: true);

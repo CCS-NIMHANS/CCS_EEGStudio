@@ -1,7 +1,11 @@
 import numpy as np, mne, sys, glob, warnings
 warnings.filterwarnings('ignore'); mne.set_log_level('ERROR')
 sys.path.insert(0,'/tmp/conn'); import info_ref as I, graph_ref as G
-f=glob.glob('/root/mnt/Example_Data/*_clean.edf')+glob.glob(__import__('os').path.expanduser('~/mnt/Example_Data/*_clean.edf'))
+import os
+data_dir = sys.argv[1] if len(sys.argv) > 1 else os.environ.get('CCS_TEST_DATA', '')
+f = sorted(glob.glob(os.path.join(data_dir, '*_clean.edf'))) if data_dir else []
+if not f:
+    raise SystemExit('Pass an EDF directory or set CCS_TEST_DATA.')
 raw=mne.io.read_raw_edf(f[0],preload=True); print(f[0].split('/')[-1],len(raw.ch_names),'ch',raw.info['sfreq'],'Hz',round(raw.times[-1]),'s')
 raw.pick('eeg');
 bad=[c for c in ['FT10','TP10','F3','T7','P3','FC2'] if c in raw.ch_names]; raw.drop_channels(bad)

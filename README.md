@@ -70,11 +70,7 @@ Non-admin users can install/update per-user without `sudo` (see [Server Controls
 
 </details>
 
-<p align="center">
-  <img src="screenshots/preprocessing_demo.gif" width="900" alt="CCS EEG Studio Interactive Preprocessing Demo">
-  <br>
-  <sub><b>Interactive EEG Preprocessing Walkthrough:</b> Open Raw EDF → Filter &amp; Bad Channels → Auto ICA/ICLabel (39 blinks removed) → Muscle / ASR / GEDAI → Audit Logs → Side-by-Side QC (−84.1% RMS)</sub>
-</p>
+<!-- Retake interactive preprocessing demo GIF from ERP CORE or simulated data -->
 
 ---
 
@@ -275,13 +271,13 @@ flowchart LR
 | :---: | :---: |
 | ![Main Window](screenshots/main.png) | ![Channel Selection](screenshots/channel_selection.png) |
 
-| Preprocessing Options | Feature Extraction & State Dynamics |
-| :---: | :---: |
-| ![Preprocessing Options](screenshots/preprocessing_options.png) | ![Feature Plots](screenshots/eeg_feature_plots.png) |
+| Preprocessing Options |
+| :---: |
+| ![Preprocessing Options](screenshots/preprocessing_options.png) |
 
-| Batch Analysis Pipeline | Live Batch Progress |
-| :---: | :---: |
-| ![Batch Analysis Pipeline](screenshots/batch_analysis.png) | ![Batch Progress](screenshots/batch_progress.png) |
+| Batch Analysis Pipeline |
+| :---: |
+| ![Batch Analysis Pipeline](screenshots/batch_analysis.png) |
 
 | ERPimage (Grouped Events + Topo) | Butterfly Plot + Separate GFP |
 | :---: | :---: |

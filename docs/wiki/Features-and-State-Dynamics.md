@@ -18,9 +18,9 @@ flowchart LR
 
 ## Feature Extraction & Interactive Plots
 
-| Feature Families | Time-Aligned Feature Plots & State Dynamics |
-| :---: | :---: |
-| ![Feature Extraction Options](../../screenshots/feature_extraction_options.png) | ![EEG Feature Plots](../../screenshots/eeg_feature_plots.png) |
+| Feature Families |
+| :---: |
+| ![Feature Extraction Options](../../screenshots/feature_extraction_options.png) |
 
 | Family | Computed Metrics |
 | :--- | :--- |
