@@ -84,11 +84,10 @@ void main() {
       );
       final cfg = AnalysisConfig()
         ..filter = false
-        ..gedai = false
         ..badChannels = false
         ..interpolate = false
         ..downsample = false
-        ..epochBeforeGedai = true;
+        ..epochBeforeOutput = true;
       final saved = await ExtractionService().preprocess(
         recording: rec,
         outputPath: '${dir.path}/clean.ccseeg.json',
@@ -159,9 +158,8 @@ void main() {
       ..downsample = false
       ..filter = false
       ..badChannels = false
-      ..gedai = false
       ..interpolate = false
-      ..epochBeforeGedai = false
+      ..epochBeforeOutput = false
       ..featureReferenceMode = 'none'
       ..fooof = false
       ..irasa = false
@@ -215,9 +213,8 @@ void main() {
         ..downsample = false
         ..filter = false
         ..badChannels = false
-        ..gedai = false
         ..interpolate = false
-        ..epochBeforeGedai = true;
+        ..epochBeforeOutput = true;
       final out = await ExtractionService().preprocess(
         recording: rec,
         outputPath: '${dir.path}/arbitrary_name.ccseeg.json',

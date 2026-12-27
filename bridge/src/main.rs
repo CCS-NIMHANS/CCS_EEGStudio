@@ -775,12 +775,12 @@ fn main() -> Result<(), String> {
             total_epochs,
         )?
     };
-    if !job.options.dfa_fei_window_seconds.is_finite() || job.options.dfa_fei_window_seconds < 0.0 {
-        return Err("DFA/fE:I context must be zero (epoch only) or a positive duration".into());
+    if !job.options.dfa_window_seconds.is_finite() || job.options.dfa_window_seconds < 0.0 {
+        return Err("DFA context must be zero (epoch only) or a positive duration".into());
     }
     let requested_context =
-        if !job.options.dfa_fei_short_epoch && job.options.dfa_fei_window_seconds > 0.0 {
-            (job.options.dfa_fei_window_seconds * recording.rate).round() as usize
+        if !job.options.dfa_short_epoch && job.options.dfa_window_seconds > 0.0 {
+            (job.options.dfa_window_seconds * recording.rate).round() as usize
         } else {
             epoch_samples
         };
@@ -933,7 +933,7 @@ fn main() -> Result<(), String> {
         &job.options.mode,
         &epoch_onsets,
         epoch_samples as f64 / recording.rate,
-        if job.options.dfa_fei {
+        if job.options.dfa {
             &context_times
         } else {
             &[]
@@ -1654,17 +1654,16 @@ fn features(x: &[f32], rate: f64, o: &Options, dfa_context: &[f32]) -> Vec<f64> 
             o.advanced_parameters.acw_fraction,
         ));
     }
-    if o.dfa_fei {
+    if o.dfa {
         let bands = psd_bands(o);
         let context: Vec<f64> = dfa_context.iter().map(|&v| v as f64).collect();
-        let values = if o.dfa_fei_short_epoch {
-            dfa_fei::all_short(&context, rate, &bands)
+        let values = if o.dfa_short_epoch {
+            dfa::all_short(&context, rate, &bands)
         } else {
-            dfa_fei::all(&context, rate, &bands)
+            dfa::all(&context, rate, &bands)
         };
         for band in &bands {
             out.push(values[&format!("{}_DFA", band.2)]);
-            out.push(values[&format!("{}_fEI", band.2)]);
         }
     }
     out
@@ -1738,17 +1737,12 @@ fn columns(o: &Options) -> Vec<String> {
     if o.acw {
         c.push("ACW".into());
     }
-    if o.dfa_fei {
+    if o.dfa {
         for band in psd_bands(o) {
             c.push(format!(
                 "{}_DFA{}",
                 band.2,
-                if o.dfa_fei_short_epoch { "_short" } else { "" }
-            ));
-            c.push(format!(
-                "{}_fEI{}",
-                band.2,
-                if o.dfa_fei_short_epoch { "_short" } else { "" }
+                if o.dfa_short_epoch { "_short" } else { "" }
             ));
         }
     }
@@ -2175,9 +2169,9 @@ fn write_csv(
             "mode",
             "epoch_start_s",
             "epoch_end_s",
-            "dfa_fei_window_s",
-            "dfa_fei_context_start_s",
-            "dfa_fei_context_end_s",
+            "dfa_window_s",
+            "dfa_context_start_s",
+            "dfa_context_end_s",
             "connectivity_settings",
         ]
         .map(str::to_string),
@@ -2305,9 +2299,9 @@ mod tests {
             wpli: false,
             remove_non_eeg: true,
             non_eeg_channels: Vec::new(),
-            dfa_fei: false,
-            dfa_fei_window_seconds: 0.0,
-            dfa_fei_short_epoch: false,
+            dfa: false,
+            dfa_window_seconds: 0.0,
+            dfa_short_epoch: false,
         };
         assert_eq!(groups(&o, 5, 2.0).unwrap().len(), 2)
     }

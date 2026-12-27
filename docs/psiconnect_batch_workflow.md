@@ -18,9 +18,7 @@ each saved trial; no window crosses a parent boundary. Incomplete tails drop.
 Preprocessing offers **Saved epoch overlap after cleaning**. The source is cleaned
 once, then output windows are formed; repeated samples are not cleaned twice.
 For continuous inputs this defers saved epoch construction until after artifact
-cleaning. Existing parent trials remain boundaries. The saved window length uses
-the GEDAI/window length control. This setting concerns saved output windows, not
-GEDAI's internal covariance-window implementation.
+cleaning. Existing parent trials remain boundaries.
 
 ## Group statistics and filename metadata
 
@@ -58,8 +56,8 @@ both model fits and model-adjusted contrasts.
 - The actual first recording loads as continuous at 500 Hz, more than four minutes,
   rather than as a single synthetic epoch. App-service extraction produces the
   expected sliding-window count.
-- Separate bounded DFA/fE:I checks used the first ten seconds of one recording per
-  subject: 5,760 Gamma1 DFA values were finite, and 708 Gamma1 fE:I values were finite.
+- Separate bounded DFA checks used the first ten seconds of one recording per
+  subject: 5,760 Gamma1 DFA values were finite.
   The short windows cannot support the lower-band fits. The app permits continuation
   after the recommendation warning; it does not fill missing estimates.
 - Group handoff was exercised with filename-derived Subject/Session/Task metadata

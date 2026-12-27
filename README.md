@@ -107,7 +107,7 @@ Non-admin users can install/update per-user without `sudo` (see [Server Controls
 <summary><b>Previously in v1.3.0</b></summary>
 
 - **Name-Preserving `10-05` & EGI 128/256 Montage Support.** Replaced order-altering positional presets with name-based cleaning across `343` `standard_1005` + `CB1`/`CB2` locations, legacy `10-20` aliases (`T3→T7`, `T4→T8`, `T5→P7`, `T6→P8`), and EGI HydroCel 128/256 geodesic coordinates (`E005`→`E5`, `VREF`/`E129`/`E257`→`Cz`), including mixed `10-05` + EGI recordings.
-- **Fast Binary Preprocessing & Single-Epoch `.set` Fix.** Eliminated repeated multi-hundred-MB JSON rewrites (`input_temp.ccseeg.json`) during interactive preprocessing via direct binary `.fif`/`.ccseeg` staging, and enabled Muscle (`bss_cca`) and ASR cleaning on single-trial continuous `.set` files.
+- **Fast Binary Preprocessing & Single-Epoch `.set` Fix.** Eliminated repeated multi-hundred-MB JSON rewrites (`input_temp.ccseeg.json`) during interactive preprocessing via direct binary `.fif`/`.ccseeg` staging, and enabled Muscle (`bss_cca`) cleaning on single-trial continuous `.set` files.
 - **Temporary Disk Cache Detection & Cleanup.** Added automatic startup stale-cache detection (`>= 50 MB`) and `File → Check & Clear Temporary Caches…` to reclaim disk space safely without touching active sessions.
 - **Readable Dark Mode Release Notes & macOS App Icon.** Made Update dialog release notes theme-aware with `Installed → Latest` version pills, fixed macOS `AppIcon.icns` multi-resolution packaging (`CFBundleIconFile = AppIcon`), and refreshed LaunchServices after app updates.
 
@@ -170,14 +170,14 @@ Non-admin users can install/update per-user without `sudo` (see [Server Controls
 
 - **Guaranteed Universal Intel + Apple Silicon macOS Releases:** Hardened `sign_and_notarize_macos.sh` and `build_macos.sh` with automatic dual-architecture (`x86_64` + `arm64`) `ccs-eeg-engine` compilation and a strict bundle-wide Mach-O slice gate so Intel Macs run natively without missing slices.
 - **Native Physiological & Artifact Event Extraction (HEP / Cognitive Strain / EOG / EMG / ECG):** Extract **Eye Blinks** (`Physio/Blink`), **Eye Movements** (`EyeMove_Left`/`EyeMove_Right`), **EMG Surges** (`EMG_Surge`, burden %), **ECG R-Peaks** (`ECG_R` with HR/SDNN/RMSSD for **Heartbeat-Evoked Potential** analysis), and optional **Artifact Bursts** via the viewer **`Extract Events`** chip or pre-cleaning preprocessing, with direct marker injection and EEGLAB `.evt` / BIDS `_events.tsv` exports.
-- **Single-File & Collated Batch Preprocessing Outcome Logs:** Reports **signal lost % & duration**, ASR modified %, dropped edge epochs, bad/interpolated/skipped channels, **signal change (NRMSE %, correlation `r`, RMS Δ%)**, **input vs. new amplitude range (`µV`)**, and physiological event counts in-app and in **`Batch_Preprocessing_Outcomes.csv` / `.json`**.
+- **Single-File & Collated Batch Preprocessing Outcome Logs:** Reports **signal lost % & duration**, dropped edge epochs, bad/interpolated/skipped channels, **signal change (NRMSE %, correlation `r`, RMS Δ%)**, **input vs. new amplitude range (`µV`)**, and physiological event counts in-app and in **`Batch_Preprocessing_Outcomes.csv` / `.json`**.
 
 ## ✨ What's New in v1.2.65
 
 - **Light Clinical UI Theme & Workflow Persistence:** Adopted a clean light clinical palette matching **CCS Sleep Studio** across all workspaces, progress bars, waveforms, and statistical plots, with persistent green completion ticks on the Workflow Modules strip when navigating between modules and a refreshed, tightly cropped **CCS EEG Studio** app icon.
 - **Universal macOS (Apple Silicon + Intel) & Windows Fixes:** Packaged `ccs-eeg-engine` as a universal `arm64 + x86_64` macOS binary, increased Windows Rayon worker stacks (`8 MB`), added Windows long-path (`\\?\...`) and short cache naming support to fix Windows source-space extraction crashes, and restored ERP Measurement Window visibility on Windows.
 - **Individual Alpha & Spectral Ratios Feature Extraction:** Added toggleable **Individual Alpha** (`IAF_Hz`, `IndAlpha_PSD`, `IndTheta_PSD`, `Theta/Alpha_FreqSliding_Hz`) with a configurable search range and the 8 **Spectral Ratios** directly in the Feature Extraction panel and CSV exports.
-- **Surround-Aware Interpolation & 5-Step Default Preprocessing:** Added configurable 3D surround-support checks (`min neighbors`, `max angle`, `max azimuthal gap`) to skip unsupported perimeter bad electrodes safely, set Average re-referencing as default (5 active preprocessing steps), and added `Standard (5)` / `Full (ICA+ASR)` preset chips.
+- **Surround-Aware Interpolation & 5-Step Default Preprocessing:** Added configurable 3D surround-support checks (`min neighbors`, `max angle`, `max azimuthal gap`) to skip unsupported perimeter bad electrodes safely, set Average re-referencing as default (5 active preprocessing steps), and added `Standard (5)` / `Full (ICA)` preset chips.
 - **Unified Source-Space TopoStats, State Dynamics & Batch Channel Numbers:** Routed source-level feature CSVs through the full statistical TopoStats + State Dynamics pipeline with **3-axis Glass Brains** in place of bottom scalp topoplots, updated waveform controls for `ROIs` / `12 ROIs/page`, and added numeric/positional batch channel matching across mixed channel counts.
 
 ## ✨ What's New in v1.2.64
@@ -188,7 +188,7 @@ Non-admin users can install/update per-user without `sudo` (see [Server Controls
 
 - **eLORETA Inverse Model & Cleaner Glass Brain:** Implemented computationally efficient, average-reference-centered fixed-orientation **eLORETA** (Pascual-Marqui, 2007) alongside MNE, dSPM, sLORETA, LCMV, and XPIKAN; added a publication-ready model specification card (forward model, shell conductivities, atlas, $\lambda^2$, covariance) and upgraded Glass Brain with an interactive threshold slider, muted wireframe, single-row Sagittal/Coronal/Axial layout, and center `0` colorbar tick.
 - **Unified Channel Setup, Live 2D Headmap & EGI Mapping:** Merged `CHANNEL TYPES` into `1. Channel setup & montage` with a live 2D headmap showing plottable vs unlocated channels, manual rename/type controls, and an `EGI HydroCel 128 -> 10-20` preset.
-- **ICA & GEDAI Transparency:** Added explicit ICA high-pass (`1.0 Hz`) and safety-cap (`10%` components / `30%` variance) notes, renamed ICA-copy ASR to bad-segment removal, added GEDAI GEVD threshold presets, and upgraded ICA Component Review to show major ICLabel classes + `%` and total signal variance removed.
+- **ICA Transparency:** Added explicit ICA high-pass (`1.0 Hz`) and safety-cap (`10%` components / `30%` variance) notes, robust median/MAD fit-window screening, and upgraded ICA Component Review to show major ICLabel classes + `%` and total signal variance removed.
 
 ## ✨ What's New in v1.2.60
 
@@ -209,7 +209,6 @@ Non-admin users can install/update per-user without `sudo` (see [Server Controls
 
 - Editable batch subject IDs persist into flat output folders; existing Sub/TKG exports group by subject.
 - Compatibility video renderer refreshes frames during audio playback.
-- GEDAI is opt-in for new configurations; existing settings are preserved.
 
 ## ✨ What's New in v1.2.57
 
@@ -243,7 +242,7 @@ See [CHANGELOG.md](CHANGELOG.md) for full release notes and previous versions.
 
 ```mermaid
 flowchart LR
-  A["Open Recording<br/>EDF/EDF+, FIF, SET, VHDR,<br/>MAT, XDF, ORB, CCSEEG"] --> B["Channel Setup & Preprocess<br/>10-20 Montage, Filter, Bad Ch,<br/>ICA, Muscle, ASR, GEDAI"]
+  A["Open Recording<br/>EDF/EDF+, FIF, SET, VHDR,<br/>MAT, XDF, ORB, CCSEEG"] --> B["Channel Setup & Preprocess<br/>10-20 Montage, Filter, Bad Ch,<br/>ICA, Muscle (BSS-CCA)"]
   B --> C1["Continuous EEG<br/>Source Space · Features ·<br/>Plots & State Dynamics"]
   B --> C2["Epochs & ERP Suite<br/>Protocol Shades · ERPimage ·<br/>Butterfly+GFP · ERSP/ITC · rERP/ML"]
   B --> C3["Batch Pipeline<br/>Multi-file Stages 1-4 ·<br/>Live Progress · Group Stats"]
@@ -257,8 +256,8 @@ flowchart LR
 | Guide | Topics Covered |
 | :--- | :--- |
 | [**Wiki Home**](docs/wiki/Home.md) | Architecture overview, supported formats, and end-to-end workflow map |
-| [**1. Continuous & Preprocessing**](docs/wiki/Continuous-and-Preprocessing.md) | Rust XDF import, unlocated channel guard, montage presets, ICA/ASR/GEDAI preview |
-| [**2. Features & State Dynamics**](docs/wiki/Features-and-State-Dynamics.md) | PSD/FOOOF/IRASA, DFA/fE:I, connectivity, microstates, all-states feature mapping |
+| [**1. Continuous & Preprocessing**](docs/wiki/Continuous-and-Preprocessing.md) | Rust XDF import, unlocated channel guard, montage presets, ICA/BSS-CCA preview |
+| [**2. Features & State Dynamics**](docs/wiki/Features-and-State-Dynamics.md) | PSD/FOOOF/IRASA, DFA, connectivity, microstates, all-states feature mapping |
 | [**3. Epochs & ERP Suite**](docs/wiki/Epochs-and-ERP-Suite.md) | Protocol shades, ERPimage, Butterfly + separate GFP, ERP & Topo, ERSP/ITC, rERP & ML |
 | [**4. Batch & Group Statistics**](docs/wiki/Batch-and-Group-Statistics.md) | Multi-file Stage 1–4 pipeline, step toggles, progress monitor, grand-average review, shortcuts |
 | [**5. Synced Video/Audio & Speech Tracking**](docs/wiki/Video-Audio-and-Speech-Tracking.md) | Timestamp-synced multi-video/audio, speech envelope, Neural Speech Tracking (TRF & Decoder) |
@@ -332,19 +331,14 @@ iscc windows\installer.iss                         # Windows (Inno Setup .exe)
 | **Preprocessing** | Infomax ICA / `runica` | Bell & Sejnowski (1995), [doi:10.1162/neco.1995.7.6.1129](https://doi.org/10.1162/neco.1995.7.6.1129); [EEGLAB](https://github.com/sccn/eeglab) | Native `runica`/`pop_runica` port; fixed seed; two-stage CCS component selection. |
 | **Preprocessing** | Picard | Ablin, Cardoso & Gramfort (2018), [doi:10.1109/TSP.2018.2844203](https://doi.org/10.1109/TSP.2018.2844203); [code](https://github.com/mind-inria/picard) | Native port of `python-picard` 0.8 (extended & orthogonal). |
 | **Preprocessing** | ICLabel | Pion-Tonachini et al. (2019), [doi:10.1016/j.neuroimage.2019.05.026](https://doi.org/10.1016/j.neuroimage.2019.05.026); [ICLabel](https://github.com/sccn/ICLabel) | Default network; dynamic class thresholds; recognized 10–05 scalp positions. |
-| **Preprocessing** | ASR | Mullen et al. (2015), [doi:10.1109/TBME.2015.2481482](https://doi.org/10.1109/TBME.2015.2481482); Chang et al. (2020), [doi:10.1109/TBME.2019.2930186](https://doi.org/10.1109/TBME.2019.2930186) | Native `clean_rawdata` calibration, reconstruction (`correct`) & window rejection (`reject`). |
-| **Preprocessing** | Riemannian ASR | Blum et al. (2019), [doi:10.3389/fnhum.2019.00141](https://doi.org/10.3389/fnhum.2019.00141) | EEGLAB Riemannian covariance port in 30 s Studio processing blocks. |
 | **Preprocessing** | BSS-CCA | De Clercq et al. (2006), [doi:10.1109/TBME.2006.879459](https://doi.org/10.1109/TBME.2006.879459) | Lagged-signal CCA muscle cleaning with configurable count or `rho` threshold. |
-| **Preprocessing** | iCanClean | Downey & Ferris (2022), [arXiv:2201.11798](https://arxiv.org/abs/2201.11798) | Sliding CCA with pseudo-reference formed by 4th-order zero-phase Butterworth band-stop. |
-| **Preprocessing** | wICA | Gabard-Durnam et al. (2018), [doi:10.3389/fnins.2018.00097](https://doi.org/10.3389/fnins.2018.00097); [HAPPE](https://github.com/lcnhappe/happe) | Extended `runica`, `coif5` SWT, `ddencmp` soft threshold; default 5 levels. |
-| **Preprocessing** | GEDAI | Congedo et al. (2024), [GEDAI code](https://github.com/Marco-Congedo/Gedai); [tutorial](https://neuroimage.usc.edu/brainstorm/Tutorials/Gedai) | MODWT MRA + 10–05 leadfield covariance; warns explicitly on identity fallback. |
 | **Spectral & IAF** | Welch & Multitaper PSD | Welch (1967), [doi:10.1109/TAU.1967.1161901](https://doi.org/10.1109/TAU.1967.1161901); Thomson (1982), [doi:10.1109/PROC.1982.12433](https://doi.org/10.1109/PROC.1982.12433) | 1–40 Hz density integration; DPSS adaptive multitaper (`NW = 3`). |
 | **Spectral & IAF** | Individual Alpha Frequency (`IAF_Hz`, Individual Bands) | Klimesch (1999), [doi:10.1016/S0165-0173(98)00056-3](https://doi.org/10.1016/S0165-0173(98)00056-3); Corcoran et al. (2018), [doi:10.1111/psyp.13064](https://doi.org/10.1111/psyp.13064) | Savitzky–Golay smoothed Welch PSD + 1/f subtraction (`PAF`/`CoG`); Klimesch `[IAF-6, IAF-2]` & `[IAF-2, IAF+2]` relative power. |
 | **Spectral & IAF** | Frequency Sliding (`*_FreqSliding_Hz`) | Cohen (2014), [doi:10.1523/JNEUROSCI.2619-14.2014](https://doi.org/10.1523/JNEUROSCI.2619-14.2014) | Reflection-padded plateau bandpass + Hilbert phase derivative + 10-order (50–400 ms) median filter. |
 | **Spectral & IAF** | FOOOF / `specparam` | Donoghue et al. (2020), [doi:10.1038/s41593-020-00744-x](https://doi.org/10.1038/s41593-020-00744-x) | Native 1–40 Hz aperiodic/periodic Gaussian peak parameterization. |
 | **Spectral & IAF** | IRASA | Wen & Liu (2016), [doi:10.1007/s10548-015-0448-0](https://doi.org/10.1007/s10548-015-0448-0) | Polyphase fractional resampling (`h` factors) separating 1/f fractal and oscillatory spectra. |
 | **Spectral & IAF** | Spectral Ratios & Bandpower | Klimesch (1999); Moreau et al. (2020) | Dedicated Feature Extraction toggle for 8 band ratios (`Ratio_DeltaTheta`, `Ratio_ThetaBeta`, `Ratio_DAR`, `Ratio_TBR`, etc.). |
-| **Temporal & Complexity** | DFA & fE:I | Hardstone et al. (2012), [doi:10.3389/fphys.2012.00450](https://doi.org/10.3389/fphys.2012.00450); Bruining et al. (2020), [doi:10.1038/s41598-020-65500-4](https://doi.org/10.1038/s41598-020-65500-4) | Band-limited Hilbert envelope DFA exponent & excitation–inhibition ratio (`fE:I`). |
+| **Temporal & Complexity** | DFA | Hardstone et al. (2012), [doi:10.3389/fphys.2012.00450](https://doi.org/10.3389/fphys.2012.00450) | Band-limited Hilbert envelope DFA scaling exponent. |
 | **Temporal & Complexity** | ACW & Nonlinear Complexity | Golesorkhi et al. (2021), [doi:10.1038/s42003-021-02483-6](https://doi.org/10.1038/s42003-021-02483-6); Higuchi (1988); Richman & Moorman (2000); Bandt & Pompe (2002); Lempel & Ziv (1976) | ACW-50/0, Higuchi FD, Petrosian FD, Sample Entropy, Permutation Entropy, and LZC. |
 | **Connectivity** | iCOH, PLV, ciPLV, PLI, wPLI, MIC/MIM, GC/GC-TR | Nolte et al. (2004); Lachaux et al. (1999); Bruña et al. (2018); Stam et al. (2007); Vinck et al. (2011); Ewald et al. (2012); Winkler et al. (2016) | 4–40 Hz Morlet & multitaper connectivity + time-reversed Granger contrast (`GC − GC-TR`). |
 | **State Dynamics** | EEG Microstates & Syntax | Lehmann et al. (1987); Pascual-Marqui et al. (1995); Koenig et al. (2002); Michel & Koenig (2018), [doi:10.1016/j.neuroimage.2017.11.062](https://doi.org/10.1016/j.neuroimage.2017.11.062); von Wegner et al. (2017) | Modified k-means, GFP peaks, Microsynt Markov entropy/complexity & per-epoch sequence CSVs. |

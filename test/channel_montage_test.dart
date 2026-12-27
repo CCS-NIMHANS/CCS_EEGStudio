@@ -83,12 +83,8 @@ void main() {
           highHz: 40.0,
           notchHz: 50.0,
           badchannel: true,
-          gedai: false,
-          gedaiEpochSeconds: 2.0,
-          gedaiThreshold: 'auto',
           icaMethod: 'none',
           muscleMethod: 'bss_cca',
-          asrMode: 'off',
           interpolate: true,
           referenceMode: 'average',
           sourceLocalization: false,
@@ -101,7 +97,7 @@ void main() {
       expect(
         messages.any((m) => m.contains('skipped for epoched input')),
         isFalse,
-        reason: 'Single-epoch continuous .set must not skip muscle/ASR: $messages',
+        reason: 'Single-epoch continuous .set must not skip muscle cleaner: $messages',
       );
       expect(cleaned.sampleRate, closeTo(250.0, 1.0));
       expect(cleaned.labels.length, 129);

@@ -358,7 +358,6 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
   bool _erpPrepFilter = true;
   bool _erpPrepBadChannels = true;
   bool _erpPrepRereference = true;
-  bool _erpPrepGedai = true;
 
 
 
@@ -5028,7 +5027,7 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
             style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
           ),
           subtitle:  Text(
-            'ERP bandpass 0.1–30.0 Hz · Line noise notch · GEDAI cleaning',
+            'ERP bandpass 0.1–30.0 Hz · Line noise notch',
             style: TextStyle(fontSize: 10.5, color: CcsTheme.resolve(textMuted)),
           ),
           children: [
@@ -5036,11 +5035,6 @@ class _ErpWorkbenchViewState extends State<ErpWorkbenchView>
               'ERP bandpass filter (0.1–30.0 Hz, zero-phase)',
               _erpPrepFilter,
               (v) => _erpPrepFilter = v,
-            ),
-            _check(
-              'GEDAI / ocular & muscle artifact removal',
-              _erpPrepGedai,
-              (v) => _erpPrepGedai = v,
             ),
           ],
         ),

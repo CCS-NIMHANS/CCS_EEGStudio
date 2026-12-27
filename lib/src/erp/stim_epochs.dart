@@ -2,7 +2,7 @@
 //
 // Stimulus-locked epoching for ERP work. The events are picked here from the
 // raw recording's markers. The engine then cuts the epochs after
-// downsampling and filtering, and before bad-channel detection, GEDAI (one
+// downsampling and filtering, and before bad-channel detection, ICA (one
 // trial per window) and interpolation.
 
 import '../models.dart';

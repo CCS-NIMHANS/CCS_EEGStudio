@@ -1,5 +1,5 @@
-//! Smoke tests for the ICA (runica / Picard + ICLabel + blink detection) and ASR options of `preprocessing::run`.
-//! Numerical parity with MATLAB/EEGLAB is validated in `ccs_toolbox/rust_ica/validation`.
+//! Smoke tests for ICA (runica / Picard + ICLabel + blink detection), BSS-CCA muscle cleaning,
+//! and backward-compatibility warnings for removed methods (GEDAI, ASR, wICA, iCanClean).
 use ccs_eeg_engine::{preprocessing, Recording};
 
 const LABELS: [&str; 16] = [
@@ -26,7 +26,6 @@ fn synthetic(seconds: usize, rate: f64) -> Recording {
             ch[c][t] = (alpha + 6.0 * lcg(&mut s)) as f32;
         }
     }
-    // blinks every 3 s, strongest on Fp1/Fp2
     let mut b = 2.0;
     while b < seconds as f64 - 2.0 {
         for t in 0..n {
@@ -50,7 +49,7 @@ fn synthetic(seconds: usize, rate: f64) -> Recording {
 }
 
 fn options(extra: serde_json::Value) -> preprocessing::PreprocessOptions {
-    let mut base = serde_json::json!({"downsample": false, "filter": false, "badchannel": false, "gedai": false, "interpolate": false});
+    let mut base = serde_json::json!({"downsample": false, "filter": false, "badchannel": false, "interpolate": false});
     for (k, v) in extra.as_object().unwrap() {
         base[k] = v.clone();
     }
@@ -92,33 +91,7 @@ fn ica_blink_stage_runs_and_reports() {
         let scores = &review["probabilities"][removed.as_u64().unwrap() as usize - 1];
         assert!(scores[2].as_f64().unwrap() >= threshold || scores[3].as_f64().unwrap() >= threshold);
     }
-
     assert_eq!(summary.channels, LABELS.len());
-}
-
-#[test]
-fn asr_reject_shortens_and_correct_keeps_length() {
-    let mut rec = synthetic(60, 250.0);
-    let n = rec.channels[0].len();
-    let out = std::env::temp_dir().join("ccs_asr_test.ccseeg.json");
-    let s = preprocessing::run(
-        &mut rec,
-        "synthetic",
-        out.to_str().unwrap(),
-        &options(serde_json::json!({"asr_mode": "correct", "asr_cutoff": 5.0})),
-    )
-    .unwrap();
-    assert_eq!(s.samples, n);
-    assert!(s.ica.unwrap()["asr"]["samples_changed"].as_u64().unwrap() > 0);
-    let mut rec = synthetic(60, 250.0);
-    let s = preprocessing::run(
-        &mut rec,
-        "synthetic",
-        out.to_str().unwrap(),
-        &options(serde_json::json!({"asr_mode": "reject", "asr_cutoff": 5.0})),
-    )
-    .unwrap();
-    assert!(s.samples < n);
 }
 
 #[test]
@@ -135,122 +108,24 @@ fn invalid_ica_method_is_rejected() {
 }
 
 #[test]
-fn gedai_with_unknown_labels_warns_instead_of_silently_using_identity() {
-    let mut rec = synthetic(30, 250.0);
-    rec.labels = (0..LABELS.len()).map(|i| format!("PATCH{i}")).collect();
-    let out = std::env::temp_dir().join("ccs_gedai_warn.ccseeg.json");
-    let s = preprocessing::run(
-        &mut rec,
-        "x",
-        out.to_str().unwrap(),
-        &options(serde_json::json!({"gedai": true})),
-    )
-    .unwrap();
-    assert_eq!(s.gedai_reference.as_deref(), Some("identity"));
-    assert!(
-        s.warnings
-            .iter()
-            .any(|w| w.contains("WITHOUT its leadfield reference")),
-        "{:?}",
-        s.warnings
-    );
-    let mut rec = synthetic(30, 250.0);
-    let s = preprocessing::run(
-        &mut rec,
-        "x",
-        out.to_str().unwrap(),
-        &options(serde_json::json!({"gedai": true})),
-    )
-    .unwrap();
-    assert_eq!(s.gedai_reference.as_deref(), Some("leadfield"));
-}
-
-#[test]
-fn asr_variants_run_and_report_variant() {
-    for variant in ["riemannian", "adaptive", "juggler_gev"] {
-        let mut rec = synthetic(60, 250.0);
-        let n = rec.channels[0].len();
-        let out = std::env::temp_dir().join("ccs_asr_variant_test.ccseeg.json");
-        let s = preprocessing::run(
-            &mut rec,
-            "synthetic",
-            out.to_str().unwrap(),
-            &options(serde_json::json!({"asr_mode": "correct", "asr_cutoff": 10.0, "asr_variant": variant})),
-        )
-        .unwrap_or_else(|e| panic!("{variant}: {e}"));
-        assert_eq!(s.samples, n, "{variant}");
-        assert_eq!(s.ica.unwrap()["asr"]["variant"], variant);
-    }
-}
-
-#[test]
-fn single_channel_variants_refuse_many_channels() {
-    let mut rec = synthetic(60, 250.0);
-    let out = std::env::temp_dir().join("ccs_asr_variant_test2.ccseeg.json");
+fn bss_cca_muscle_cleaner_runs() {
+    let mut rec = synthetic(40, 250.0);
+    let out = std::env::temp_dir().join("ccs_muscle_test.ccseeg.json");
     let s = preprocessing::run(
         &mut rec,
         "synthetic",
         out.to_str().unwrap(),
-        &options(serde_json::json!({"asr_mode": "correct", "asr_variant": "easr"})),
+        &options(serde_json::json!({"muscle_method": "bss_cca"})),
     )
     .unwrap();
-    assert!(
-        s.warnings
-            .iter()
-            .any(|w| w.contains("single / low channel")),
-        "{:?}",
-        s.warnings
-    );
+    let rep = s.ica.expect("report");
+    assert_eq!(rep["muscle"]["method"], "bss_cca", "{:?}", s.warnings);
 }
 
 #[test]
-fn gedai_synthetic_no_nans() {
-    let mut rec = synthetic(30, 250.0);
-    let out = std::env::temp_dir().join("ccs_gedai_test.ccseeg.json");
-    let _s = preprocessing::run(
-        &mut rec,
-        "synthetic",
-        out.to_str().unwrap(),
-        &options(serde_json::json!({"gedai": true})),
-    ).unwrap();
-    let text = std::fs::read_to_string(&out).unwrap();
-    let d: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let channels = d["channels"].as_array().unwrap();
-    for ch in channels {
-        for v in ch.as_array().unwrap() {
-            assert!(!v.is_null(), "Channel contains null!");
-        }
-    }
-}
-
-#[test]
-fn muscle_cleaners_run() {
-    for method in ["bss_cca", "icanclean", "wica"] {
-        let mut rec = synthetic(40, 250.0);
-        let out = std::env::temp_dir().join("ccs_muscle_test.ccseeg.json");
-        let s = preprocessing::run(
-            &mut rec,
-            "synthetic",
-            out.to_str().unwrap(),
-            &options(serde_json::json!({"muscle_method": method})),
-        )
-        .unwrap_or_else(|e| panic!("{method}: {e}"));
-        let rep = s.ica.expect("report");
-        assert_eq!(rep["muscle"]["method"], method, "{:?}", s.warnings);
-    }
-}
-
-#[test]
-fn invalid_variant_options_rejected() {
+fn invalid_muscle_option_rejected() {
     let mut rec = synthetic(30, 250.0);
     let out = std::env::temp_dir().join("ccs_variant_bad.ccseeg.json");
-    assert!(preprocessing::run(
-        &mut rec,
-        "synthetic",
-        out.to_str().unwrap(),
-        &options(serde_json::json!({"asr_variant": "nonsense"}))
-    )
-    .is_err());
     assert!(preprocessing::run(
         &mut rec,
         "synthetic",
@@ -258,6 +133,70 @@ fn invalid_variant_options_rejected() {
         &options(serde_json::json!({"muscle_method": "magic"}))
     )
     .is_err());
+}
+
+#[test]
+fn legacy_removed_methods_are_skipped_with_one_clear_warning() {
+    let mut rec = synthetic(30, 250.0);
+    let out = std::env::temp_dir().join("ccs_legacy_warn.ccseeg.json");
+    let s = preprocessing::run(
+        &mut rec,
+        "synthetic",
+        out.to_str().unwrap(),
+        &options(serde_json::json!({
+            "gedai": true,
+            "asr_mode": "correct",
+            "muscle_method": "wica",
+        })),
+    )
+    .unwrap();
+    let warn: Vec<&String> = s
+        .warnings
+        .iter()
+        .filter(|w| w.contains("Skipped removed method"))
+        .collect();
+    assert_eq!(warn.len(), 1, "expected one combined warning, got {:?}", s.warnings);
+    assert!(warn[0].contains("GEDAI"));
+    assert!(warn[0].contains("ASR"));
+    assert!(warn[0].contains("wICA"));
+
+    let mut rec2 = synthetic(30, 250.0);
+    let s2 = preprocessing::run(
+        &mut rec2,
+        "synthetic",
+        out.to_str().unwrap(),
+        &options(serde_json::json!({"muscle_method": "icanclean"})),
+    )
+    .unwrap();
+    assert!(
+        s2.warnings.iter().any(|w| w.contains("iCanClean")),
+        "{:?}",
+        s2.warnings
+    );
+    let _ = std::fs::remove_file(out);
+}
+
+#[test]
+fn legacy_dfa_fei_option_deserializes_to_dfa() {
+    let o: ccs_algorithm::eeg::Options = serde_json::from_value(serde_json::json!({
+        "mode": "full",
+        "start_seconds": 0.0,
+        "end_seconds": 2.0,
+        "bin_seconds": 2.0,
+        "psd": false,
+        "fooof": false,
+        "irasa": false,
+        "nonlinear": false,
+        "acw": false,
+        "connectivity": false,
+        "dfa_fei": true,
+        "dfa_fei_window_seconds": 10.0,
+        "dfa_fei_short_epoch": true
+    }))
+    .unwrap();
+    assert!(o.dfa);
+    assert_eq!(o.dfa_window_seconds, 10.0);
+    assert!(o.dfa_short_epoch);
 }
 
 #[test]
@@ -285,7 +224,6 @@ fn persistent_prefix_cache_reuses_ica_for_later_steps_and_invalidates_upstream_c
     no_op.downsample = true; no_op.downsample_freq=250.0;
     let toggled = preprocessing::run(&mut synthetic(60,250.0),"source",dir.join("noop.ccseeg").to_str().unwrap(),&no_op).unwrap();
     assert!(toggled.cache_hits.contains(&"ica".to_string()),"ineffective resampling must not invalidate ICA");
-    // A fresh run with the same new settings restores every enabled stage.
     let reopened = preprocessing::run(&mut synthetic(60,250.0),"source",dir.join("reopened.ccseeg").to_str().unwrap(),&make_options(1.5,"average",true)).unwrap();
     assert_eq!(reopened.cache_hits, vec!["filter","ica","reference"]);
     std::fs::remove_dir_all(dir).unwrap();

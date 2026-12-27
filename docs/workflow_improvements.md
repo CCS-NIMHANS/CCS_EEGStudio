@@ -22,14 +22,13 @@ selection keeps complete windows. Overlapping windows are not independent sample
 
 Settings icons expose preprocessing and extraction parameters. Output referencing
 supports retaining the cleaned reference, common average, or selected reference
-channels. GEDAI retains its internal full-rank pseudo-average reference. Reference
-channels must be available among EEG channels after auxiliary-channel removal.
+channels. Reference channels must be available among EEG channels after auxiliary-channel removal.
 Feature referencing is configured independently; choosing a new output reference
 sets feature analysis to keep that input reference.
 
 Parameters include centred Hamming FIR taps, forward/backward Butterworth order,
 notch stop/transition widths, bad-channel variance ratio, spline stiffness and
-regularization, GEDAI window/threshold, source SNR and atlas regions, Welch
+regularization, source SNR and atlas regions, Welch
 mean/median estimation and window, frequency bands, FOOOF peak settings, IRASA
 resampling factors, sample-entropy tolerance, Higuchi kmax, ACW crossing and GC lags.
 FOOOF/IRASA use their 1-40 Hz fitting range. Connectivity uses its 4-40 Hz frequency

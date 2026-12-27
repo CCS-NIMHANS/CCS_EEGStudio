@@ -185,15 +185,15 @@ void main() {
     expect(find.text('Advanced marker matching'), findsNothing);
   });
 
-  test('GEDAI epoch size is independent of feature epoch length', () {
+  test('preprocessing epoch window is independent of feature epoch length', () {
     final config = AnalysisConfig()
       ..epochSeconds = 2
-      ..gedaiEpochSeconds = 4;
+      ..preprocessingEpochSeconds = 4;
 
     final preprocessing = config.toPreprocessingOptions();
     expect(config.epochSeconds, 2);
-    expect(preprocessing.gedaiEpochSeconds, 4);
-    expect(preprocessing.toJson()['gedai_epoch_seconds'], 4);
+    expect(config.preprocessingEpochSeconds, 4);
+    expect(preprocessing.epochBeforeOutput, false);
   });
 
   testWidgets('channel types panel is present and empty before load', (

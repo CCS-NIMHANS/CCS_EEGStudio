@@ -71,13 +71,12 @@ List<(String, String)> recordingHistory(EegRecording r) {
         'Requested but not completed — see warnings',
       ));
     }
-    if (settings['gedai'] == true)
+    if (settings['gedai'] == true) {
       history.add((
-        'GEDAI',
-        summary['gedai_reference'] == null
-            ? 'Not completed — see warnings'
-            : 'Completed · ${summary['gedai_reference']} reference',
+        'GEDAI (removed)',
+        'Skipped — removed for licence reasons',
       ));
+    }
     final bad = summary['bad_channels'] as List? ?? [];
     history.add((
       'Bad channels',
@@ -136,11 +135,6 @@ List<(String, String)> recordingHistory(EegRecording r) {
       'Reference setting',
       '${settings['reference_mode'] ?? 'keep existing'}',
     ));
-    history.add((
-      'ICA training-copy ASR',
-      settings['ica_fit_asr'] == true ? 'Enabled for fit copy only' : 'Off',
-    ));
-    history.add(('Standalone output ASR', '${settings['asr_mode'] ?? 'off'}'));
   }
   if (p.isEmpty)
     history.add((

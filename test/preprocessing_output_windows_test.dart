@@ -32,8 +32,7 @@ void main() {
       ..downsample = false
       ..badChannels = false
       ..interpolate = false;
-    expect(config.epochBeforeGedai, false);
-    expect(config.gedaiEpochSeconds, 1);
+    expect(config.epochBeforeOutput, false);
     final clean = await ExtractionService().preprocess(
       recording: rec,
       outputPath: '${dir.path}/continuous.ccseeg',
@@ -43,7 +42,7 @@ void main() {
     expect(clean.isEpoched, false);
     expect(clean.sampleCount, 1200);
     expect(clean.markers.single.startSeconds, 3.5);
-    config.epochBeforeGedai = true;
+    config.epochBeforeOutput = true;
     final windows = await ExtractionService().preprocess(
       recording: rec,
       outputPath: '${dir.path}/fixed.ccseeg',

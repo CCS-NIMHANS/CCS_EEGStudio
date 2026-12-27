@@ -420,7 +420,6 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
   bool _msPrepFilter = true;
   bool _msPrepBadChannels = true;
   bool _msPrepRereference = true;
-  bool _msPrepGedai = true;
   bool _cancelRequested = false;
   bool _pickingOutput = false;
   String _message = '';
@@ -1492,7 +1491,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
             style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
           ),
           subtitle:  Text(
-            'Microstate bandpass 2.0–20.0 Hz · GEDAI artifact removal',
+            'Microstate bandpass 2.0–20.0 Hz',
             style: TextStyle(fontSize: 10.5, color: CcsTheme.resolve(textMuted)),
           ),
           children: [
@@ -1507,18 +1506,6 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
               onChanged: _running
                   ? null
                   : (v) => setState(() => _msPrepFilter = v ?? true),
-            ),
-            CheckboxListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              title: const Text(
-                'GEDAI artifact cleaning',
-                style: TextStyle(fontSize: 12),
-              ),
-              value: _msPrepGedai,
-              onChanged: _running
-                  ? null
-                  : (v) => setState(() => _msPrepGedai = v ?? true),
             ),
           ],
         ),

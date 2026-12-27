@@ -613,7 +613,7 @@ class _ErpAnalysisViewState extends State<ErpAnalysisView>
                    Text(
                     'Add stimulus-epoched files (*-epo*.ccseeg). To make them, enable '
                     '"Stimulus-locked epochs (ERP)" in Preprocess: epochs are cut after '
-                    'filtering and before GEDAI.',
+                    'filtering and before artifact cleaning.',
                     style: TextStyle(color: CcsTheme.resolve(_muted), fontSize: 11),
                   ),
                 for (final f in _files)

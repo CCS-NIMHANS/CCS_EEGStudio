@@ -424,8 +424,6 @@ class _FeatureHomeState extends State<FeatureHome>
   String? _groupInputCsv;
   bool _batchOpenGroupAfter = true;
   final _batchSubjectLimit = TextEditingController(text: '0');
-  final _gedaiEpoch = TextEditingController(text: '1');
-  final _gedaiThreshold = TextEditingController(text: 'auto');
   final _exclude = TextEditingController(text: 'OBD, HRDT, ARSQ');
   final _preDownsample = TextEditingController(text: '250');
   final _preLow = TextEditingController(text: '0.5');
@@ -468,7 +466,7 @@ class _FeatureHomeState extends State<FeatureHome>
 
   /// Pipeline order of the interactive steps (applied in this order by the engine).
   static const List<String> _stepOrder = [
-    'resample', 'filter', 'badchannels', 'ica', 'muscle', 'asr', 'gedai', 'interpolate', 'reference',
+    'resample', 'filter', 'badchannels', 'ica', 'muscle', 'interpolate', 'reference',
   ];
 
   /// Applies the exact set of ticked steps in one engine run (cached steps are reused).
@@ -863,8 +861,6 @@ class _FeatureHomeState extends State<FeatureHome>
     'badchannels' => _cfg.badChannels,
     'ica' => _cfg.icaMethod != 'none',
     'muscle' => _cfg.muscleMethod != 'none',
-    'asr' => _cfg.asrMode != 'off' && _cfg.asrMode != 'none',
-    'gedai' => _cfg.gedai,
     'interpolate' => _cfg.interpolate,
     'reference' => _cfg.referenceMode != 'none',
     _ => false,
@@ -883,10 +879,6 @@ class _FeatureHomeState extends State<FeatureHome>
           _cfg.icaMethod = enabled ? 'runica' : 'none';
         case 'muscle':
           _cfg.muscleMethod = enabled ? 'bss_cca' : 'none';
-        case 'asr':
-          _cfg.asrMode = enabled ? 'correct' : 'off';
-        case 'gedai':
-          _cfg.gedai = enabled;
         case 'interpolate':
           _cfg.interpolate = enabled;
         case 'reference':
@@ -1178,8 +1170,8 @@ class _FeatureHomeState extends State<FeatureHome>
     _dfaWindow.addListener(_syncConfigFromControllers);
     _prepOverlap.addListener(_syncConfigFromControllers);
     _prepWindow.addListener(_syncConfigFromControllers);
-    _gedaiEpoch.addListener(_syncConfigFromControllers);
-    _gedaiThreshold.addListener(_syncConfigFromControllers);
+    _prepOverlap.addListener(_syncConfigFromControllers);
+    _prepWindow.addListener(_syncConfigFromControllers);
     _start.addListener(_syncConfigFromControllers);
     _end.addListener(_syncConfigFromControllers);
     _bin.addListener(_syncConfigFromControllers);
@@ -1249,9 +1241,7 @@ class _FeatureHomeState extends State<FeatureHome>
   /// unparseable, so clearing a box to retype it doesn't momentarily reset the
   /// setting to a default.
   void _syncConfigFromControllers() {
-    final gedaiEpoch = double.tryParse(_gedaiEpoch.text);
     _cfg
-      ..gedaiThreshold = _gedaiThreshold.text.trim().toLowerCase()
       ..lowHz = _preLow.text.trim().isEmpty
           ? 0.0
           : (double.tryParse(_preLow.text) ?? _cfg.lowHz)
@@ -1263,15 +1253,11 @@ class _FeatureHomeState extends State<FeatureHome>
           : (double.tryParse(_preNotch.text) ?? _cfg.notchHz)
       ..downsampleFreq =
           double.tryParse(_preDownsample.text) ?? _cfg.downsampleFreq
-      ..dfaFeiWindowSeconds = double.tryParse(_dfaWindow.text) ?? 60
+      ..dfaWindowSeconds = double.tryParse(_dfaWindow.text) ?? 60
       ..epochSeconds = double.tryParse(_epoch.text) ?? _cfg.epochSeconds
       ..epochOverlapSeconds = double.tryParse(_epochOverlap.text) ?? 0
       ..preprocessingOverlapSeconds = double.tryParse(_prepOverlap.text) ?? 0
       ..preprocessingEpochSeconds = double.tryParse(_prepWindow.text) ?? 5
-      ..gedaiEpochSeconds =
-          gedaiEpoch != null && gedaiEpoch.isFinite && gedaiEpoch > 0
-          ? gedaiEpoch
-          : _cfg.gedaiEpochSeconds
       ..startSeconds = double.tryParse(_start.text) ?? _cfg.startSeconds
       ..endSeconds = double.tryParse(_end.text) ?? _cfg.endSeconds
       ..binSeconds = double.tryParse(_bin.text) ?? _cfg.binSeconds
@@ -1302,13 +1288,11 @@ class _FeatureHomeState extends State<FeatureHome>
             ? _cfg.notchHz.toStringAsFixed(0)
             : _cfg.notchHz.toString());
     _preDownsample.text = _cfg.downsampleFreq.round().toString();
-    _dfaWindow.text = _cfg.dfaFeiWindowSeconds.round().toString();
+    _dfaWindow.text = _cfg.dfaWindowSeconds.round().toString();
     _epoch.text = _cfg.epochSeconds.toString();
     _epochOverlap.text = _cfg.epochOverlapSeconds.toString();
     _prepOverlap.text = _cfg.preprocessingOverlapSeconds.toString();
     _prepWindow.text = _cfg.preprocessingEpochSeconds.toString();
-    _gedaiEpoch.text = _cfg.gedaiEpochSeconds.toString();
-    _gedaiThreshold.text = _cfg.gedaiThreshold;
     _start.text = _cfg.startSeconds.toString();
     _end.text = _cfg.endSeconds.toString();
     _bin.text = _cfg.binSeconds.toString();
@@ -1388,9 +1372,17 @@ class _FeatureHomeState extends State<FeatureHome>
       });
       await _cfg.saveDefaultPipeline();
       _log('Loaded preprocessing pipeline from ${_shortName(path)}');
+      if (_cfg.removedMethodsWarning case final warning?) {
+        _log('⚠ $warning');
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Loaded protocol: ${_shortName(path)}')),
+          SnackBar(
+            content: Text(
+              _cfg.removedMethodsWarning ??
+                  'Loaded protocol: ${_shortName(path)}',
+            ),
+          ),
         );
       }
     } catch (e) {
@@ -1789,7 +1781,7 @@ class _FeatureHomeState extends State<FeatureHome>
     if (_batchFeatUsePrep && !_batchPreprocessedInput) {
       return (_prepEpochInput?.isEpoched ?? false) ||
           _cfg.stimEpochs ||
-          _cfg.epochBeforeGedai;
+          _cfg.epochBeforeOutput;
     }
     return _batchFeatFiles.contains(_batchFeatEpochPreview?.path) &&
         (_batchFeatEpochPreview?.isEpoched ?? false);
@@ -1914,22 +1906,6 @@ class _FeatureHomeState extends State<FeatureHome>
 
   bool get _usesExistingEpochs => _prepEpochInput?.isEpoched ?? false;
 
-  String? get _gedaiEpochError {
-    if (!_cfg.gedai) return null;
-    final threshold = _gedaiThreshold.text.trim().toLowerCase();
-    final numeric = double.tryParse(threshold);
-    if (!['auto', 'auto-', 'auto+'].contains(threshold) &&
-        (numeric == null || !numeric.isFinite || numeric < 0 || numeric > 12)) {
-      return 'Use auto, auto-, auto+, or a numeric threshold from 0 to 12.';
-    }
-    if (_cfg.stimEpochs || _usesExistingEpochs) return null;
-    final value = double.tryParse(_gedaiEpoch.text);
-    if (value == null || !value.isFinite || value <= 0) {
-      return 'GEDAI epoch size must be greater than 0 seconds.';
-    }
-    return null;
-  }
-
   @override
   void dispose() {
     _mediaController?.dispose();
@@ -1945,8 +1921,6 @@ class _FeatureHomeState extends State<FeatureHome>
       _prepOverlap,
       _prepWindow,
       _batchSubjectLimit,
-      _gedaiEpoch,
-      _gedaiThreshold,
       _exclude,
       _preDownsample,
       _preLow,
@@ -5284,7 +5258,7 @@ class _FeatureHomeState extends State<FeatureHome>
             _infoBox(
               recording.isEpoched
                   ? '${recording.epochCount} saved trials ready. ${_cfg.erpEpochFirst ? 'Clean these saved trials next, or skip cleaning if already preprocessed.' : 'Reuse them directly for averaging; no new epoching is needed.'}'
-                  : 'Epoching preserves existing cleaning and annotations. Filtering, ICA, ASR and GEDAI do not run in this step.',
+                  : 'Epoching preserves existing cleaning and annotations. Filtering and ICA do not run in this step.',
               _accentBlue,
             ),
             FilledButton.icon(
@@ -5739,7 +5713,7 @@ class _FeatureHomeState extends State<FeatureHome>
               enabled: !_running,
               onPressed: _epochActiveRecording,
               tooltip:
-                  'Cut and save the shared event groups and trial window. Apply the selected baseline; skip filtering, ICA, ASR and GEDAI.',
+                  'Cut and save the shared event groups and trial window. Apply the selected baseline; skip filtering and ICA.',
             ),
             const SizedBox(height: 8),
           ],
@@ -6768,9 +6742,7 @@ class _FeatureHomeState extends State<FeatureHome>
                             ..interpolate = true
                             ..referenceMode = 'average'
                             ..icaMethod = 'none'
-                            ..asrMode = 'off'
-                            ..muscleMethod = 'none'
-                            ..gedai = false;
+                            ..muscleMethod = 'none';
                           _stepSelection
                             ..clear()
                             ..addAll([
@@ -6784,8 +6756,8 @@ class _FeatureHomeState extends State<FeatureHome>
                 ),
                 ActionChip(
                   visualDensity: VisualDensity.compact,
-                  label: const Text('Full (ICA+ASR)', style: TextStyle(fontSize: 11)),
-                  tooltip: 'Standard 5 steps + ICA + ASR',
+                  label: const Text('Full (ICA)', style: TextStyle(fontSize: 11)),
+                  tooltip: 'Standard 5 steps + ICA',
                   onPressed: _running
                       ? null
                       : () => setState(() {
@@ -6796,9 +6768,7 @@ class _FeatureHomeState extends State<FeatureHome>
                             ..interpolate = true
                             ..referenceMode = 'average'
                             ..icaMethod = 'runica'
-                            ..asrMode = 'correct'
-                            ..muscleMethod = 'none'
-                            ..gedai = false;
+                            ..muscleMethod = 'none';
                           _stepSelection
                             ..clear()
                             ..addAll([
@@ -6806,7 +6776,6 @@ class _FeatureHomeState extends State<FeatureHome>
                               'filter',
                               'badchannels',
                               'ica',
-                              'asr',
                               'interpolate',
                               'reference',
                             ]);
@@ -7157,11 +7126,6 @@ class _FeatureHomeState extends State<FeatureHome>
               'Eye/ECG ICA followed by general artifact ICA. Component maps, traces and ICLabel scores are retained for review.',
               section: 'ICA',
             ),
-            _check(
-              'ASR on ICA fit copy only',
-              _cfg.icaFitAsr,
-              (v) => _cfg.icaFitAsr = v,
-            ),
             DropdownButtonFormField<double>(
               key: ValueKey('eye-floor-${_cfg.icaBlinkThresholdFloor}'),
               initialValue: _cfg.icaBlinkThresholdFloor,
@@ -7226,14 +7190,12 @@ class _FeatureHomeState extends State<FeatureHome>
         ),
         _previewStep(
           'muscle',
-          'Muscle / motion cleaning',
+          'Muscle cleaning',
           _cfg.muscleMethod,
           {
             for (final k in [
               'muscle_method',
               'bsscca_n_remove',
-              'icc_threshold',
-              'wica_levels',
             ])
               k: k == 'muscle_method' && _cfg.muscleMethod == 'none'
                   ? 'bss_cca'
@@ -7246,99 +7208,11 @@ class _FeatureHomeState extends State<FeatureHome>
               const [
                 ('none', 'Off'),
                 ('bss_cca', 'BSS CCA'),
-                ('icanclean', 'iCanClean'),
-                ('wica', 'Wavelet ICA'),
               ],
               (v) => _cfg.muscleMethod = v,
-              'Additional muscle and motion artifact cleaning.',
+              'Additional muscle artifact cleaning via BSS-CCA.',
+              section: 'Muscle',
             ),
-          ],
-        ),
-        _previewStep(
-          'asr',
-          'ASR on output',
-          _cfg.asrMode,
-          {
-            for (final e in _cfg.toPreprocessingOptions().toJson().entries)
-              if (e.key.startsWith('asr_'))
-                e.key: e.key == 'asr_mode' && e.value == 'off'
-                    ? 'correct'
-                    : e.value,
-          },
-          [
-            _compactCleaner(
-              'ASR on output',
-              _cfg.asrMode,
-              const [
-                ('off', 'Off'),
-                ('correct', 'Reconstruct bursts'),
-                ('reject', 'Remove burst samples'),
-              ],
-              (v) => _cfg.asrMode = v,
-              'Requires continuous EEG. Reject mode changes the time axis; reconstruct preserves it.',
-            ),
-          ],
-        ),
-        _previewStep(
-          'gedai',
-          'GEDAI',
-          'Strength ${_cfg.gedaiThreshold}',
-          {
-            'gedai': true,
-            'gedai_threshold': _cfg.gedaiThreshold,
-            'gedai_epoch_seconds': _cfg.gedaiEpochSeconds,
-          },
-          [
-            DropdownButtonFormField<String>(
-              key: ValueKey('gedai-mode-${_cfg.gedaiThreshold}'),
-              initialValue: const [
-                'auto-',
-                'auto',
-                'auto+',
-                '1.0',
-                '2.0',
-                '3.0',
-                '6.0',
-                '9.0',
-                '12.0',
-              ].contains(_cfg.gedaiThreshold)
-                  ? _cfg.gedaiThreshold
-                  : 'custom',
-              decoration: const InputDecoration(labelText: 'GEDAI strength'),
-              items: const [
-                DropdownMenuItem(value: 'auto-', child: Text('Gentle (auto- · opt noise=6, fallback 9)')),
-                DropdownMenuItem(value: 'auto', child: Text('Standard (auto · opt noise=3, fallback 6)')),
-                DropdownMenuItem(value: 'auto+', child: Text('Strong (auto+ · opt noise=1, fallback 3)')),
-                DropdownMenuItem(value: '1.0', child: Text('GEVD threshold: 1.0 (very strong)')),
-                DropdownMenuItem(value: '2.0', child: Text('GEVD threshold: 2.0 (strong)')),
-                DropdownMenuItem(value: '3.0', child: Text('GEVD threshold: 3.0 (auto+ fallback)')),
-                DropdownMenuItem(value: '6.0', child: Text('GEVD threshold: 6.0 (auto fallback)')),
-                DropdownMenuItem(value: '9.0', child: Text('GEVD threshold: 9.0 (auto- fallback)')),
-                DropdownMenuItem(value: '12.0', child: Text('GEVD threshold: 12.0 (very gentle)')),
-                DropdownMenuItem(
-                  value: 'custom',
-                  child: Text('Custom numeric (0–12)…'),
-                ),
-              ],
-              onChanged: _running
-                  ? null
-                  : (v) => _gedaiThreshold.text = v == 'custom' ? '4.5' : v!,
-            ),
-            if (!['auto-', 'auto', 'auto+'].contains(_cfg.gedaiThreshold))
-              _field(_gedaiThreshold, 'GEVD threshold (0–12; lower = stronger)'),
-            const Text(
-              'Gentle broadband pass; input reference restored before the requested re-reference step.',
-              style: TextStyle(fontSize: 11),
-            ),
-            if (_activeRecording?.provenance['summary'] is Map &&
-                ((_activeRecording!.provenance['summary']
-                            as Map)['gedai_quality']
-                        as Map?)?['median_alpha_power_ratio_common_average']
-                    is num)
-              Text(
-                'Median 8–13 Hz power retained: ${(((_activeRecording!.provenance['summary'] as Map)['gedai_quality']['median_alpha_power_ratio_common_average'] as num) * 100).toStringAsFixed(1)}% · matched common-average reference',
-                style: const TextStyle(fontSize: 11),
-              ),
           ],
         ),
         _previewStep(
@@ -7475,7 +7349,7 @@ class _FeatureHomeState extends State<FeatureHome>
                 ? 'Preserve existing epochs'
                 : _cfg.stimEpochs
                 ? 'Event trials · ${_cfg.stimMarkerGroups.length} groups'
-                : _cfg.epochBeforeGedai
+                : _cfg.epochBeforeOutput
                 ? 'Fixed windows · ${_cfg.preprocessingEpochSeconds}s'
                 : 'Continuous cleaned EEG',
             [_buildSavedOutputOptions()],
@@ -7522,7 +7396,7 @@ class _FeatureHomeState extends State<FeatureHome>
         DropdownButtonFormField<String>(
           initialValue: _cfg.stimEpochs
               ? 'events'
-              : _cfg.epochBeforeGedai
+              : _cfg.epochBeforeOutput
               ? 'fixed'
               : 'continuous',
           isExpanded: true,
@@ -7545,7 +7419,7 @@ class _FeatureHomeState extends State<FeatureHome>
               ? null
               : (v) => setState(() {
                   _cfg.stimEpochs = v == 'events';
-                  _cfg.epochBeforeGedai = v == 'fixed';
+                  _cfg.epochBeforeOutput = v == 'fixed';
                 }),
         ),
       if (!_usesExistingEpochs && _presetKey != 'erp' && _cfg.stimEpochs) ...[
@@ -7567,7 +7441,7 @@ class _FeatureHomeState extends State<FeatureHome>
       if (!_usesExistingEpochs &&
           _presetKey != 'erp' &&
           !_cfg.stimEpochs &&
-          _cfg.epochBeforeGedai) ...[
+          _cfg.epochBeforeOutput) ...[
         _field(
           _prepWindow,
           'Fixed window length',
@@ -7632,7 +7506,7 @@ class _FeatureHomeState extends State<FeatureHome>
     final isStage1Epoched =
         !_batchPreprocessedInput &&
         _batchFeatUsePrep &&
-        (_cfg.stimEpochs || _cfg.epochBeforeGedai);
+        (_cfg.stimEpochs || _cfg.epochBeforeOutput);
     final isEpochedInput = _featureInputEpoched || isStage1Epoched;
 
     return Column(
@@ -7692,7 +7566,7 @@ class _FeatureHomeState extends State<FeatureHome>
               _epoch,
               'Subepoch length (s)',
               suffix: 's',
-              helper: _cfg.epochBeforeGedai
+              helper: _cfg.epochBeforeOutput
                   ? 'Must fit inside ${_cfg.preprocessingEpochSeconds}s window'
                   : 'Must fit inside trial duration',
             ),
@@ -7856,27 +7730,27 @@ class _FeatureHomeState extends State<FeatureHome>
           ),
           _check('Autocorrelation window (ACW)', _cfg.acw, (v) => _cfg.acw = v),
           _check(
-            'DFA (multi-band) / fE:I',
-            _cfg.dfaFei,
-            (v) => _cfg.dfaFei = v,
+            'DFA (multi-band)',
+            _cfg.dfa,
+            (v) => _cfg.dfa = v,
           ),
-          if (_cfg.dfaFei)
+          if (_cfg.dfa)
             _check(
               'Short-epoch verification (exploratory)',
-              _cfg.dfaFeiShortEpoch,
+              _cfg.dfaShortEpoch,
               (v) {
-                _cfg.dfaFeiShortEpoch = v;
+                _cfg.dfaShortEpoch = v;
                 if (v) _dfaWindow.text = '0';
               },
             ),
-          if (_cfg.dfaFeiShortEpoch)
+          if (_cfg.dfaShortEpoch)
             const Text(
               'Short-scale estimates use _short columns; they do not establish long-range correlations.',
             ),
-          if (_cfg.dfaFei)
+          if (_cfg.dfa)
             _field(
               _dfaWindow,
-              'DFA / fE:I context (s; 0 = epoch only)',
+              'DFA context (s; 0 = epoch only)',
               suffix: 's',
             ),
           const SizedBox(height: 6),
@@ -10441,10 +10315,6 @@ class _FeatureHomeState extends State<FeatureHome>
   /// Stage 1 across the queue.  Returns the files actually written.
   Future<List<String>> _runBatchPreprocessing({bool standalone = true}) async {
     if (_batchPrepFiles.isEmpty) return const [];
-    if (_gedaiEpochError case final error?) {
-      _log(error);
-      return const [];
-    }
     if (standalone) {
       _startBatchProgress(
         'Batch preprocessing',
@@ -10572,7 +10442,7 @@ class _FeatureHomeState extends State<FeatureHome>
         _recordBatchVhdrIssues(rec);
         if (_batchCancelRequested) break;
         final outPath =
-            '$dir${Platform.pathSeparator}${erpOutputName(path, extension: RecordingStorage.extension, epoched: rec.isEpoched || _cfg.stimEpochs || _cfg.epochBeforeGedai, cleaned: true)}';
+            '$dir${Platform.pathSeparator}${erpOutputName(path, extension: RecordingStorage.extension, epoched: rec.isEpoched || _cfg.stimEpochs || _cfg.epochBeforeOutput, cleaned: true)}';
         final nonEegChannels = _resolveNonEegForRecording(
           rec,
           audit: batchAudit,
@@ -10630,7 +10500,7 @@ class _FeatureHomeState extends State<FeatureHome>
           options: _cfg.toPreprocessingOptions(
             nonEegChannels: nonEegChannels,
           ),
-          outputOverlapSeconds: (_cfg.stimEpochs || !_cfg.epochBeforeGedai)
+          outputOverlapSeconds: (_cfg.stimEpochs || !_cfg.epochBeforeOutput)
               ? 0
               : _cfg.preprocessingOverlapSeconds,
           outputWindowSeconds: _cfg.preprocessingEpochSeconds,

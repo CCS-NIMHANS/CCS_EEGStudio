@@ -6,7 +6,40 @@ import 'erp/stim_epochs.dart';
 
 export 'erp/stim_epochs.dart' show StimEpochSpec;
 
-const gedaiImplementation = 'gedai-v5-unique-pit-reference';
+/// Inspects a loaded settings map for methods removed in the MIT release.
+///
+/// Returns a single user-facing warning naming every removed method that was
+/// enabled in [json], or `null` if none were enabled.
+String? detectRemovedMethodsWarning(Map<String, dynamic> json) {
+  final removed = <String>[];
+  if (json['gedai'] == true) {
+    removed.add('GEDAI');
+  }
+  final asrMode = json['asr_mode'];
+  if ((asrMode is String && asrMode.isNotEmpty && asrMode != 'off') ||
+      json['asr_enabled'] == true) {
+    removed.add('ASR');
+  }
+  final muscleMethod = json['muscle_method'];
+  if (muscleMethod == 'wica' || json['wica'] == true) {
+    removed.add('wICA');
+  }
+  if (muscleMethod == 'icanclean' || json['icanclean'] == true) {
+    removed.add('iCanClean');
+  }
+  if (json['dfa_fei'] == true) {
+    removed.add('fE/I');
+  }
+  if (removed.isEmpty) return null;
+  final names = removed.join(', ');
+  return 'These removed methods were disabled and skipped: $names. '
+      'ICA (with optional BSS-CCA) and DFA remain available.';
+}
+
+String _sanitizeMuscleMethod(Object? value) {
+  if (value is String && value == 'bss_cca') return 'bss_cca';
+  return 'none';
+}
 
 class LoadedEeg {
   const LoadedEeg({
@@ -204,14 +237,11 @@ class PreprocessingOptions {
     required this.highHz,
     required this.notchHz,
     required this.badchannel,
-    required this.gedai,
     required this.interpolate,
     this.interpolateRequireSurround = true,
     this.interpolateMinNeighbors = 3,
     this.interpolateMaxAngleDeg = 60.0,
     this.interpolateMaxGapDeg = 210.0,
-    required this.gedaiEpochSeconds,
-    required this.gedaiThreshold,
     this.sourceLocalization = false,
     this.referenceMode = 'none',
     this.referenceChannels = const [],
@@ -227,7 +257,7 @@ class PreprocessingOptions {
     this.sourceModelPath = '',
     this.sourceSnr = 3,
     this.sourceRegions = const [],
-    this.epochBeforeGedai = false,
+    this.epochBeforeOutput = false,
     this.nonEegChannels = const [],
     this.manualBadChannels = const [],
     this.stimEpochs,
@@ -242,20 +272,10 @@ class PreprocessingOptions {
     this.icaArtefacts = const [],
     this.icaOtherThreshold = 0.99,
     this.icaOtherThresholdFloor = 0.60,
-    this.icaFitAsr = true,
-    this.icaFitAsrCutoff = 15,
     this.icaSeed = 1,
-    this.asrMode = 'off',
-    this.asrCutoff = 20,
-    this.asrVariant = 'standard',
-    this.asrAdaptAlpha = 0.05,
-    this.asrEmbedDim = 8,
-    this.asrEmbedTau = 2,
-    this.asrModes = 4,
     this.muscleMethod = 'none',
     this.bsscaNRemove = 3,
-    this.iccThreshold = 0.7,
-    this.wicaLevels = 5,
+    this.removedMethodsWarning,
   });
 
   factory PreprocessingOptions.fromJson(
@@ -269,7 +289,6 @@ class PreprocessingOptions {
     highHz: (json['high_hz'] as num?)?.toDouble() ?? 40,
     notchHz: (json['notch_hz'] as num?)?.toDouble() ?? 50,
     badchannel: json['badchannel'] as bool? ?? true,
-    gedai: json['gedai'] as bool? ?? false,
     interpolate: json['interpolate'] as bool? ?? true,
     interpolateRequireSurround:
         json['interpolate_require_surround'] as bool? ?? true,
@@ -279,8 +298,6 @@ class PreprocessingOptions {
         (json['interpolate_max_angle_deg'] as num?)?.toDouble() ?? 60.0,
     interpolateMaxGapDeg:
         (json['interpolate_max_gap_deg'] as num?)?.toDouble() ?? 210.0,
-    gedaiEpochSeconds: (json['gedai_epoch_seconds'] as num?)?.toDouble() ?? 1,
-    gedaiThreshold: json['gedai_threshold'] as String? ?? 'auto',
     referenceMode: json['reference_mode'] as String? ?? 'none',
     referenceChannels:
         (json['reference_channels'] as List?)?.cast<String>() ?? const [],
@@ -295,7 +312,9 @@ class PreprocessingOptions {
     sourceRegions:
         (json['source_regions'] as List?)?.cast<String>() ?? const [],
     sourceLocalization: json['source_localization'] as bool? ?? false,
-    epochBeforeGedai: json['epoch_before_gedai'] as bool? ?? false,
+    epochBeforeOutput: json['epoch_before_output'] as bool? ??
+        json['epoch_before_gedai'] as bool? ??
+        false,
     stimEpochs: json['stim_epochs_spec'] is Map
         ? StimEpochSpec.fromJson(
             Map<String, dynamic>.from(json['stim_epochs_spec'] as Map),
@@ -320,24 +339,16 @@ class PreprocessingOptions {
         (json['ica_other_threshold'] as num?)?.toDouble() ?? 0.99,
     icaOtherThresholdFloor:
         (json['ica_other_threshold_floor'] as num?)?.toDouble() ?? 0.60,
-    icaFitAsr: json['ica_fit_asr'] as bool? ?? true,
-    icaFitAsrCutoff: (json['ica_fit_asr_cutoff'] as num?)?.toDouble() ?? 15,
     icaSeed: (json['ica_seed'] as num?)?.toInt() ?? 1,
-    asrMode: json['asr_mode'] as String? ?? 'off',
-    asrCutoff: (json['asr_cutoff'] as num?)?.toDouble() ?? 20,
-    asrVariant: json['asr_variant'] as String? ?? 'standard',
-    asrAdaptAlpha: (json['asr_adapt_alpha'] as num?)?.toDouble() ?? 0.05,
-    asrEmbedDim: (json['asr_embed_dim'] as num?)?.toInt() ?? 8,
-    asrEmbedTau: (json['asr_embed_tau'] as num?)?.toInt() ?? 2,
-    asrModes: (json['asr_modes'] as num?)?.toInt() ?? 4,
-    muscleMethod: json['muscle_method'] as String? ?? 'none',
-    bsscaNRemove: (json['bsscca_n_remove'] as num?)?.toInt() ?? 3,
-    iccThreshold: (json['icc_threshold'] as num?)?.toDouble() ?? 0.7,
-    wicaLevels: (json['wica_levels'] as num?)?.toInt() ?? 5,
+    muscleMethod: _sanitizeMuscleMethod(json['muscle_method']),
+    bsscaNRemove: (json['bssca_n_remove'] as num?)?.toInt() ??
+        (json['bsscca_n_remove'] as num?)?.toInt() ??
+        3,
+    removedMethodsWarning: detectRemovedMethodsWarning(json),
   );
 
   /// Stimulus-locked epoching (ERP): cut epochs around these markers after
-  /// filtering and before bad-channel detection / GEDAI / interpolation.
+  /// filtering and before bad-channel detection / interpolation.
   final StimEpochSpec? stimEpochs;
 
   final String? previewCacheDir;
@@ -348,14 +359,11 @@ class PreprocessingOptions {
   final double highHz;
   final double notchHz;
   final bool badchannel;
-  final bool gedai;
   final bool interpolate;
   final bool interpolateRequireSurround;
   final int interpolateMinNeighbors;
   final double interpolateMaxAngleDeg;
   final double interpolateMaxGapDeg;
-  final double gedaiEpochSeconds;
-  final String gedaiThreshold;
   final bool sourceLocalization;
   final String referenceMode;
   final List<String> referenceChannels;
@@ -367,19 +375,16 @@ class PreprocessingOptions {
   final String sourceMethod, sourceModelPath;
   final double notchWidthHz, notchTransitionHz, sourceSnr;
   final List<String> sourceRegions;
-  final bool epochBeforeGedai;
+  final bool epochBeforeOutput;
 
-  /// ICA cleaning run before ASR / GEDAI: 'none' | 'runica' | 'picard'
+  /// ICA cleaning: 'none' | 'runica' | 'picard'
   /// (blink-locked stage + second stage, components classified by ICLabel).
   final String icaMethod;
-  final bool icaBlink, icaOther, icaRemoveEcg, icaFitAsr;
+  final bool icaBlink, icaOther, icaRemoveEcg;
 
   /// Blink-detection channel label (empty = automatic frontal channel).
   final String icaEyeChannel;
   final int icaBlinkEpochs, icaSeed;
-
-  /// ASR burst cutoff of the copy ICA is fitted on (MATLAB `ica2_BurstCriterion`).
-  final double icaFitAsrCutoff;
   final double icaBlinkThreshold,
       icaBlinkThresholdFloor,
       icaOtherThreshold,
@@ -389,23 +394,12 @@ class PreprocessingOptions {
   /// Line Noise, Channel Noise).
   final List<String> icaArtefacts;
 
-  /// Artifact Subspace Reconstruction: 'off' | 'correct' | 'reject'.
-  final String asrMode;
-  final double asrCutoff;
-
-  /// ASR flavour: 'standard' | 'riemannian' | 'adaptive' | 'juggler_dbscan' |
-  /// 'juggler_gev' | 'easr' | 'vmd' | 'emd'.
-  final String asrVariant;
-  final double asrAdaptAlpha;
-  final int asrEmbedDim;
-  final int asrEmbedTau;
-  final int asrModes;
-
-  /// Non-ASR muscle/motion cleaner: 'none' | 'bss_cca' | 'icanclean' | 'wica'.
+  /// Muscle cleaner: 'none' | 'bss_cca'.
   final String muscleMethod;
   final int bsscaNRemove;
-  final double iccThreshold;
-  final int wicaLevels;
+
+  /// Warning generated when loading a legacy JSON with removed methods.
+  final String? removedMethodsWarning;
 
   /// Channels the user has marked as non-EEG.  These are excluded from bad
   /// channel detection, interpolation and the common average reference.
@@ -421,15 +415,11 @@ class PreprocessingOptions {
     'high_hz': highHz,
     'notch_hz': notchHz,
     'badchannel': badchannel,
-    'gedai': gedai,
-    if (gedai) 'gedai_implementation': gedaiImplementation,
     'interpolate': interpolate,
     'interpolate_require_surround': interpolateRequireSurround,
     'interpolate_min_neighbors': interpolateMinNeighbors,
     'interpolate_max_angle_deg': interpolateMaxAngleDeg,
     'interpolate_max_gap_deg': interpolateMaxGapDeg,
-    'gedai_epoch_seconds': gedaiEpochSeconds,
-    'gedai_threshold': gedaiThreshold,
     'source_localization': sourceLocalization,
     'reference_mode': referenceMode,
     'reference_channels': referenceChannels,
@@ -445,7 +435,7 @@ class PreprocessingOptions {
     'source_method': sourceMethod,
     'source_model_path': sourceModelPath,
     'source_regions': sourceRegions,
-    'epoch_before_gedai': epochBeforeGedai,
+    'epoch_before_output': epochBeforeOutput,
     'non_eeg_channels': nonEegChannels,
     'manual_bad_channels': manualBadChannels,
     'ica_method': icaMethod,
@@ -459,20 +449,9 @@ class PreprocessingOptions {
     'ica_artefacts': icaArtefacts,
     'ica_other_threshold': icaOtherThreshold,
     'ica_other_threshold_floor': icaOtherThresholdFloor,
-    'ica_fit_asr': icaFitAsr,
-    'ica_fit_asr_cutoff': icaFitAsrCutoff,
     'ica_seed': icaSeed,
-    'asr_mode': asrMode,
-    'asr_cutoff': asrCutoff,
-    'asr_variant': asrVariant,
-    'asr_adapt_alpha': asrAdaptAlpha,
-    'asr_embed_dim': asrEmbedDim,
-    'asr_embed_tau': asrEmbedTau,
-    'asr_modes': asrModes,
     'muscle_method': muscleMethod,
     'bsscca_n_remove': bsscaNRemove,
-    'icc_threshold': iccThreshold,
-    'wica_levels': wicaLevels,
     if (stimEpochs != null) 'stim_epochs_spec': stimEpochs!.toJson(),
   };
 }
@@ -499,9 +478,9 @@ class ExtractionOptions {
     required this.gcTr,
     this.gcContrast = false,
     this.information = const {},
-    this.dfaFei = false,
-    this.dfaFeiWindowSeconds = 0,
-    this.dfaFeiShortEpoch = false,
+    this.dfa = false,
+    this.dfaWindowSeconds = 0,
+    this.dfaShortEpoch = false,
     this.psdMethod = 'welch',
     this.psdMultitaperNw = 3.0,
     this.psdMultitaperAdaptive = true,
@@ -541,9 +520,9 @@ class ExtractionOptions {
   final bool gcTr;
   final bool gcContrast;
   final Map<String, dynamic> information;
-  final bool dfaFei;
-  final double dfaFeiWindowSeconds;
-  final bool dfaFeiShortEpoch;
+  final bool dfa;
+  final double dfaWindowSeconds;
+  final bool dfaShortEpoch;
   final String psdMethod;
   final double psdMultitaperNw;
   final bool psdMultitaperAdaptive;
@@ -596,9 +575,9 @@ class ExtractionOptions {
     'gc_tr': gcTr,
     'gc_contrast': gcContrast,
     'information': information,
-    'dfa_fei': dfaFei,
-    'dfa_fei_window_seconds': dfaFeiWindowSeconds,
-    'dfa_fei_short_epoch': dfaFeiShortEpoch,
+    'dfa': dfa,
+    'dfa_window_seconds': dfaWindowSeconds,
+    'dfa_short_epoch': dfaShortEpoch,
     'coh': coh,
     'plv': plv,
     'ciplv': ciplv,
@@ -629,17 +608,14 @@ class AnalysisConfig {
   double highHz = 40;
   double notchHz = 50;
   bool badChannels = true;
-  bool gedai = false;
   bool interpolate = true;
   bool interpolateRequireSurround = true;
   int interpolateMinNeighbors = 3;
   double interpolateMaxAngleDeg = 60.0;
   double interpolateMaxGapDeg = 210.0;
-  bool epochBeforeGedai = false;
+  bool epochBeforeOutput = false;
   double preprocessingEpochSeconds = 5;
-  double gedaiEpochSeconds = 1;
-  String gedaiThreshold = 'auto';
-  // ICA (runica / Picard + ICLabel) and ASR, run before GEDAI.
+  // ICA (runica / Picard + ICLabel) and optional BSS-CCA muscle cleaning.
   String icaMethod = 'none';
   bool icaBlink = true;
   bool icaOther = true;
@@ -648,23 +624,13 @@ class AnalysisConfig {
   double icaBlinkThreshold = 0.99;
   double icaBlinkThresholdFloor = 0.60;
   bool icaRemoveEcg = true;
-  double icaFitAsrCutoff = 15;
   List<String> icaArtefacts = [];
   double icaOtherThreshold = 0.99;
   double icaOtherThresholdFloor = 0.60;
-  bool icaFitAsr = true;
   int icaSeed = 1;
-  String asrMode = 'off';
-  double asrCutoff = 20;
-  String asrVariant = 'standard';
-  double asrAdaptAlpha = 0.05;
-  int asrEmbedDim = 8;
-  int asrEmbedTau = 2;
-  int asrModes = 4;
   String muscleMethod = 'none';
   int bsscaNRemove = 3;
-  double iccThreshold = 0.7;
-  int wicaLevels = 5;
+  String? removedMethodsWarning;
   String referenceMode = 'average';
   List<String> referenceChannels = [];
   int firTaps = 0;
@@ -780,9 +746,9 @@ class AnalysisConfig {
   String roiTargetName = '';
   int teMinDelay = 0, teMaxDelay = 1, teStep = 1;
   int teSourceHistory = 1, teTargetHistory = 1, teHistoryStep = 1;
-  bool dfaFei = false;
-  double dfaFeiWindowSeconds = 60;
-  bool dfaFeiShortEpoch = false;
+  bool dfa = false;
+  double dfaWindowSeconds = 60;
+  bool dfaShortEpoch = false;
   bool detailedReport = false;
 
   // Bivariate connectivity
@@ -813,7 +779,7 @@ class AnalysisConfig {
       fooof ||
       irasa ||
       nonlinear ||
-      dfaFei ||
+      dfa ||
       acw ||
       anyConnectivity;
 
@@ -872,10 +838,7 @@ class AnalysisConfig {
         highHz: highHz,
         notchHz: notchHz,
         badchannel: false,
-        gedai: false,
         interpolate: false,
-        gedaiEpochSeconds: gedaiEpochSeconds,
-        gedaiThreshold: gedaiThreshold,
         referenceMode: referenceMode,
         referenceChannels: referenceChannels,
         firTaps: firTaps,
@@ -891,7 +854,7 @@ class AnalysisConfig {
         sourceSnr: sourceSnr,
         sourceRegions: sourceRegions,
         sourceLocalization: true,
-        epochBeforeGedai: false,
+        epochBeforeOutput: false,
         nonEegChannels: nonEegChannels,
         manualBadChannels: manualBadChannels,
       );
@@ -904,14 +867,11 @@ class AnalysisConfig {
       highHz: highHz,
       notchHz: notchHz,
       badchannel: badChannels,
-      gedai: gedai,
       interpolate: interpolate,
       interpolateRequireSurround: interpolateRequireSurround,
       interpolateMinNeighbors: interpolateMinNeighbors,
       interpolateMaxAngleDeg: interpolateMaxAngleDeg,
       interpolateMaxGapDeg: interpolateMaxGapDeg,
-      gedaiEpochSeconds: gedaiEpochSeconds,
-      gedaiThreshold: gedaiThreshold,
       referenceMode: referenceMode,
       referenceChannels: referenceChannels,
       firTaps: firTaps,
@@ -927,7 +887,7 @@ class AnalysisConfig {
       sourceSnr: sourceSnr,
       sourceRegions: sourceRegions,
       sourceLocalization: false,
-      epochBeforeGedai: stimEpochs ? false : epochBeforeGedai,
+      epochBeforeOutput: stimEpochs ? false : epochBeforeOutput,
       nonEegChannels: nonEegChannels,
       manualBadChannels: manualBadChannels,
       stimEpochs: stimEpochSpec,
@@ -942,20 +902,10 @@ class AnalysisConfig {
       icaArtefacts: icaArtefacts,
       icaOtherThreshold: icaOtherThreshold,
       icaOtherThresholdFloor: icaOtherThresholdFloor,
-      icaFitAsr: icaFitAsr,
-      icaFitAsrCutoff: icaFitAsrCutoff,
       icaSeed: icaSeed,
-      asrMode: asrMode,
-      asrCutoff: asrCutoff,
-      asrVariant: asrVariant,
-      asrAdaptAlpha: asrAdaptAlpha,
-      asrEmbedDim: asrEmbedDim,
-      asrEmbedTau: asrEmbedTau,
-      asrModes: asrModes,
       muscleMethod: muscleMethod,
       bsscaNRemove: bsscaNRemove,
-      iccThreshold: iccThreshold,
-      wicaLevels: wicaLevels,
+      removedMethodsWarning: removedMethodsWarning,
     );
   }
 
@@ -976,9 +926,9 @@ class AnalysisConfig {
     fooof: fooof,
     irasa: irasa,
     nonlinear: nonlinear,
-    dfaFei: dfaFei,
-    dfaFeiWindowSeconds: dfaFeiWindowSeconds,
-    dfaFeiShortEpoch: dfaFeiShortEpoch,
+    dfa: dfa,
+    dfaWindowSeconds: dfaWindowSeconds,
+    dfaShortEpoch: dfaShortEpoch,
     acw: acw,
     connectivity: anyConnectivity,
     mic: mic,
@@ -1040,10 +990,7 @@ class AnalysisConfig {
     'interpolate_min_neighbors': interpolateMinNeighbors,
     'interpolate_max_angle_deg': interpolateMaxAngleDeg,
     'interpolate_max_gap_deg': interpolateMaxGapDeg,
-    'gedai': gedai,
-    'gedai_epoch_seconds': gedaiEpochSeconds,
-    'gedai_threshold': gedaiThreshold,
-    'epoch_before_gedai': epochBeforeGedai,
+    'epoch_before_output': epochBeforeOutput,
     'preprocessing_epoch_seconds': preprocessingEpochSeconds,
     'ica_method': icaMethod,
     'ica_blink': icaBlink,
@@ -1053,23 +1000,12 @@ class AnalysisConfig {
     'ica_blink_threshold': icaBlinkThreshold,
     'ica_blink_threshold_floor': icaBlinkThresholdFloor,
     'ica_remove_ecg': icaRemoveEcg,
-    'ica_fit_asr_cutoff': icaFitAsrCutoff,
     'ica_artefacts': icaArtefacts,
     'ica_other_threshold': icaOtherThreshold,
     'ica_other_threshold_floor': icaOtherThresholdFloor,
-    'ica_fit_asr': icaFitAsr,
     'ica_seed': icaSeed,
-    'asr_mode': asrMode,
-    'asr_cutoff': asrCutoff,
-    'asr_variant': asrVariant,
-    'asr_adapt_alpha': asrAdaptAlpha,
-    'asr_embed_dim': asrEmbedDim,
-    'asr_embed_tau': asrEmbedTau,
-    'asr_modes': asrModes,
     'muscle_method': muscleMethod,
     'bssca_n_remove': bsscaNRemove,
-    'icc_threshold': iccThreshold,
-    'wica_levels': wicaLevels,
     'reference_mode': referenceMode,
     'reference_channels': referenceChannels,
     'fir_taps': firTaps,
@@ -1147,13 +1083,12 @@ class AnalysisConfig {
     if (json['interpolate_max_gap_deg'] is num)
       interpolateMaxGapDeg =
           (json['interpolate_max_gap_deg'] as num).toDouble();
-    if (json['gedai'] is bool) gedai = json['gedai'] as bool;
-    if (json['gedai_epoch_seconds'] is num)
-      gedaiEpochSeconds = (json['gedai_epoch_seconds'] as num).toDouble();
-    if (json['gedai_threshold'] is String)
-      gedaiThreshold = json['gedai_threshold'] as String;
-    if (json['epoch_before_gedai'] is bool)
-      epochBeforeGedai = json['epoch_before_gedai'] as bool;
+    removedMethodsWarning = detectRemovedMethodsWarning(json);
+    if (json['epoch_before_output'] is bool) {
+      epochBeforeOutput = json['epoch_before_output'] as bool;
+    } else if (json['epoch_before_gedai'] is bool) {
+      epochBeforeOutput = json['epoch_before_gedai'] as bool;
+    }
     if (json['preprocessing_epoch_seconds'] is num)
       preprocessingEpochSeconds = (json['preprocessing_epoch_seconds'] as num)
           .toDouble();
@@ -1171,8 +1106,6 @@ class AnalysisConfig {
           .toDouble();
     if (json['ica_remove_ecg'] is bool)
       icaRemoveEcg = json['ica_remove_ecg'] as bool;
-    if (json['ica_fit_asr_cutoff'] is num)
-      icaFitAsrCutoff = (json['ica_fit_asr_cutoff'] as num).toDouble();
     if (json['ica_artefacts'] is List)
       icaArtefacts = _stringList(json['ica_artefacts']);
     if (json['ica_other_threshold'] is num)
@@ -1180,31 +1113,30 @@ class AnalysisConfig {
     if (json['ica_other_threshold_floor'] is num)
       icaOtherThresholdFloor = (json['ica_other_threshold_floor'] as num)
           .toDouble();
-    if (json['ica_fit_asr'] is bool) icaFitAsr = json['ica_fit_asr'] as bool;
     if (json['ica_seed'] is num) icaSeed = (json['ica_seed'] as num).toInt();
-    if (json['asr_mode'] is String) asrMode = json['asr_mode'] as String;
-    if (json['asr_cutoff'] is num)
-      asrCutoff = (json['asr_cutoff'] as num).toDouble();
-    if (json['asr_variant'] is String)
-      asrVariant = json['asr_variant'] as String;
-    if (json['asr_adapt_alpha'] is num)
-      asrAdaptAlpha = (json['asr_adapt_alpha'] as num).toDouble();
-    if (json['asr_embed_dim'] is num)
-      asrEmbedDim = (json['asr_embed_dim'] as num).toInt();
-    if (json['asr_embed_tau'] is num)
-      asrEmbedTau = (json['asr_embed_tau'] as num).toInt();
-    if (json['asr_modes'] is num) asrModes = (json['asr_modes'] as num).toInt();
-    if (json['muscle_method'] is String)
-      muscleMethod = json['muscle_method'] as String;
+    if (json['muscle_method'] is String) {
+      muscleMethod = _sanitizeMuscleMethod(json['muscle_method']);
+    }
     if (json['bssca_n_remove'] is num) {
       bsscaNRemove = (json['bssca_n_remove'] as num).toInt();
     } else if (json['bsscca_n_remove'] is num) {
       bsscaNRemove = (json['bsscca_n_remove'] as num).toInt();
     }
-    if (json['icc_threshold'] is num)
-      iccThreshold = (json['icc_threshold'] as num).toDouble();
-    if (json['wica_levels'] is num)
-      wicaLevels = (json['wica_levels'] as num).toInt();
+    if (json['dfa'] is bool) {
+      dfa = json['dfa'] as bool;
+    } else if (json['dfa_fei'] is bool) {
+      dfa = json['dfa_fei'] as bool;
+    }
+    if (json['dfa_window_seconds'] is num) {
+      dfaWindowSeconds = (json['dfa_window_seconds'] as num).toDouble();
+    } else if (json['dfa_fei_window_seconds'] is num) {
+      dfaWindowSeconds = (json['dfa_fei_window_seconds'] as num).toDouble();
+    }
+    if (json['dfa_short_epoch'] is bool) {
+      dfaShortEpoch = json['dfa_short_epoch'] as bool;
+    } else if (json['dfa_fei_short_epoch'] is bool) {
+      dfaShortEpoch = json['dfa_fei_short_epoch'] as bool;
+    }
     if (json['reference_mode'] is String)
       referenceMode = json['reference_mode'] as String;
     if (json['reference_channels'] is List)

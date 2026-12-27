@@ -44,7 +44,7 @@ void main() {
       applyErpProtocol(restored, legacy);
       expect(restored.erpEpochFirst, false);
       expect(restored.erpAnalysisProtocol, config.erpAnalysisProtocol);
-      expect(restored.epochBeforeGedai, false);
+      expect(restored.epochBeforeOutput, false);
       expect(
         () => applyErpProtocol(restored, {'schema': 'unknown'}),
         throwsFormatException,

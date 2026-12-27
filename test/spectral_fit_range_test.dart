@@ -322,12 +322,10 @@ void main() {
         ..notchHz = 0
         ..badChannels = false
         ..interpolate = false
-        ..gedai = false
         ..icaMethod = 'none'
-        ..asrMode = 'off'
         ..muscleMethod = 'none'
         ..referenceMode = 'none'
-        ..epochBeforeGedai = false;
+        ..epochBeforeOutput = false;
       final service = ExtractionService(enginePath: engine.path);
       final cleaned = await service.preprocess(
         recording: rec,
@@ -345,7 +343,7 @@ void main() {
         ..irasa = true
         ..nonlinear = false
         ..acw = false
-        ..dfaFei = false
+        ..dfa = false
         ..coh = false
         ..plv = false
         ..ciplv = false
@@ -403,7 +401,7 @@ void main() {
         ..irasa = true
         ..nonlinear = false
         ..acw = false
-        ..dfaFei = false
+        ..dfa = false
         ..coh = false
         ..plv = false
         ..ciplv = false

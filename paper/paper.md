@@ -31,7 +31,7 @@ bibliography: paper.bib
 
 Electroencephalography (EEG) is a foundational non-invasive tool in cognitive neuroscience and clinical neurophysiology. However, translating raw multichannel voltage recordings into publication-grade scientific findings requires navigating a multifaceted processing pipeline: continuous and epoch-based artifact denoising, event-related potential (ERP) extraction, microstate dynamics, spectral parameterization, nonlinear complexity estimation, source imaging, and inferential group statistics. 
 
-**CCS EEG Studio** is a standalone, cross-platform desktop application (for macOS, Windows, and Linux) that unifies these steps into a single, high-throughput computational environment. The software couples a high-performance native compute engine implemented in Rust (`ccs-eeg-engine`) with a reactive, hardware-accelerated user interface built in Flutter/Dart. It allows researchers and clinicians to inspect raw and stitched-epoch signals with zero-phase real-time display filtering, execute verified artifact rejection algorithms (GEDAI, standard and Riemannian ASR, Picard and Infomax ICA, ICLabel, and spherical spline interpolation), conduct multi-condition ERP analyses with journal-ready publication figures (Cahn & Polich style), compute canonical EEG microstates, perform forward/inverse source localization (MNE, dSPM, sLORETA, LCMV), and run cluster-corrected group statistics (electrode-adjacency Threshold-Free Cluster Enhancement, eTFCE, and Linear Mixed Models). 
+**CCS EEG Studio** is a standalone, cross-platform desktop application (for macOS, Windows, and Linux) that unifies these steps into a single, high-throughput computational environment. The software couples a high-performance native compute engine implemented in Rust (`ccs-eeg-engine`) with a reactive, hardware-accelerated user interface built in Flutter/Dart. it allows researchers and clinicians to inspect raw and stitched-epoch signals with zero-phase real-time display filtering, execute artifact rejection algorithms (Picard and Infomax ICA, ICLabel, BSS-CCA muscle cleaning, and spherical spline interpolation), conduct multi-condition ERP analyses with journal-ready publication figures (Cahn & Polich style), compute canonical EEG microstates, perform forward/inverse source localization (MNE, dSPM, sLORETA, LCMV), and run cluster-corrected group statistics (electrode-adjacency Threshold-Free Cluster Enhancement, eTFCE, and Linear Mixed Models). 
 
 CCS EEG Studio requires no local Python or MATLAB installation. Pre-compiled standalone installers for macOS, Windows, and Linux allow immediate deployment on clinical, shared institutional, and personal workstations without package-dependency friction.
 
@@ -52,7 +52,7 @@ CCS EEG Studio addresses these needs by packaging verified scientific algorithms
 
 Several established open-source platforms serve the electrophysiology community:
 - **MNE-Python** [@gramfort2013] provides an extensive, modular scientific library for MEG/EEG in Python, excelling at scripted pipelines, forward/inverse modeling, and sensor connectivity.
-- **EEGLAB** [@delorme2004] is the standard MATLAB-based environment for independent component analysis, artifact subspace reconstruction (ASR), and event-related dynamics.
+- **EEGLAB** [@delorme2004] is a widely used MATLAB-based environment for independent component analysis and event-related dynamics.
 - **FieldTrip** [@oostenveld2011] and **Brainstorm** [@tadel2011] offer advanced toolboxes in MATLAB and Java for source reconstruction and multimodal electrophysiology.
 - **ERPLAB** and **LIMO EEG** extend EEGLAB with specialized tools for ERP measurement and linear modeling.
 - **Pycrostates** and **Wonambi** provide dedicated Python implementations for EEG microstates and sleep analysis.
@@ -77,10 +77,10 @@ CCS EEG Studio is structured into three integrated tiers:
 │                  Native Rust Compute Engine                 │
 │                 (ccs-eeg-engine / Rayon)                    │
 │  - Loaders: EDF/EDF+, EEGLAB SET, MNE FIF, BrainVision, MAT │
-│  - Preprocessing: GEDAI, RANSAC, ASR, Picard/Infomax ICA    │
+│  - Preprocessing: PREP bad-ch, BSS-CCA, Picard/Infomax ICA  │
 │  - Splines & CSD: Spherical Spline Interpolation & Laplacian│
 │  - Spectral & Aperiodic: Welch PSD, FOOOF, IRASA            │
-│  - Complexity: SampEn, PermEn, ACW, DFA & fE:I balance      │
+│  - Complexity: SampEn, PermEn, ACW, multi-band DFA          │
 │  - Source Imaging: MNE, dSPM, sLORETA, LCMV Beamformer      │
 │  - Connectivity: GCMI, PLV, PLI, wPLI, Transfer Entropy     │
 │  - ERP Math: True Turning-Point Peaks, rERP, Sparse FIR     │
@@ -102,9 +102,8 @@ CCS EEG Studio is structured into three integrated tiers:
 ## Key functional modules
 
 ### 1. Preprocessing and artifact mitigation
-- **GEDAI:** Generalized Eigenvalue Decomposition for Artifact Rejection with leadfield covariance weighting.
-- **RANSAC:** Random Sample Consensus spatial correlation testing for noisy electrode detection.
-- **ASR & Variants:** Standard Artifact Subspace Reconstruction [@mullen2015], Riemannian ASR [@blum2019], DBSCAN/GEV calibration, and sliding BSS-CCA / iCanClean.
+- **Bad-channel detection:** Windowed robust MAD, high-frequency noise ratio, and spatial correlation testing for noisy electrodes.
+- **Muscle cleaning:** Lagged-signal BSS-CCA for high-frequency electromyographic artifact reduction.
 - **ICA & Neural Classification:** Fast preconditioned Picard ICA [@ablin2018] and extended Infomax [@bell1995], paired with a native Rust port of the ICLabel deep neural network [@piontonachini2019] for automated muscle, eye, line noise, and channel artifact labeling.
 - **Current Source Density (CSD):** Spherical spline surface Laplacian interpolation [@perrin1989] eliminating reference electrode bias.
 
@@ -124,7 +123,7 @@ Implements modified $k$-means and Topographic Atomize and Agglomerate Hierarchic
 
 ### 4. Spectral, aperiodic & nonlinear metrics
 - **Aperiodic decomposition:** Native Rust Levenberg–Marquardt optimization of FOOOF / specparam [@donoghue2020] and Irregularly Resampled Auto-Spectral Analysis (IRASA) [@wen2016] to disentangle true oscillatory peaks from the background $1/f^\chi$ scale-free slope.
-- **Nonlinear complexity:** Permutation entropy, Sample entropy, SVD entropy, Petrosian and Higuchi fractal dimensions, Lempel-Ziv complexity, Autocorrelation Window (ACW), and Detrended Fluctuation Analysis (DFA) / functional excitation-inhibition balance ($fE:I$) [@hardstone2012; @bruining2020].
+- **Nonlinear complexity:** Permutation entropy, Sample entropy, SVD entropy, Petrosian and Higuchi fractal dimensions, Lempel-Ziv complexity, Autocorrelation Window (ACW), and Detrended Fluctuation Analysis (DFA) [@hardstone2012].
 
 ### 5. Source localization & connectivity
 - **Inverse modeling:** Minimum Norm Estimates (MNE), dynamic Statistical Parametric Mapping (dSPM), standardized low-resolution brain electromagnetic tomography (sLORETA), and Linearly Constrained Minimum Variance (LCMV) beamforming mapped to Desikan-Killiany cortical parcellations [@fischl2012].
@@ -142,8 +141,6 @@ All computational routines in CCS EEG Studio are systematically verified against
 | **Infomax ICA (runica)** | EEGLAB `pop_runica` | 60 s, 32-channel EEG | Unmixing matrix difference $\leq 10^{-5}$ |
 | **Picard ICA** | `python-picard` | 120 s, 30-channel EDF | Orthogonal weights match within $10^{-12}$ |
 | **ICLabel Classification** | SCCN ICLabel (Python/MATLAB) | 3 EDF files, all components | Class labels identical; probabilities $\leq 1.5 \times 10^{-2}$ |
-| **Standard ASR** | EEGLAB `clean_rawdata` | Three 120 s EDFs (cutoffs 5, 15, 20) | Rejection masks identical; signal error $\leq 5 \times 10^{-8}$ |
-| **Riemannian ASR** | `asr_riemannian` | Three 120 s EDFs, 30-channel | Covariance calibration matrix $M$ within $10^{-12}$ |
 | **FOOOF Parameterization**| `specparam` / SciPy | 1–40 Hz Welch spectrum | Center frequencies & bandwidths within $10^{-3}$ |
 | **IRASA Decomposition** | MATLAB IRASA reference | Synthetic & empirical EEG spectra | Fractal & oscillatory spectra within $10^{-14}$ |
 | **GCMI Copula MI** | Frites (`gcmi.py`) | Multi-trial 32-channel signals | Mutual information bit values exact within $10^{-15}$ |

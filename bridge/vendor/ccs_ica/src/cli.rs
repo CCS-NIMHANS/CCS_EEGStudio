@@ -139,43 +139,6 @@ pub fn cmd_picard(indir: &Path, outdir: &Path) -> Result<(), String> {
 }
 
 
-/// `asr`: case dir with `meta.json` {nchan,pnts,srate,cutoff,mode:"correct"|"reject",artifacts:bool} + `data.f64` (nchan x pnts).
-pub fn cmd_asr(indir: &Path, outdir: &Path) -> Result<(), String> {
-    use crate::asr::*;
-    let meta = read_json(&indir.join("meta.json"))?;
-    let nchan = ji(&meta, "nchan").ok_or("meta.nchan missing")? as usize;
-    let pnts = ji(&meta, "pnts").ok_or("meta.pnts missing")? as usize;
-    let srate = jf(&meta, "srate").ok_or("meta.srate missing")?;
-    let cutoff = jf(&meta, "cutoff").unwrap_or(5.0);
-    let data = read_mat(&indir.join("data.f64"), nchan, pnts)?;
-    let chans: Vec<Vec<f64>> = (0..nchan).map(|i| data.row(i).iter().cloned().collect()).collect();
-    let mut p = if meta.get("artifacts").and_then(|x| x.as_bool()).unwrap_or(true) { AsrParams::clean_artifacts(cutoff) } else { AsrParams::clean_asr(cutoff) };
-    if let Some(m) = jf(&meta, "max_mem") { p.max_mem = m; }
-    if meta.get("riemannian").and_then(|x| x.as_bool()).unwrap_or(false) { p.riemannian = true; }
-    if let Some(b) = jf(&meta, "rasr_block_seconds") { p.rasr_block_seconds = Some(b); }
-    if std::env::var("ASR_DUMP_REF").is_ok() {
-        let (r, _) = clean_windows(&chans, srate, p.ref_max_bad_channels, p.ref_tolerances, p.ref_wnd_len);
-        std::fs::create_dir_all(outdir).map_err(|e| e.to_string())?;
-        write_f64(&outdir.join("ref_section.f64"), &r.iter().flat_map(|x| x.iter().cloned()).collect::<Vec<_>>())?;
-    }
-    let t0 = std::time::Instant::now();
-    let (rep, st) = clean_asr(&chans, srate, &p)?;
-    let dt = t0.elapsed().as_secs_f64();
-    std::fs::create_dir_all(outdir).map_err(|e| e.to_string())?;
-    let flat = |v: &Vec<Vec<f64>>| -> Vec<f64> { v.iter().flat_map(|r| r.iter().cloned()).collect() };
-    write_f64(&outdir.join("repaired.f64"), &flat(&rep))?;
-    let mut info = json!({"seconds": dt, "B": st.b, "A": st.a, "M": mat_to_vec2(&st.m), "T": mat_to_vec2(&st.t)});
-    if js(&meta, "mode") == Some("reject") {
-        let r = burst_rejection(&chans, &rep);
-        write_f64(&outdir.join("rejected_data.f64"), &flat(&r.data))?;
-        write_f64(&outdir.join("sample_mask.f64"), &r.sample_mask.iter().map(|&b| if b { 1.0 } else { 0.0 }).collect::<Vec<_>>())?;
-        let (cw, cm) = clean_windows(&r.data, srate, 0.25, [f64::NEG_INFINITY, 7.0], 1.0);
-        write_f64(&outdir.join("window_clean_data.f64"), &flat(&cw))?;
-        write_f64(&outdir.join("window_mask.f64"), &cm.iter().map(|&b| if b { 1.0 } else { 0.0 }).collect::<Vec<_>>())?;
-        info["kept_after_burst"] = json!(r.data[0].len());
-    }
-    std::fs::write(outdir.join("info.json"), info.to_string()).map_err(|e| e.to_string())
-}
 
 pub fn mat_to_vec2(m: &Mat) -> Vec<Vec<f64>> {
     (0..m.nrows()).map(|i| (0..m.ncols()).map(|j| m[(i, j)]).collect()).collect()
@@ -415,7 +378,7 @@ pub fn cmd_studio(indir: &Path, outdir: &Path) -> Result<(), String> {
         .iter().map(|c| ChanLoc { label: js(c, "label").unwrap_or("").to_string(), theta: jf(c, "theta"), radius: jf(c, "radius") }).collect();
     let mut o = StudioIcaOpts::default();
     if js(&meta, "method") == Some("picard") { o.method = crate::pipeline::IcaMethod::Picard; }
-    o.fit_asr_cutoff = jf(&meta, "fit_asr");
+    if let Some(v) = meta.get("fit_exclude_high_amp").and_then(|x| x.as_bool()) { o.fit_exclude_high_amp = v; }
     if let Some(s) = ji(&meta, "seed") { o.seed = s as u32; }
     let t0 = std::time::Instant::now();
     let (clean, rep) = clean_ica(&rows(&data), &rows(&hp), &locs, srate, &o)?;
@@ -427,102 +390,30 @@ pub fn cmd_studio(indir: &Path, outdir: &Path) -> Result<(), String> {
     std::fs::write(outdir.join("report.json"), info.to_string()).map_err(|e| e.to_string())
 }
 
-/// `variant <indir> <outdir>`: run one of the ASR variants / alternative cleaners (meta.json `method`) on `data.f64`.
-pub fn cmd_variant(indir: &Path, outdir: &Path) -> Result<(), String> {
-    use crate::asr::AsrParams;
-    use crate::variants::*;
+/// `bss_cca <indir> <outdir>`: run BSS-CCA muscle cleaning (mne-denoise BSD-3-Clause) on `data.f64`.
+pub fn cmd_bss_cca(indir: &Path, outdir: &Path) -> Result<(), String> {
+    use crate::bss_cca::*;
     let meta = read_json(&indir.join("meta.json"))?;
     let nchan = ji(&meta, "nchan").ok_or("meta.nchan missing")? as usize;
     let pnts = ji(&meta, "pnts").ok_or("meta.pnts missing")? as usize;
-    let srate = jf(&meta, "srate").ok_or("meta.srate missing")?;
-    let method = js(&meta, "method").ok_or("meta.method missing")?.to_string();
     let data = read_mat(&indir.join("data.f64"), nchan, pnts)?;
     let chans: Vec<Vec<f64>> = (0..nchan).map(|i| data.row(i).iter().cloned().collect()).collect();
-    let cutoff = jf(&meta, "cutoff").unwrap_or(15.0);
-    let mut p = AsrParams::clean_artifacts(cutoff);
-    if let Some(m) = jf(&meta, "max_mem") { p.max_mem = m; }
     std::fs::create_dir_all(outdir).map_err(|e| e.to_string())?;
     let flat = |v: &Vec<Vec<f64>>| -> Vec<f64> { v.iter().flat_map(|r| r.iter().cloned()).collect() };
     let t0 = std::time::Instant::now();
-    let mut info = json!({"method": method});
-    let out: Vec<Vec<f64>> = match method.as_str() {
-        "bss_cca" => {
-            let o = BssCcaOpts { lag: ji(&meta, "lag").unwrap_or(1) as usize, n_remove: ji(&meta, "n_remove").map(|v| v as usize), rho_threshold: jf(&meta, "rho_threshold") };
-            let (y, rep) = bss_cca(&chans, &o)?;
-            info["rho"] = json!(rep.rho);
-            info["removed"] = json!(rep.removed);
-            write_f64(&outdir.join("sources.f64"), &rep.sources.transpose().iter().cloned().collect::<Vec<_>>())?; // row-major k x T
-            y
-        }
-        "icanclean" => {
-            let mut o = ICanCleanOpts::default();
-            if let Some(v) = jf(&meta, "segment_len") { o.segment_len = v; }
-            if let Some(v) = jf(&meta, "overlap") { o.overlap = v; }
-            if let Some(v) = jf(&meta, "threshold") { o.threshold = v; }
-            if let Some(v) = jf(&meta, "max_reject_fraction") { o.max_reject_fraction = v; }
-            if let (Some(a), Some(b)) = (jf(&meta, "stop_lo"), jf(&meta, "stop_hi")) { o.ref_stop_band = (a, b); }
-            let (y, rep) = icanclean_pseudo(&chans, srate, &o)?;
-            info["removed_per_window"] = json!(rep.removed_per_window);
-            y
-        }
-        "adaptive" => {
-            let o = AdaptiveAsrOpts { alpha: jf(&meta, "alpha").unwrap_or(0.05), block_seconds: jf(&meta, "block_seconds").unwrap_or(2.0) };
-            let (y, n) = adaptive_asr(&chans, srate, &p, &o)?;
-            info["updates"] = json!(n);
-            y
-        }
-        "easr" => easr(&chans, srate, ji(&meta, "dim").unwrap_or(8) as usize, ji(&meta, "tau").unwrap_or(2) as usize, &p)?,
-        "vmd" => {
-            let v = crate::decomp::VmdOpts { k: ji(&meta, "k").unwrap_or(5) as usize, alpha: jf(&meta, "alpha").unwrap_or(2000.0), ..Default::default() };
-            vmd_asr(&chans, srate, &v, &p)?
-        }
-        "vmd_modes" => {
-            // decomposition only (first channel) for comparison with MATLAB vmd
-            let v = crate::decomp::VmdOpts { k: ji(&meta, "k").unwrap_or(5) as usize, alpha: jf(&meta, "alpha").unwrap_or(2000.0), ..Default::default() };
-            let (m, cf, it) = crate::decomp::vmd(&chans[0], srate, &v);
-            info["center_freqs"] = json!(cf);
-            info["iterations"] = json!(it);
-            m
-        }
-        "emd_modes" => {
-            let (imfs, res) = crate::decomp::emd(&chans[0], 12, 0.2, 50);
-            info["n_imfs"] = json!(imfs.len());
-            let mut v = imfs;
-            v.push(res);
-            v
-        }
-        "emd" => emd_asr(&chans, srate, ji(&meta, "k").unwrap_or(5) as usize, &p)?,
-        "wica_w" => {
-            let w = read_mat(&indir.join("W.f64"), nchan, nchan)?;
-            wica_with_unmixing(&chans, &w, &WicaOpts { levels: ji(&meta, "levels").unwrap_or(5) as usize, threshold_mult: jf(&meta, "threshold_mult").unwrap_or(1.0), seed: 1 })?
-        }
-        "wica" => wica(&chans, &WicaOpts { levels: ji(&meta, "levels").unwrap_or(5) as usize, threshold_mult: jf(&meta, "threshold_mult").unwrap_or(1.0), seed: ji(&meta, "seed").unwrap_or(1) as u32 })?,
-        "juggler_dbscan" | "juggler_gev" => {
-            let st = if method == "juggler_gev" { Juggler::Gev } else { Juggler::Dbscan };
-            let (y, sel) = juggler_asr(&chans, srate, st, ji(&meta, "top_k").unwrap_or(5) as usize, &p)?;
-            info["detail"] = json!(sel.detail);
-            write_f64(&outdir.join("ref_mask.f64"), &sel.mask.iter().map(|&b| if b { 1.0 } else { 0.0 }).collect::<Vec<_>>())?;
-            y
-        }
-        "gev_fit" => {
-            let (k, s, m) = gev_fit(&chans[0]);
-            info["k"] = json!(k);
-            info["sigma"] = json!(s);
-            info["mu"] = json!(m);
-            vec![vec![0.0]]
-        }
-        "cca" => {
-            // first half of the channels = X, second half = Y
-            let h = nchan / 2;
-            let x = data.rows(0, h).into_owned();
-            let y = data.rows(h, nchan - h).into_owned();
-            let c = cca(&x, &y)?;
-            info["r"] = json!(c.r);
-            vec![vec![0.0]]
-        }
-        other => return Err(format!("unknown variant method {other}")),
+    let o = BssCcaOpts {
+        lag: ji(&meta, "lag").unwrap_or(1) as usize,
+        n_remove: ji(&meta, "n_remove").map(|v| v as usize),
+        rho_threshold: jf(&meta, "rho_threshold"),
     };
-    info["seconds"] = json!(t0.elapsed().as_secs_f64());
+    let (out, rep) = bss_cca(&chans, &o)?;
+    let info = json!({
+        "method": "bss_cca",
+        "rho": rep.rho,
+        "removed": rep.removed,
+        "seconds": t0.elapsed().as_secs_f64(),
+    });
+    write_f64(&outdir.join("sources.f64"), &rep.sources.transpose().iter().cloned().collect::<Vec<_>>())?;
     write_f64(&outdir.join("out.f64"), &flat(&out))?;
     std::fs::write(outdir.join("info.json"), info.to_string()).map_err(|e| e.to_string())
 }

@@ -109,10 +109,7 @@ void main() {
             highHz: 40,
             notchHz: 50,
             badchannel: false,
-            gedai: false,
             interpolate: false,
-            gedaiEpochSeconds: 1,
-            gedaiThreshold: 'auto',
           ),
           onProgress: (_, _) {},
         );

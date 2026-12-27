@@ -37,7 +37,6 @@ Future<bool> showProcessingSettings(
   final featureRefs = TextEditingController(
     text: config.featureReferenceChannels.join(', '),
   );
-  final gedaiThreshold = TextEditingController(text: config.gedaiThreshold);
   final sourceModel = TextEditingController(text: config.sourceModelPath);
   var outputFormat = RecordingStorage.preferredFormat;
   var sourceMethod = config.sourceMethod;
@@ -127,19 +126,10 @@ Future<bool> showProcessingSettings(
         text: '${config.icaOtherThresholdFloor}',
       ),
       icaSeed = TextEditingController(text: '${config.icaSeed}'),
-      icaFitCutoff = TextEditingController(text: '${config.icaFitAsrCutoff}'),
-      asrCutoff = TextEditingController(text: '${config.asrCutoff}'),
-      asrAlpha = TextEditingController(text: '${config.asrAdaptAlpha}'),
-      asrEmbedDim = TextEditingController(text: '${config.asrEmbedDim}'),
-      asrEmbedTau = TextEditingController(text: '${config.asrEmbedTau}'),
-      asrModes = TextEditingController(text: '${config.asrModes}'),
-      bsscaN = TextEditingController(text: '${config.bsscaNRemove}'),
-      iccThr = TextEditingController(text: '${config.iccThreshold}'),
-      wicaLevels = TextEditingController(text: '${config.wicaLevels}');
+      bsscaN = TextEditingController(text: '${config.bsscaNRemove}');
   var icaBlink = config.icaBlink,
       icaOther = config.icaOther,
-      icaRemoveEcg = config.icaRemoveEcg,
-      icaFitAsr = config.icaFitAsr;
+      icaRemoveEcg = config.icaRemoveEcg;
   String? error;
   Widget field(
     TextEditingController c,
@@ -341,68 +331,6 @@ Future<bool> showProcessingSettings(
                     ],
                   ),
                   ExpansionTile(
-                    title: const Text('GEDAI · optional additional cleaning'),
-                    initiallyExpanded: section == 'GEDAI',
-                    children: [
-                      DropdownButtonFormField<String>(
-                        isExpanded: true,
-                        initialValue: const [
-                          'auto-',
-                          'auto',
-                          'auto+',
-                          '1.0',
-                          '2.0',
-                          '3.0',
-                          '6.0',
-                          '9.0',
-                          '12.0',
-                        ].contains(gedaiThreshold.text.trim())
-                            ? gedaiThreshold.text.trim()
-                            : 'custom',
-                        decoration: const InputDecoration(
-                          labelText: 'GEDAI threshold preset',
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'auto-',
-                            child: Text('Gentle (auto- · opt noise=6, fallback 9)'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'auto',
-                            child: Text('Standard (auto · opt noise=3, fallback 6)'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'auto+',
-                            child: Text('Strong (auto+ · opt noise=1, fallback 3)'),
-                          ),
-                          DropdownMenuItem(value: '1.0', child: Text('GEVD threshold: 1.0 (very strong)')),
-                          DropdownMenuItem(value: '2.0', child: Text('GEVD threshold: 2.0 (strong)')),
-                          DropdownMenuItem(value: '3.0', child: Text('GEVD threshold: 3.0 (auto+ fallback)')),
-                          DropdownMenuItem(value: '6.0', child: Text('GEVD threshold: 6.0 (auto fallback)')),
-                          DropdownMenuItem(value: '9.0', child: Text('GEVD threshold: 9.0 (auto- fallback)')),
-                          DropdownMenuItem(value: '12.0', child: Text('GEVD threshold: 12.0 (very gentle)')),
-                          DropdownMenuItem(value: 'custom', child: Text('Custom numeric (0–12)…')),
-                        ],
-                        onChanged: (v) {
-                          if (v == null) return;
-                          setState(() {
-                            gedaiThreshold.text = v == 'custom' ? '4.5' : v;
-                          });
-                        },
-                      ),
-                      const SizedBox(height: 8),
-                      field(
-                        gedaiThreshold,
-                        'GEDAI threshold value (0–12 GEVD ratio or auto-/auto/auto+)',
-                        help:
-                            'Choose a preset above or enter a GEVD threshold (0–12; lower = stronger cleaning).',
-                      ),
-                      const Text(
-                        'Disabled in new configurations. Existing saved choices are retained. Compare with GEDAI off before accepting strong power reductions: the alpha-power warning measures signal change, not artifact-removal accuracy. Saved event trials retain their own boundaries.',
-                      ),
-                    ],
-                  ),
-                  ExpansionTile(
                     title: const Text('Output reference'),
                     initiallyExpanded: section == 'Reference',
                     children: [
@@ -523,22 +451,6 @@ Future<bool> showProcessingSettings(
                         ),
                         field(icaOtherHi, 'Component threshold (start)'),
                         field(icaOtherLo, 'Component threshold (floor)'),
-                        field(
-                          icaFitCutoff,
-                          'Bad segment removal cutoff for the ICA fit copy (SD)',
-                          help:
-                              'ASR-based burst and bad-segment rejection (MATLAB ica2_BurstCriterion, default 15 SD) applied to the 1 Hz ICA fit copy only.',
-                        ),
-                        CheckboxListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('Fit ICA after bad segment removal (ASR)'),
-                          subtitle: const Text(
-                            'As the MATLAB pipeline: bursts/bad segments are rejected from the 1 Hz copy ICA is fitted on only.',
-                          ),
-                          value: icaFitAsr,
-                          onChanged: (v) => setState(() => icaFitAsr = v!),
-                        ),
                       ],
                       field(
                         icaSeed,
@@ -549,63 +461,22 @@ Future<bool> showProcessingSettings(
                     ],
                   ),
                   ExpansionTile(
-                    title: const Text('ASR and muscle correction'),
-                    initiallyExpanded: section == 'ASR',
+                    title: const Text('Muscle correction (BSS-CCA)'),
+                    initiallyExpanded: section == 'Muscle',
                     children: [
-                      const Divider(height: 24),
-                      field(
-                        asrCutoff,
-                        'ASR burst cutoff (SD)',
-                        help:
-                            'clean_rawdata BurstCriterion: 5 aggressive, 20 conservative (default).',
-                      ),
-                      if (config.asrVariant == 'adaptive')
-                        field(
-                          asrAlpha,
-                          'Adaptive ASR update rate (0-1)',
-                          help:
-                              'Weight of each clean block in the running calibration; 0 = static ASR.',
-                        ),
-                      if (config.asrVariant == 'easr') ...[
-                        field(
-                          asrEmbedDim,
-                          'E-ASR embedding dimension',
-                          help: 'Pseudo-channels per channel (2-32).',
-                        ),
-                        field(
-                          asrEmbedTau,
-                          'E-ASR delay (samples)',
-                          help: '1-50.',
-                        ),
-                      ],
-                      if (config.asrVariant == 'vmd' ||
-                          config.asrVariant == 'emd')
-                        field(
-                          asrModes,
-                          'Number of modes',
-                          help:
-                              'VMD modes / EMD components used as ASR channels (2-12).',
-                        ),
                       if (config.muscleMethod == 'bss_cca')
                         field(
                           bsscaN,
                           'BSS-CCA sources removed',
                           help:
                               'Lowest-autocorrelation sources dropped (1+; typical 1-10% of channels).',
-                        ),
-                      if (config.muscleMethod == 'icanclean')
-                        field(
-                          iccThr,
-                          'iCanClean R² threshold',
-                          help:
-                              'Canonical components with R² above this are removed (default 0.7).',
-                        ),
-                      if (config.muscleMethod == 'wica')
-                        field(
-                          wicaLevels,
-                          'wICA wavelet levels',
-                          help:
-                              'HAPPE wICA: coif5 SWT levels, soft threshold (default 5).',
+                        )
+                      else
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 12),
+                          child: Text(
+                            'Select BSS-CCA as the muscle cleaner to configure the number of removed sources.',
+                          ),
                         ),
                     ],
                   ),
@@ -1013,9 +884,7 @@ Future<bool> showProcessingSettings(
                   final eh = double.parse(icaBlinkHi.text),
                       el = double.parse(icaBlinkLo.text),
                       oh = double.parse(icaOtherHi.text),
-                      ol = double.parse(icaOtherLo.text),
-                      ac = double.parse(asrCutoff.text),
-                      fc = double.parse(icaFitCutoff.text);
+                      ol = double.parse(icaOtherLo.text);
                   final ne = int.parse(icaEpochs.text),
                       sd = int.parse(icaSeed.text);
                   if (!eh.isFinite ||
@@ -1031,46 +900,15 @@ Future<bool> showProcessingSettings(
                     throw const FormatException(
                       'ICA thresholds must be in (0, 1], blink epochs at least 2, seed non-negative.',
                     );
-                  if (!fc.isFinite || fc < 1 || fc > 200)
-                    throw const FormatException(
-                      'ICA fit ASR cutoff must be between 1 and 200.',
-                    );
-                  if (!ac.isFinite || ac < 1 || ac > 200)
-                    throw const FormatException(
-                      'ASR cutoff must be between 1 and 200.',
-                    );
-                  final aa = double.parse(asrAlpha.text),
-                      ed = int.parse(asrEmbedDim.text),
-                      et = int.parse(asrEmbedTau.text),
-                      am = int.parse(asrModes.text),
-                      bn = int.parse(bsscaN.text),
-                      it = double.parse(iccThr.text),
-                      wl = int.parse(wicaLevels.text);
-                  if (!aa.isFinite || aa < 0 || aa > 1)
-                    throw const FormatException(
-                      'Adaptive ASR rate must be in [0, 1].',
-                    );
-                  if (ed < 2 || ed > 32 || et < 1 || et > 50)
-                    throw const FormatException(
-                      'E-ASR dimension must be 2-32 and delay 1-50.',
-                    );
-                  if (am < 2 || am > 12)
-                    throw const FormatException('Mode count must be 2-12.');
+                  final bn = int.parse(bsscaN.text);
                   if (bn < 1)
                     throw const FormatException(
                       'BSS-CCA must remove at least 1 source.',
                     );
-                  if (!it.isFinite || it <= 0 || it >= 1)
-                    throw const FormatException(
-                      'iCanClean R² threshold must be in (0, 1).',
-                    );
-                  if (wl < 1 || wl > 12)
-                    throw const FormatException('wICA levels must be 1-12.');
                   config
                     ..icaBlink = icaBlink
                     ..icaOther = icaOther
                     ..icaRemoveEcg = icaRemoveEcg
-                    ..icaFitAsr = icaFitAsr
                     ..icaEyeChannel = icaEye.text.trim()
                     ..icaBlinkEpochs = ne
                     ..icaBlinkThreshold = eh
@@ -1078,15 +916,7 @@ Future<bool> showProcessingSettings(
                     ..icaOtherThreshold = oh
                     ..icaOtherThresholdFloor = ol
                     ..icaSeed = sd
-                    ..asrCutoff = ac
-                    ..asrAdaptAlpha = aa
-                    ..asrEmbedDim = ed
-                    ..asrEmbedTau = et
-                    ..asrModes = am
                     ..bsscaNRemove = bn
-                    ..iccThreshold = it
-                    ..wicaLevels = wl
-                    ..icaFitAsrCutoff = fc
                     ..icaArtefacts = icaArtefacts.text
                         .split(',')
                         .map((v) => v.trim())
@@ -1100,7 +930,6 @@ Future<bool> showProcessingSettings(
                     ..interpolateMinNeighbors = mn
                     ..interpolateMaxAngleDeg = ma
                     ..interpolateMaxGapDeg = mg
-                    ..gedaiThreshold = gedaiThreshold.text.trim()
                     ..filterType = filterType
                     ..iirOrder = o
                     ..firTaps = n
@@ -1249,7 +1078,6 @@ Future<bool> showProcessingSettings(
     ),
   );
   for (final c in [
-    gedaiThreshold,
     ...advanced.values,
     factors,
     variance,
@@ -1275,15 +1103,7 @@ Future<bool> showProcessingSettings(
     icaOtherHi,
     icaOtherLo,
     icaSeed,
-    icaFitCutoff,
-    asrCutoff,
-    asrAlpha,
-    asrEmbedDim,
-    asrEmbedTau,
-    asrModes,
     bsscaN,
-    iccThr,
-    wicaLevels,
   ]) {
     c.dispose();
   }

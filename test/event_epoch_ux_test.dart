@@ -29,7 +29,7 @@ void main() {
           'Correct': ['12', '22'],
         };
       final saved = c.toPreprocessingOptions();
-      expect(saved.epochBeforeGedai, false);
+      expect(saved.epochBeforeOutput, false);
       final copy = PreprocessingOptions.fromJson(saved.toJson()).stimEpochs!;
       expect(copy.selectEvents(events), [(2.0, 'Correct'), (6.0, 'Correct')]);
       final rec = EegRecording(

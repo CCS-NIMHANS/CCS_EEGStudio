@@ -11,7 +11,7 @@ A visual, step-by-step guide to **CCS EEG Studio** (`v1.2.66`, light clinical de
 ```mermaid
 flowchart LR
   A["1. Open Recording<br/>EDF/EDF+, FIF, SET, VHDR,<br/>MAT, XDF, ORB, CCSEEG"] --> B["2. Channel Setup & Montage<br/>Map 10-20/10-05 & remove<br/>non-EEG/aux channels"]
-  B --> C["3. Preprocess<br/>Filter, Bad Ch, ICA/ICLabel,<br/>Muscle, ASR, GEDAI, Re-ref"]
+  B --> C["3. Preprocess<br/>Filter, Bad Ch, ICA/ICLabel,<br/>Muscle (BSS-CCA), Re-ref"]
   C --> D1["Continuous EEG Workflow<br/>Source Space -> Features -> Plots & State Dynamics"]
   C --> D2["Epochs & ERP Workflow<br/>Protocol Shades -> Trial Review -> ERP/ERSP/rERP/ML"]
   C --> D3["Batch Workspace<br/>Multi-file Stages 1-4 + Progress"]
@@ -26,8 +26,8 @@ flowchart LR
 
 | Guide | What It Covers |
 | :--- | :--- |
-| [**1. Continuous & Preprocessing**](Continuous-and-Preprocessing.md) | File import (Rust XDF/EDF/FIF/SET/VHDR), unlocated channel guard, interactive preprocessing preview, GEDAI/ICA/ASR, source projection |
-| [**2. Features & State Dynamics**](Features-and-State-Dynamics.md) | Spectral (PSD/FOOOF/IRASA), connectivity, nonlinear metrics (DFA/fE:I), microstates, feature plots, all-states feature mapping |
+| [**1. Continuous & Preprocessing**](Continuous-and-Preprocessing.md) | File import (Rust XDF/EDF/FIF/SET/VHDR), unlocated channel guard, interactive preprocessing preview, ICA/BSS-CCA, source projection |
+| [**2. Features & State Dynamics**](Features-and-State-Dynamics.md) | Spectral (PSD/FOOOF/IRASA), connectivity, nonlinear metrics (DFA), microstates, feature plots, all-states feature mapping |
 | [**3. Epochs & ERP Suite**](Epochs-and-ERP-Suite.md) | 3-step ERP flow, protocol epoch shades, ERPimage, Distributed, Butterfly + separate GFP, ERP & Topo, ERSP & ITC, rERP & ML, Measurements |
 | [**4. Batch & Group Statistics**](Batch-and-Group-Statistics.md) | Multi-file Stage 1–4 pipeline, step toggles, live progress monitor, grand-average review, group statistics & shortcuts |
 | [**5. Synced Video/Audio & Speech Tracking**](Video-Audio-and-Speech-Tracking.md) | Multi-video/audio timestamp sync, waveform + speech envelope, Neural Speech Tracking (TRF & Decoder) |

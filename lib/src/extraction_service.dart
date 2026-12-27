@@ -473,10 +473,10 @@ class ExtractionService {
     }
 
     final saveFixedWindows =
-        options.epochBeforeGedai &&
+        options.epochBeforeOutput &&
         options.stimEpochs == null &&
         !recording.isEpoched;
-    final outputWindow = outputWindowSeconds ?? options.gedaiEpochSeconds;
+    final outputWindow = outputWindowSeconds ?? 1.0;
     if (saveFixedWindows &&
         (!outputOverlapSeconds.isFinite ||
             outputOverlapSeconds < 0 ||
@@ -492,7 +492,7 @@ class ExtractionService {
       // Clean original samples once, then form overlapping saved windows.
       options = PreprocessingOptions.fromJson({
         ...options.toJson(),
-        'epoch_before_gedai': false,
+        'epoch_before_output': false,
         'epoch_length_seconds': null,
       });
     }
@@ -570,7 +570,7 @@ class ExtractionService {
           'sample_count': recording.sampleCount,
           'epoch_count': recording.epochCount,
           'points_per_epoch': recording.pointsPerEpoch,
-          'epoch_seconds': options.gedaiEpochSeconds,
+          'epoch_seconds': outputWindow,
           'options': _emptyExtractionOptions().toJson(),
           'preprocessing': {...options.toJson(), 'stim_epochs': ?stimJson},
           'selected_channels': sel.selectedChannels,
@@ -652,14 +652,6 @@ class ExtractionService {
               'second stage ${stage(icaInfo['other_stage'])}',
             );
           }
-          final asrInfo = icaReport['asr'];
-          if (asrInfo is Map<String, dynamic>) {
-            emit(
-              .92,
-              'ASR (${asrInfo['mode']}, cutoff ${asrInfo['cutoff']}): '
-              '${asrInfo['samples_changed']} of ${asrInfo['samples_total']} samples modified',
-            );
-          }
         }
         for (final w in (summary['warnings'] as List?) ?? const []) {
           emit(
@@ -703,7 +695,6 @@ class ExtractionService {
       final retained = (resultSummary['retained_parent_epochs'] as List?)
           ?.cast<int>();
       final preserveTimeline =
-          options.asrMode != 'reject' &&
           stim == null &&
           selection.acceptedIntervals.isEmpty &&
           selection.rejectedIntervals.isEmpty;
@@ -765,9 +756,7 @@ class ExtractionService {
           }
         }
       } else if (preserveTimeline) {
-        final window = options.epochBeforeGedai
-            ? options.gedaiEpochSeconds
-            : null;
+        final window = options.epochBeforeOutput ? outputWindow : null;
         for (final marker in recording.markers.where(
           (m) =>
               m.startSeconds >= 0 &&
@@ -827,7 +816,7 @@ class ExtractionService {
       if (saveFixedWindows) {
         cleaned = RecordingTransform.subepoch(
           cleaned,
-          outputWindowSeconds ?? options.gedaiEpochSeconds,
+          outputWindow,
           outputOverlapSeconds,
         );
         await RecordingTransform.save(
@@ -835,7 +824,7 @@ class ExtractionService {
           outputPath,
           sourcePath: recording.path,
           operations: {
-            'window_seconds': outputWindowSeconds ?? options.gedaiEpochSeconds,
+            'window_seconds': outputWindow,
             'overlap_seconds': outputOverlapSeconds,
             'windowed_after_cleaning': true,
           },
@@ -847,8 +836,7 @@ class ExtractionService {
         meta['source_duration_seconds'] = cleaned.sourceDurationSeconds;
         meta['markers'] = [for (final m in cleaned.markers) m.toJson()];
         meta['timeline_preserved'] = false;
-        meta['output_window_seconds'] =
-            outputWindowSeconds ?? options.gedaiEpochSeconds;
+        meta['output_window_seconds'] = outputWindow;
         meta['output_overlap_seconds'] = outputOverlapSeconds;
         await sidecar.writeAsString(jsonEncode(meta));
         cleaned = await RecordingLoader().load(outputPath);
@@ -1082,7 +1070,7 @@ class ExtractionService {
     final hasFooof = opts?.fooof ?? familyCols.containsKey('fooof');
     final hasNl = opts?.nonlinear ?? familyCols.containsKey('nonlinear');
     final hasAcw = opts?.acw ?? false;
-    final hasDfaFei = opts?.dfaFei ?? familyCols.containsKey('dfa_fei');
+    final hasDfa = opts?.dfa ?? familyCols.containsKey('dfa_fei');
     final hasConn = (opts != null)
         ? (opts.mic ||
               opts.mim ||
@@ -1110,7 +1098,7 @@ class ExtractionService {
         hasFooof: hasFooof,
         hasNl: hasNl,
         hasAcw: hasAcw,
-        hasDfaFei: hasDfaFei,
+        hasDfa: hasDfa,
         hasConn: hasConn,
         lines: lines,
       ),
@@ -1189,7 +1177,7 @@ class ExtractionService {
     required bool hasFooof,
     required bool hasNl,
     required bool hasAcw,
-    required bool hasDfaFei,
+    required bool hasDfa,
     required bool hasConn,
     required List<String> lines,
   }) {
@@ -1285,9 +1273,7 @@ class ExtractionService {
       ('Downsample', prepOpts?.downsample ?? false),
       ('Bad Ch Detection', prepOpts?.badchannel ?? false),
       ('ICA + ICLabel', (prepOpts?.icaMethod ?? 'none') != 'none'),
-      ('ASR', (prepOpts?.asrMode ?? 'off') != 'off'),
       ('Muscle cleaner', (prepOpts?.muscleMethod ?? 'none') != 'none'),
-      ('GEDAI Denoising', prepOpts?.gedai ?? false),
       ('Bad Ch Interpolate', prepOpts?.interpolate ?? false),
       ('CAR Reference', true),
       ('Source Localisation', ctx?.sourceLocalized ?? false),
@@ -1344,7 +1330,7 @@ class ExtractionService {
       ('IRASA Fractal/Oscillatory PSD', hasIrasa, _Rgb(0.23, 0.69, 0.40)),
       ('Nonlinear Dynamics (8 metrics)', hasNl, _Rgb(0.68, 0.35, 0.97)),
       ('Autocorrelation Window (ACW)', hasAcw, _Rgb(0.95, 0.60, 0.13)),
-      ('DFA (multi-band) / fE:I', hasDfaFei, _Rgb(0.35, 0.80, 0.80)),
+      ('DFA (multi-band)', hasDfa, _Rgb(0.35, 0.80, 0.80)),
       ('Functional Connectivity (9 measures)', hasConn, _Rgb(0.97, 0.35, 0.35)),
     ];
     for (final (label, active, col) in featDefs) {
@@ -1625,11 +1611,8 @@ class ExtractionService {
         if (prepOpts.badchannel) 'Bad channel detection',
         if (prepOpts.icaMethod != 'none')
           'ICA (${prepOpts.icaMethod}) + ICLabel',
-        if (prepOpts.asrMode != 'off')
-          'ASR ${prepOpts.asrMode} (${prepOpts.asrVariant}, cutoff ${prepOpts.asrCutoff.toStringAsFixed(0)})',
         if (prepOpts.muscleMethod != 'none')
           'Muscle cleaner (${prepOpts.muscleMethod})',
-        if (prepOpts.gedai) 'GEDAI artefact rejection',
         if (prepOpts.interpolate) 'Spherical interpolation',
         'Common-average reference',
       ];

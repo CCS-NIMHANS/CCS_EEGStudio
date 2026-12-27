@@ -231,22 +231,6 @@ class PreprocessingPreview {
     if (path == null || !await File(path).exists()) return null;
     try {
       final result = await RecordingLoader().load(path);
-      final prep = result.provenance['preprocessing'] as Map? ?? {};
-      if (restoredSteps.containsKey('gedai') &&
-          prep['gedai_implementation'] != gedaiImplementation) {
-        if (service == null) return null;
-        onProgress?.call(
-          0,
-          'Refreshing corrected GEDAI; upstream stages remain cached',
-        );
-        return await compute(
-          service: service,
-          steps: restoredSteps,
-          settings: restoredSettings,
-          configuration: restoredConfiguration,
-          onProgress: onProgress ?? (_, _) {},
-        );
-      }
       return result;
     } catch (_) {
       return null;
@@ -267,13 +251,11 @@ class PreprocessingPreview {
       'filter': false,
       'badchannel': false,
       'ica_method': 'none',
-      'asr_mode': 'off',
       'muscle_method': 'none',
-      'gedai': false,
       'interpolate': false,
       'reference_mode': 'none',
       'source_localization': false,
-      'epoch_before_gedai': false,
+      'epoch_before_output': false,
       'stim_epochs_spec': null,
       for (final id in (steps.keys.toList()..sort())) ...steps[id]!,
     };
@@ -301,12 +283,6 @@ class PreprocessingPreview {
           /* recompute incomplete/corrupt entries */
         }
       }
-      if (cached != null &&
-          steps.containsKey('gedai') &&
-          (cached.provenance['preprocessing']
-                  as Map?)?['gedai_implementation'] !=
-              gedaiImplementation)
-        cached = null;
       cached ??= await _legacyCombination(options);
       if (cached != null) {
         onProgress(
@@ -329,11 +305,8 @@ class PreprocessingPreview {
       final warnings = (summary['warnings'] as List? ?? []).map((w) => '$w');
       if (warnings.any(
         (w) =>
-            w.startsWith('ICA/ASR skipped:') ||
-            w.startsWith('GEDAI skipped:') ||
-            w.startsWith('ASR skipped:') ||
-            (w.startsWith('Muscle cleaner') && w.contains('skipped')) ||
-            w.startsWith('Standalone ASR / muscle cleaning skipped'),
+            w.startsWith('ICA skipped:') ||
+            (w.startsWith('Muscle cleaner') && w.contains('skipped')),
       )) {
         throw StateError(
           'The requested stage could not complete: ${warnings.join('; ')}',
@@ -434,9 +407,6 @@ class PreprocessingPreview {
               final old = Map<String, dynamic>.from(
                 jsonDecode(text.substring(start, i + 1)) as Map,
               );
-              if (old['gedai'] == true &&
-                  old['gedai_implementation'] != gedaiImplementation)
-                break;
               _legacyIndex[jsonEncode(
                     _canonical(
                       effectivePreviewOptions(old, baseline.sampleRate),
@@ -514,12 +484,10 @@ Map<String, dynamic> effectivePreviewOptions(
     'badchannel': false,
     'ica_method': 'none',
     'muscle_method': 'none',
-    'asr_mode': 'off',
-    'gedai': false,
     'interpolate': false,
     'reference_mode': 'none',
     'source_localization': false,
-    'epoch_before_gedai': false,
+    'epoch_before_output': false,
   };
   result.remove('stim_epochs_spec');
   result.remove('preview_cache_dir');
@@ -558,23 +526,9 @@ Map<String, dynamic> effectivePreviewOptions(
     include([
       'muscle_method',
       'bsscca_n_remove',
-      'icc_threshold',
-      'wica_levels',
       'ica_seed',
       'fir_taps',
     ]);
-  if (parsed['asr_mode'] != 'off') {
-    include(parsed.keys.where((k) => k.startsWith('asr_')));
-    include(['ica_seed', 'fir_taps']);
-  }
-  if (parsed['gedai'] == true) {
-    include(['gedai', 'gedai_threshold', 'gedai_epoch_seconds']);
-    final numeric = double.tryParse('${result['gedai_threshold']}');
-    if (numeric != null && numeric.isFinite)
-      result['gedai_threshold'] = numeric == numeric.roundToDouble()
-          ? numeric.toInt().toString()
-          : numeric.toString();
-  }
   if (parsed['interpolate'] == true)
     include(['interpolate', 'spline_stiffness', 'spline_regularization']);
   if (parsed['reference_mode'] != 'none') {
@@ -585,11 +539,6 @@ Map<String, dynamic> effectivePreviewOptions(
           (result['reference_channels'] as List).cast<String>().toList()
             ..sort();
     }
-  }
-  if (result['gedai'] == true) {
-    result['gedai_implementation'] = gedaiImplementation;
-  } else {
-    result.remove('gedai_implementation');
   }
   return result;
 }
@@ -635,20 +584,11 @@ Map<String, Map<String, dynamic>> configuredPreviewSteps(
         for (final e in options.entries)
           if (e.key.startsWith('ica_')) e.key: e.value,
       },
-    if (options['asr_mode'] != null && options['asr_mode'] != 'off')
-      'asr': {
-        for (final e in options.entries)
-          if (e.key.startsWith('asr_')) e.key: e.value,
-      },
     if (options['muscle_method'] != null && options['muscle_method'] != 'none')
       'muscle': keys([
         'muscle_method',
         'bsscca_n_remove',
-        'icc_threshold',
-        'wica_levels',
       ]),
-    if (options['gedai'] == true)
-      'gedai': keys(['gedai', 'gedai_threshold', 'gedai_epoch_seconds']),
     if (options['interpolate'] == true)
       'interpolate': keys([
         'interpolate',

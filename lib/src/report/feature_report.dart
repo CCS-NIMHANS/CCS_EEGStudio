@@ -53,7 +53,7 @@ const Map<String, String> _familyTitles = {
   'nonlinear': 'Nonlinear dynamics',
   'acw': 'Autocorrelation window',
   'conn': 'Functional connectivity',
-  'dfa_fei': 'Amplitude-envelope DFA / fE:I',
+  'dfa_fei': 'Amplitude-envelope DFA',
   'other': 'Other',
 };
 
@@ -713,10 +713,11 @@ Future<void> writeFeatureReport({
   if (csvLines.length > 1) {
     final header = splitFeatureCsvLine(csvLines[0]);
     final row = splitFeatureCsvLine(csvLines[1]);
-    final index = header.indexOf('dfa_fei_window_s');
+    var index = header.indexOf('dfa_window_s');
+    if (index < 0) index = header.indexOf('dfa_fei_window_s');
     if (index >= 0 && index < row.length && row[index].isNotEmpty) {
       contextNote =
-          'DFA / fE:I uses ${row[index]} s source context; other features retain the analysis-epoch window. Context bounds are recorded in the CSV.';
+          'DFA uses ${row[index]} s source context; other features retain the analysis-epoch window. Context bounds are recorded in the CSV.';
     }
   }
   final dfaHeaderColumns = csvLines.isEmpty
@@ -924,23 +925,9 @@ Future<void> writeFeatureReport({
             : '',
       ),
       (
-        'ASR',
-        p.asrMode != 'off',
-        p.asrMode != 'off'
-            ? '${p.asrMode}, cutoff ${p.asrCutoff.toStringAsFixed(0)}, ${p.asrVariant}'
-            : '',
-      ),
-      (
-        'Muscle / motion cleaner',
+        'Muscle cleaner',
         p.muscleMethod != 'none',
         p.muscleMethod != 'none' ? p.muscleMethod : '',
-      ),
-      (
-        'GEDAI denoising',
-        p.gedai,
-        p.gedai
-            ? 'threshold ${p.gedaiThreshold}, ${p.gedaiEpochSeconds} s epochs'
-            : '',
       ),
       (
         'Bad-channel interpolation',
@@ -1085,7 +1072,7 @@ Future<void> writeFeatureReport({
         if (contextNote != null) _note(contextNote),
         if (dfaHeaderColumns.isNotEmpty)
           _note(
-            'DFA / fE:I availability: ${dfaHeaderColumns.where((c) => !summaries.containsKey(c) || summaries[c]!.missingPct >= 100).length} of ${dfaHeaderColumns.length} columns are entirely missing in this CSV; missing values are not zero.',
+            'DFA availability: ${dfaHeaderColumns.where((c) => !summaries.containsKey(c) || summaries[c]!.missingPct >= 100).length} of ${dfaHeaderColumns.length} columns are entirely missing in this CSV; missing values are not zero.',
           ),
         _h1('Features in this file'),
         _kv([

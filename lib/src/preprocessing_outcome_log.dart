@@ -25,9 +25,6 @@ class PreprocessingOutcomeEntry {
     required this.outputDurationSec,
     required this.durationLostSec,
     required this.signalLostPct,
-    required this.asrSamplesModified,
-    required this.asrSamplesTotal,
-    required this.asrModifiedPct,
     required this.epochsDropped,
     required this.badChannels,
     required this.interpolatedChannels,
@@ -35,8 +32,6 @@ class PreprocessingOutcomeEntry {
     required this.icaBlinkRemoved,
     required this.icaOtherRemoved,
     required this.icaTotalComponents,
-    this.gedaiReference,
-    this.gedaiAlphaRetentionPct,
     required this.inputRmsUv,
     required this.outputRmsUv,
     required this.rmsChangePct,
@@ -73,9 +68,6 @@ class PreprocessingOutcomeEntry {
   final double outputDurationSec;
   final double durationLostSec;
   final double signalLostPct;
-  final int asrSamplesModified;
-  final int asrSamplesTotal;
-  final double asrModifiedPct;
   final int epochsDropped;
   final List<String> badChannels;
   final List<String> interpolatedChannels;
@@ -83,8 +75,6 @@ class PreprocessingOutcomeEntry {
   final int icaBlinkRemoved;
   final int icaOtherRemoved;
   final int icaTotalComponents;
-  final String? gedaiReference;
-  final double? gedaiAlphaRetentionPct;
   final double inputRmsUv;
   final double outputRmsUv;
   final double rmsChangePct;
@@ -165,10 +155,6 @@ class PreprocessingOutcomeEntry {
           rec.durationSeconds,
       durationLostSec: (out['duration_lost_sec'] as num?)?.toDouble() ?? 0.0,
       signalLostPct: (out['signal_lost_pct'] as num?)?.toDouble() ?? 0.0,
-      asrSamplesModified:
-          (out['asr_samples_modified'] as num?)?.toInt() ?? 0,
-      asrSamplesTotal: (out['asr_samples_total'] as num?)?.toInt() ?? 0,
-      asrModifiedPct: (out['asr_modified_pct'] as num?)?.toDouble() ?? 0.0,
       epochsDropped: (out['epochs_dropped'] as num?)?.toInt() ?? 0,
       badChannels: bad,
       interpolatedChannels: interp,
@@ -178,9 +164,6 @@ class PreprocessingOutcomeEntry {
       icaOtherRemoved:
           (out['ica_other_components_removed'] as num?)?.toInt() ?? 0,
       icaTotalComponents: (out['ica_total_components'] as num?)?.toInt() ?? 0,
-      gedaiReference: summary['gedai_reference'] as String?,
-      gedaiAlphaRetentionPct:
-          (out['gedai_alpha_retention_pct'] as num?)?.toDouble(),
       inputRmsUv: (out['input_rms_uv'] as num?)?.toDouble() ?? 0.0,
       outputRmsUv: (out['output_rms_uv'] as num?)?.toDouble() ?? 0.0,
       rmsChangePct: (out['rms_change_pct'] as num?)?.toDouble() ?? 0.0,
@@ -231,9 +214,6 @@ class PreprocessingOutcomeEntry {
     outputDurationSec: 0,
     durationLostSec: 0,
     signalLostPct: 0,
-    asrSamplesModified: 0,
-    asrSamplesTotal: 0,
-    asrModifiedPct: 0,
     epochsDropped: 0,
     badChannels: const [],
     interpolatedChannels: const [],
@@ -260,7 +240,6 @@ class PreprocessingOutcomeEntry {
     }
     final parts = <String>[
       'Signal lost: ${signalLostPct.toStringAsFixed(1)}% (${durationLostSec.toStringAsFixed(2)}s)',
-      if (asrModifiedPct > 0) 'ASR modified: ${asrModifiedPct.toStringAsFixed(1)}%',
       if (epochsDropped > 0) 'Epochs dropped: $epochsDropped',
       'Bad ch: ${badChannels.isEmpty ? 'none' : badChannels.join(', ')}',
       'Interpolated (${interpolatedChannels.length}): ${interpolatedChannels.isEmpty ? 'none' : interpolatedChannels.join(', ')}',
@@ -290,9 +269,6 @@ class PreprocessingOutcomeEntry {
     'output_duration_sec': outputDurationSec,
     'duration_lost_sec': durationLostSec,
     'signal_lost_pct': signalLostPct,
-    'asr_samples_modified': asrSamplesModified,
-    'asr_samples_total': asrSamplesTotal,
-    'asr_modified_pct': asrModifiedPct,
     'epochs_dropped': epochsDropped,
     'bad_channels': badChannels,
     'interpolated_channels': interpolatedChannels,
@@ -300,9 +276,6 @@ class PreprocessingOutcomeEntry {
     'ica_blink_removed': icaBlinkRemoved,
     'ica_other_removed': icaOtherRemoved,
     'ica_total_components': icaTotalComponents,
-    if (gedaiReference != null) 'gedai_reference': gedaiReference,
-    if (gedaiAlphaRetentionPct != null)
-      'gedai_alpha_retention_pct': gedaiAlphaRetentionPct,
     'input_rms_uv': inputRmsUv,
     'output_rms_uv': outputRmsUv,
     'rms_change_pct': rmsChangePct,
@@ -343,7 +316,6 @@ class PreprocessingOutcomeEntry {
     'output_duration_sec',
     'duration_lost_sec',
     'signal_lost_pct',
-    'asr_modified_pct',
     'epochs_dropped',
     'bad_channels_count',
     'bad_channels',
@@ -353,7 +325,6 @@ class PreprocessingOutcomeEntry {
     'skipped_interpolation_channels',
     'ica_blink_removed',
     'ica_other_removed',
-    'gedai_alpha_retention_pct',
     'input_rms_uv',
     'output_rms_uv',
     'rms_change_pct',
@@ -393,7 +364,6 @@ class PreprocessingOutcomeEntry {
     outputDurationSec.toStringAsFixed(2),
     durationLostSec.toStringAsFixed(2),
     signalLostPct.toStringAsFixed(2),
-    asrModifiedPct.toStringAsFixed(2),
     '$epochsDropped',
     '${badChannels.length}',
     badChannels.join('; '),
@@ -403,7 +373,6 @@ class PreprocessingOutcomeEntry {
     skippedInterpolationChannels.join('; '),
     '$icaBlinkRemoved',
     '$icaOtherRemoved',
-    gedaiAlphaRetentionPct?.toStringAsFixed(1) ?? '',
     inputRmsUv.toStringAsFixed(2),
     outputRmsUv.toStringAsFixed(2),
     rmsChangePct.toStringAsFixed(2),
@@ -459,7 +428,6 @@ class PreprocessingOutcomeEntry {
         ok.fold(0.0, (a, b) => a + b.outputDurationSec).toStringAsFixed(2),
         ok.fold(0.0, (a, b) => a + b.durationLostSec).toStringAsFixed(2),
         medianOf(ok.map((e) => e.signalLostPct)).toStringAsFixed(2),
-        medianOf(ok.map((e) => e.asrModifiedPct)).toStringAsFixed(2),
         '${ok.fold(0, (a, b) => a + b.epochsDropped)}',
         '${ok.fold(0, (a, b) => a + b.badChannels.length)}',
         '',
@@ -469,7 +437,6 @@ class PreprocessingOutcomeEntry {
         '',
         '${ok.fold(0, (a, b) => a + b.icaBlinkRemoved)}',
         '${ok.fold(0, (a, b) => a + b.icaOtherRemoved)}',
-        '',
         medianOf(ok.map((e) => e.inputRmsUv)).toStringAsFixed(2),
         medianOf(ok.map((e) => e.outputRmsUv)).toStringAsFixed(2),
         medianOf(ok.map((e) => e.rmsChangePct)).toStringAsFixed(2),
@@ -535,7 +502,7 @@ Future<void> showSinglePreprocessingOutcomeDialog(
                     label: 'SIGNAL LOST',
                     value: '${entry.signalLostPct.toStringAsFixed(1)}%',
                     sub:
-                        '${entry.durationLostSec.toStringAsFixed(2)}s lost · ASR mod ${entry.asrModifiedPct.toStringAsFixed(1)}%',
+                        '${entry.durationLostSec.toStringAsFixed(2)}s lost · ${entry.epochsDropped} ep dropped',
                     color: entry.signalLostPct > 10
                         ? CcsTheme.accentAmber
                         : CcsTheme.accentGreen,
@@ -617,11 +584,6 @@ Future<void> showSinglePreprocessingOutcomeDialog(
                 _detailRow(
                   'ICA components removed',
                   '${entry.icaBlinkRemoved + entry.icaOtherRemoved} of ${entry.icaTotalComponents} (blink/ECG ${entry.icaBlinkRemoved}, other ${entry.icaOtherRemoved})',
-                ),
-              if (entry.gedaiReference != null)
-                _detailRow(
-                  'GEDAI reference',
-                  '${entry.gedaiReference}${entry.gedaiAlphaRetentionPct != null ? ' · median alpha retention ${entry.gedaiAlphaRetentionPct!.toStringAsFixed(1)}%' : ''}',
                 ),
               if (entry.blinkEventsCount != null ||
                   entry.ecgRPeaksCount != null ||
@@ -798,7 +760,6 @@ Future<void> showBatchPreprocessingOutcomeDialog(
                         DataColumn(label: Text('Status')),
                         DataColumn(label: Text('Ch (In→Out)')),
                         DataColumn(label: Text('Signal Lost')),
-                        DataColumn(label: Text('ASR Mod')),
                         DataColumn(label: Text('Bad Ch')),
                         DataColumn(label: Text('Interpolated')),
                         DataColumn(label: Text('Skipped')),
@@ -840,9 +801,6 @@ Future<void> showBatchPreprocessingOutcomeDialog(
                                 Text(
                                   '${e.signalLostPct.toStringAsFixed(1)}% (${e.durationLostSec.toStringAsFixed(1)}s)',
                                 ),
-                              ),
-                              DataCell(
-                                Text('${e.asrModifiedPct.toStringAsFixed(1)}%'),
                               ),
                               DataCell(
                                 Text(

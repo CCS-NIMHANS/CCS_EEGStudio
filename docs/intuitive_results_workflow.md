@@ -18,7 +18,7 @@ and requires an appropriate channel factor/design.
 
 Mixed string/numeric CSV imports are normalized before recording-level aggregation.
 Non-numeric feature tokens are rejected with an actionable error rather than
-silently erased. Standard and exploratory DFA/fE:I columns are aggregated as
+silently erased. Standard and exploratory DFA columns are aggregated as
 numeric outcomes. Full exception details stay in the workbench log.
 
 ## Many plotting files
@@ -42,32 +42,25 @@ output/intuitive_group_validation; it is not a full multi-outcome scientific fin
 
 ## Short-epoch verification
 
-Standard DFA/fE:I retains its longer-context and validity rules. The new explicit
+Standard DFA retains its longer-context and validity rules. The new explicit
 **Short-epoch verification (exploratory)** option uses epoch-only context and
 short-scale DFA fits with lower scale max(0.1 s, one period at the band's lower
 frequency), four fitting points, and at least four local fluctuation windows.
-This is an adaptation for implementation checks, not literature-scale LRTC or a
-validated replacement for the physiological fE:I protocol. The DFA > 0.6 gate
-and missing-data rules remain. Insufficient scales still produce missing values.
+This is an adaptation for implementation checks, not literature-scale LRTC.
+Insufficient scales still produce missing values.
 
-Columns are separately named *_DFA_short and *_fEI_short. They are categorized
+Columns are separately named *_DFA_short. They are categorized
 as exploratory in group-analysis outcome selection. The normal columns/estimators
 are not silently redefined.
 
 Validation used the first ten seconds of PC001 on five representative channels,
 with two-second epochs: 25 finite DFA_short values per band from Theta through
-Gamma1. fEI_short was finite in 9 Theta, 8 ThetaAlpha, 5 Alpha, 7 Beta1, 5 Beta2
-and 3 Gamma1 rows. Delta lacked sufficient scales. A synthetic modulated alpha
+Gamma1. Delta lacked sufficient scales. A synthetic modulated alpha
 signal also exercises the distinction between standard and short-scale fits.
 
 Metadata joining has an explicit join-column field. Subject joins recognize a
 BIDS `sub-` prefix and preserve numeric-looking CSV IDs as strings, including
 leading zeros. File joins recognize all app-supported recording extensions.
-
-Stored fE:I values with a corresponding missing DFA or DFA <= 0.6 are excluded
-before epoch averaging. Inspection reports the exclusion count so old outputs
-can be re-extracted; source CSVs remain unchanged. Nullable pandas values follow
-the same rule. The short verification mode retains this gate.
 
 Validation: the full Flutter run passed 148 tests (5 external-data skips), the
 new group-screen test and updated navigation checks passed, the algorithm library

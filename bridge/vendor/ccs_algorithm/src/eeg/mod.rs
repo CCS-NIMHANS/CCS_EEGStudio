@@ -108,14 +108,14 @@ pub struct Options {
     /// heuristics, so UI and engine can never disagree about what is EEG.
     #[serde(default)]
     pub non_eeg_channels: Vec<String>,
-    /// DFA (Detrended Fluctuation Analysis, multi-band) + fE/I
-    /// (functional Excitation/Inhibition ratio) feature family.
-    #[serde(default)]
-    pub dfa_fei: bool,
-    #[serde(default)]
-    pub dfa_fei_window_seconds: f64,
-    #[serde(default)]
-    pub dfa_fei_short_epoch: bool,
+    /// DFA (Detrended Fluctuation Analysis, multi-band) feature family.
+    /// Legacy `dfa_fei` JSON key is accepted as an alias; fE/I has been removed.
+    #[serde(default, alias = "dfa_fei")]
+    pub dfa: bool,
+    #[serde(default, alias = "dfa_fei_window_seconds")]
+    pub dfa_window_seconds: f64,
+    #[serde(default, alias = "dfa_fei_short_epoch")]
+    pub dfa_short_epoch: bool,
 }
 
 impl Options {
@@ -157,9 +157,9 @@ impl Options {
             wpli: true,
             remove_non_eeg: false,
             non_eeg_channels: Vec::new(),
-            dfa_fei: false,
-            dfa_fei_window_seconds: 0.0,
-            dfa_fei_short_epoch: false,
+            dfa: false,
+            dfa_window_seconds: 0.0,
+            dfa_short_epoch: false,
         }
     }
 }
@@ -186,7 +186,7 @@ pub struct Row {
 pub mod connectivity;
 pub mod graph_theory;
 pub mod information;
-pub mod dfa_fei;
+pub mod dfa;
 pub mod features;
 pub mod fif_loader;
 pub mod montage;

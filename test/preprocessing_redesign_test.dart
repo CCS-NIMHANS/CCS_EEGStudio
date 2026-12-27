@@ -58,11 +58,9 @@ void main() {
           },
           'preprocessing': {
             'ica_method': 'runica',
-            'ica_fit_asr': true,
-            'asr_mode': 'off',
           },
           'summary': {
-            'warnings': ['ICA/ASR skipped: short filter'],
+            'warnings': ['ICA skipped: short filter'],
             'ica': null,
           },
         },
@@ -71,15 +69,11 @@ void main() {
       await RecordingStorage.save(r, path);
       final restored = await RecordingLoader().load(path);
       expect(restored.epochTmin, -.5);
-      expect(recordingWarnings(restored), ['ICA/ASR skipped: short filter']);
+      expect(recordingWarnings(restored), ['ICA skipped: short filter']);
       expect(
         recordingHistory(
           restored,
         ).any((v) => v.$1 == 'ICA / ICLabel' && v.$2.contains('not completed')),
-        isTrue,
-      );
-      expect(
-        recordingHistory(restored).any((v) => v.$1 == 'ICA training-copy ASR'),
         isTrue,
       );
     },
@@ -96,12 +90,12 @@ void main() {
         'summary': {
           'warnings': [
             'Blink detection filters saved trials independently with within-trial reflection',
-            'ICA/ASR skipped: short filter',
+            'ICA skipped: short filter',
           ],
         },
       },
     );
-    expect(recordingWarnings(rec), ['ICA/ASR skipped: short filter']);
+    expect(recordingWarnings(rec), ['ICA skipped: short filter']);
     expect(
       recordingHistory(rec).any(
         (row) =>
@@ -159,8 +153,7 @@ void main() {
         ..downsample = false
         ..badChannels = false
         ..interpolate = false
-        ..gedai = false
-        ..epochBeforeGedai = false;
+        ..epochBeforeOutput = false;
       final progress = <double>[];
       final cleaned = await ExtractionService().preprocess(
         recording: rec,

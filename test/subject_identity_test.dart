@@ -6,14 +6,13 @@ import 'package:ccs_eeg_app/src/recording_subject.dart';
 import 'package:ccs_eeg_app/src/topostats/topostats_batch.dart';
 import 'package:ccs_eeg_app/src/erp/batch_file_selector.dart';
 void main() {
-  test('new configurations do not stack GEDAI; explicit saved choices survive', () {
+  test('legacy settings with removed methods load disabled with one warning', () {
     final config = AnalysisConfig();
-    expect(config.gedai, isFalse);
     config.applyPreprocessingJson({'gedai': true, 'gedai_threshold': 'auto-'});
-    expect(config.gedai, isTrue);
-    expect(config.gedaiThreshold, 'auto-');
+    expect(config.removedMethodsWarning, isNotNull);
+    expect(config.removedMethodsWarning, contains('GEDAI'));
     config.applyPreprocessingJson({'filter': true});
-    expect(config.gedai, isTrue);
+    expect(config.removedMethodsWarning, isNull);
   });
   test('flat exports retain separate subjects and gather all sessions without sidecars', () {
     final dir = Directory.systemTemp.createTempSync('subject-groups-');

@@ -29,13 +29,12 @@ void main() {
         Platform.environment['ERN_DIAG_OUTPUT'] ?? 'output/ern_stage_diagnosis',
       )..createSync(recursive: true);
       final results = <Map<String, dynamic>>[];
-      for (var stage = 0; stage <= 5; stage++) {
+      for (var stage = 0; stage <= 4; stage++) {
         final name = [
           'epoch_only',
           'downsample',
           'filter',
           'bad_channels',
-          'gedai',
           'interpolation',
         ][stage];
         final dir = Directory('${root.path}/$name')
@@ -46,8 +45,7 @@ void main() {
           'downsample': stage >= 1,
           'filter': stage >= 2,
           'badchannel': stage >= 3,
-          'gedai': stage >= 4,
-          'interpolate': stage >= 5,
+          'interpolate': stage >= 4,
         });
         stdout.writeln('START $name');
         final processed = await ExtractionService().preprocess(

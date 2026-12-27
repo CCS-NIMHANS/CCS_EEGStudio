@@ -1135,7 +1135,8 @@ pub fn run(job: &Job) -> Result<StateDynamicsResult, String> {
                     let non_feature_cols: HashSet<&str> = [
                         "Chan", "Epoch", "epoch_label", "filename", "subjid", "sessn", "condn", "bin_idx",
                         "bin_start_s", "bin_end_s", "mode", "epoch_start_s", "epoch_end_s",
-                        "Analysis_Window_s", "dfa_fei_window_s", "dfa_fei_context_start_s",
+                        "Analysis_Window_s", "dfa_window_s", "dfa_context_start_s",
+                        "dfa_context_end_s", "dfa_fei_window_s", "dfa_fei_context_start_s",
                         "dfa_fei_context_end_s", "connectivity_settings", "event_markers",
                     ].into_iter().collect();
 

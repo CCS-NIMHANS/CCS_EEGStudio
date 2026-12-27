@@ -280,8 +280,9 @@ class _CsvReader {
     'bin_idx', 'bin_start_s', 'bin_end_s', 'mode',
     // Legacy / alternative spellings.
     'Segment', 'Time', 'File', 'Recording', 'channel', 'chan',
-    'epoch_start_s', 'epoch_end_s', 'dfa_fei_window_s',
-    'dfa_fei_context_start_s', 'dfa_fei_context_end_s',
+    'epoch_start_s', 'epoch_end_s', 'dfa_window_s',
+    'dfa_context_start_s', 'dfa_context_end_s',
+    'dfa_fei_window_s', 'dfa_fei_context_start_s', 'dfa_fei_context_end_s',
     'connectivity_settings', 'event_markers',
   };
 

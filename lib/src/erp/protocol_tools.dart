@@ -57,7 +57,7 @@ void applyErpProtocol(AnalysisConfig config, Map<String, dynamic> json) {
     ..stimEpochs = json['stim_epochs'] is bool
         ? ((json['stim_epochs'] as bool) || hasEpochDefs)
         : true
-    ..epochBeforeGedai = false
+    ..epochBeforeOutput = false
     ..stimMarkers = spec.markers.toList()
     ..stimMarkerGroups = {
       for (final e in spec.markerGroups.entries) e.key: e.value.toList(),

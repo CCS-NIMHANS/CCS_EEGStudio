@@ -15,23 +15,23 @@ void main() {
   );
   test('saved epochs determine warning despite longer UI setting', () {
     final cfg = AnalysisConfig()
-      ..dfaFei = true
+      ..dfa = true
       ..epochSeconds = 60;
     expect(
       featureWindowWarnings(cfg, rec(points: 250)).join(),
       contains('1.00 s'),
     );
     expect(
-      featureWindowWarnings(cfg, rec()).where((s) => s.contains('fE:I')),
+      featureWindowWarnings(cfg, rec()).where((s) => s.contains('DFA')),
       isEmpty,
     );
   });
   test('warnings apply only to selected families', () {
     final cfg = AnalysisConfig()
-      ..dfaFei = false
+      ..dfa = false
       ..epochSeconds = 2;
     expect(
-      featureWindowWarnings(cfg, rec()).any((s) => s.contains('fE:I')),
+      featureWindowWarnings(cfg, rec()).any((s) => s.contains('DFA')),
       false,
     );
     cfg

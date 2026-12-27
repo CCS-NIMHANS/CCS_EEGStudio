@@ -3368,11 +3368,6 @@ class _GroupStatisticsWorkbenchState extends State<GroupStatisticsWorkbench> {
                 },
               ),
             ],
-            if ((_inspectionData?['excluded_unqualified_fei'] as num? ?? 0) > 0)
-              Text(
-                '${_inspectionData!['excluded_unqualified_fei']} stored fE:I values lacked qualifying DFA and were excluded. Re-extract old short-window files for corrected/context-aware estimates.',
-                style:  TextStyle(color: CcsTheme.resolve(Color(0xFF9A3412))),
-              ),
             if (_statusMessage.isNotEmpty) ...[
               const SizedBox(height: 10),
               Text(

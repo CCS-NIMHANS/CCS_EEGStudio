@@ -47,8 +47,6 @@ class MethodologyReport {
       ..writeln('- **Bad Channel Detection:** Auto=${config.badChannels}, Manual=[${config.manualBadChannels.join(", ")}], Interpolate=${config.interpolate} (surround=${config.interpolateRequireSurround})')
       ..writeln('- **ICA / ICLabel:** ${config.icaMethod} (Eye thresh=${config.icaBlinkThreshold}/${config.icaBlinkThresholdFloor}, Other=${config.icaOtherThreshold}/${config.icaOtherThresholdFloor})')
       ..writeln('- **Muscle Cleaning:** ${config.muscleMethod}')
-      ..writeln('- **ASR:** ${config.asrMode} (cutoff=${config.asrCutoff}, variant=${config.asrVariant})')
-      ..writeln('- **GEDAI:** ${config.gedai ? "Enabled (threshold=${config.gedaiThreshold}, epoch=${config.gedaiEpochSeconds} s)" : "Disabled"}')
       ..writeln('- **Re-reference:** ${config.referenceMode}')
       ..writeln('- **Source Localization:** ${config.sourceLocalization ? "${config.sourceMethod.toUpperCase()} (SNR=${config.sourceSnr})" : "Sensor space"}')
       ..writeln()
@@ -57,7 +55,7 @@ class MethodologyReport {
       ..writeln('- **PSD / Ratios:** PSD=${config.psd ? "${config.psdMethod}, window=${config.psdWindowSeconds} s" : "Disabled"}, Spectral Ratios=${config.spectralRatios ? "Enabled (8 ratios)" : "Disabled"}')
       ..writeln('- **Individual Alpha (IAF) / Frequency Sliding:** ${config.individualAlpha ? "Enabled (${config.iafMinHz}–${config.iafMaxHz} Hz search, IndAlpha/IndTheta + Frequency Sliding)" : "Disabled"}')
       ..writeln('- **FOOOF:** ${config.fooof ? "Enabled" : "Disabled"} · **IRASA:** ${config.irasa ? "Enabled" : "Disabled"}')
-      ..writeln('- **Nonlinear / DFA / fE:I / ACW:** Nonlinear=${config.nonlinear}, DFA/fE:I=${config.dfaFei}, ACW=${config.acw}')
+      ..writeln('- **Nonlinear / DFA / ACW:** Nonlinear=${config.nonlinear}, DFA=${config.dfa}, ACW=${config.acw}')
       ..writeln('- **Connectivity:** COH=${config.coh}, PLV=${config.plv}, ciPLV=${config.ciplv}, PLI=${config.pli}, wPLI=${config.wpli}, MIC=${config.mic}, MIM=${config.mim}, GC=${config.gc}');
 
     await File(
@@ -97,8 +95,7 @@ class MethodologyReport {
         '${config.filter ? "Bandpass (${config.lowHz}–${config.highHz} Hz, ${config.filterType.toUpperCase()}) and notch (${config.notchHz} Hz) filtering were applied. " : ""}'
         '${config.badChannels || config.manualBadChannels.isNotEmpty ? "Bad channels were identified via automated flatline, log-variance, and spatial-correlation checks${config.manualBadChannels.isNotEmpty ? " alongside manual exclusions (${config.manualBadChannels.join(", ")})" : ""}${config.interpolate ? " and spherically interpolated" : ""}. " : ""}'
         '${config.icaMethod != "none" ? "Independent Component Analysis (${config.icaMethod}) with ICLabel-style artifact classification removed ocular/artifact components. " : ""}'
-        '${config.asrMode != "off" ? "Artifact Subspace Reconstruction (${config.asrMode}, cutoff=${config.asrCutoff}) repaired transient high-amplitude bursts. " : ""}'
-        '${config.gedai ? "GEDAI (${config.gedaiThreshold}) attenuated spatially non-physiological noise. " : ""}'
+        '${config.muscleMethod == "bss_cca" ? "BSS-CCA muscle cleaning suppressed low-autocorrelation artifact sources. " : ""}'
         '${config.referenceMode != "none" ? "Data were re-referenced (${config.referenceMode}). " : ""}'
         '${config.sourceLocalization ? "Source-space ROI time series were estimated using ${config.sourceMethod.toUpperCase()} (SNR=${config.sourceSnr}). " : ""}'
         'Features were extracted in ${config.epochSeconds} s epochs (${config.epochOverlapSeconds} s overlap)${config.psd ? ", including Welch/multitaper PSD, Individual Alpha Frequency (IAF), Individual Alpha/Theta power, and Alpha/Theta frequency sliding" : ""}'

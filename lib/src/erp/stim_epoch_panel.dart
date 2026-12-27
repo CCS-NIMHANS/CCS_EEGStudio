@@ -187,7 +187,7 @@ class _StimEpochPanelState extends State<StimEpochPanel> {
             onChanged: widget.enabled
                 ? (v) {
                     c.stimEpochs = v ?? false;
-                    if (c.stimEpochs) c.epochBeforeGedai = false;
+                    if (c.stimEpochs) c.epochBeforeOutput = false;
                     widget.onChanged?.call();
                     setState(() {});
                   }
@@ -197,7 +197,7 @@ class _StimEpochPanelState extends State<StimEpochPanel> {
               style: TextStyle(fontSize: 12, color: CcsTheme.resolve(Color(0xFF1E293B))),
             ),
             subtitle:  Text(
-              'Choose events and labels first. Each event becomes one trial after filtering; GEDAI uses these same trials.',
+              'Choose events and labels first. Each event becomes one trial after filtering; artifact cleaning uses these same trials.',
               style: TextStyle(fontSize: 10, color: CcsTheme.resolve(_textMuted)),
             ),
           ),

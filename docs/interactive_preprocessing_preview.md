@@ -1,6 +1,6 @@
 # Local interactive preprocessing preview
 
-Each bar expands to reveal its settings. Apply enables that operation in the displayed pipeline; Disable removes it. Changed parameters show Update. Operations always follow the scientific pipeline order: resample, filter, bad-channel detection, ICA, muscle cleaning, output ASR, GEDAI, interpolation, reference. Clicking controls in another order does not change this processing order.
+Each bar expands to reveal its settings. Apply enables that operation in the displayed pipeline; Disable removes it. Changed parameters show Update. Operations always follow the scientific pipeline order: resample, filter, bad-channel detection, ICA, muscle cleaning (BSS-CCA), interpolation, reference. Clicking controls in another order does not change this processing order.
 
 Cached combinations switch without another engine run. New combinations reuse unchanged upstream stages through lossless float64 checkpoints. For example, enabling re-reference after ICA reuses the ICA fit. Changing filtering or channel exclusions changes ICA's input and requires a new fit once. Reading stored samples still takes disk I/O; first-time downstream operations still require computation.
 
@@ -35,12 +35,6 @@ Effective settings determine cache identity: reordering JSON keys, 250 versus 25
 The ICA bar reports the actual number of ocular components removed. Blink detection can succeed even when no ICLabel Eye/Heart score exceeds the configured minimum probability. The probability floor is adjustable per file. **Compare with 50% Eye threshold** provides an explicit lower-threshold trial when the conservative setting retained all components; it does not change the global default or guarantee removal of every transient. Inspect component traces, scalp maps and Brain scores before keeping a less certain removal.
 
 Re-referencing now offers a searchable multiple-channel picker. It lists retained EEG electrodes; auxiliary reference electrodes must first be retained in Channel setup.
-
-## GEDAI correction in 1.2.40
-
-GEDAI now uses the MATLAB reference's gentle broadband pass and nine-level MODWT/MRA decomposition. Threshold optimization samples more of the recording and scans the hard-mask objective before local refinement, avoiding an arbitrary result on a flat starting plateau. The internal full-rank pseudo-average reference is inverted after cleaning so that the requested final output reference is honoured. This transforms cleaned signals only; it never adds the original recording or an untouched alpha band back into the output.
-
-The recorded `gedai_quality` metadata identifies the algorithm revision, actual thresholds, input/output references and estimated 8–13 Hz power on a common-average reference applied identically to both inputs. It reports median channel-wise alpha power retention, not a guarantee that alpha is neural or that every dataset should retain the same power. Large alpha reductions are flagged for review. Other cached preprocessing stages are retained, but old GEDAI-containing combinations are refreshed before reuse.
 
 ## Linked scales and units
 

@@ -1,10 +1,10 @@
 //! High-level, in-memory cleaning API used by the CCS EEG Studio engine: blink-locked ICA stage + general ICA stage
-//! (`runica` or Picard, ICLabel selection) with optional ASR on the ICA fit data, plus a stand-alone ASR repair.
+//! (`runica` or Picard, ICLabel selection) with optional robust-amplitude window exclusion on the ICA fit copy,
+//! plus BSS-CCA muscle cleaning.
 //!
 //! All data are `channels x samples` in microvolts.  The caller supplies the 1 Hz high-passed copy of the data
-//! (`hp`) the ICA is fitted on, exactly like `tempEEG0 = pop_eegfiltnew(.., 'locutoff',1)` in the MATLAB pipeline.
+//! (`hp`) the ICA is fitted on.
 
-use crate::asr::{burst_rejection, clean_asr, clean_windows, AsrParams};
 use crate::autoremove::pop_subcomp;
 use crate::blink::eyeblink_detection;
 use crate::iclabel::{ChanLoc, Eeg};
@@ -29,8 +29,10 @@ pub struct StudioIcaOpts {
     pub other_threshold: Vec<f64>,
     pub maxcomp2rem: f64,
     pub maxsig2rem: f64,
-    /// ASR burst-rejection cutoff applied to the ICA-2 fit data (`pop_clean_rawdata` step); `None` = off.
-    pub fit_asr_cutoff: Option<f64>,
+    /// Exclude 1 s fit-data windows whose per-channel robust amplitude (median & MAD) is far above the rest.
+    pub fit_exclude_high_amp: bool,
+    /// MAD z-score threshold for excluding high-amplitude 1 s ICA fit windows.
+    pub fit_mad_z: f64,
     pub seed: u32,
     /// Trial length; temporal operations never bridge adjacent trials.
     pub epoch_samples: Option<usize>,
@@ -51,7 +53,8 @@ impl Default for StudioIcaOpts {
             other_threshold: vec![0.99, 0.60],
             maxcomp2rem: 0.1,
             maxsig2rem: 0.3,
-            fit_asr_cutoff: Some(15.0),
+            fit_exclude_high_amp: true,
+            fit_mad_z: 5.0,
             seed: 1,
             epoch_samples: None,
         }
@@ -201,6 +204,121 @@ fn blink_epochs(hp: &Mat, events_1based: &[usize], srate: f64, nepochs: usize, e
     (out, pnts, take)
 }
 
+/// Exclude non-overlapping 1 s windows of the ICA fit data whose robust amplitude
+/// (per-channel median and MAD across windows) is far above the rest.
+/// Windows never cross `epoch_samples` trial boundaries.
+/// Returns `(filtered_fit_data, excluded_windows, total_windows)`.
+pub fn exclude_high_amplitude_fit_windows(
+    hpm: &Mat,
+    srate: f64,
+    epoch_samples: Option<usize>,
+    z_thresh: f64,
+) -> (Mat, usize, usize) {
+    let n_ch = hpm.nrows();
+    let n_samp = hpm.ncols();
+    let win = (srate.round() as usize).max(1);
+    if n_ch == 0 || n_samp < win * 4 || !z_thresh.is_finite() || z_thresh <= 0.0 {
+        return (hpm.clone(), 0, 0);
+    }
+
+    // Collect non-overlapping 1 s window ranges without crossing trial boundaries.
+    let mut windows: Vec<(usize, usize)> = Vec::new();
+    let trial_len = epoch_samples.unwrap_or(n_samp).max(1);
+    let mut t0 = 0usize;
+    while t0 < n_samp {
+        let trial_end = (t0 + trial_len).min(n_samp);
+        let mut s = t0;
+        while s + win <= trial_end {
+            windows.push((s, s + win));
+            s += win;
+        }
+        t0 = trial_end;
+    }
+    let n_win = windows.len();
+    if n_win < 4 {
+        return (hpm.clone(), 0, n_win);
+    }
+
+    fn median_of(vals: &mut [f64]) -> f64 {
+        vals.sort_by(|a, b| a.total_cmp(b));
+        let m = vals.len();
+        if m == 0 {
+            0.0
+        } else if m % 2 == 1 {
+            vals[m / 2]
+        } else {
+            0.5 * (vals[m / 2 - 1] + vals[m / 2])
+        }
+    }
+
+    // Per-window, per-channel RMS amplitude.
+    let mut amps = vec![vec![0.0_f64; n_win]; n_ch];
+    let mut chan_med = vec![0.0_f64; n_ch];
+    let mut chan_mad = vec![0.0_f64; n_ch];
+    let mut scratch = Vec::with_capacity(n_win);
+    for c in 0..n_ch {
+        for (wi, &(s, e)) in windows.iter().enumerate() {
+            let mut sum_sq = 0.0_f64;
+            for t in s..e {
+                let v = hpm[(c, t)];
+                sum_sq += v * v;
+            }
+            amps[c][wi] = (sum_sq / (e - s) as f64).sqrt();
+        }
+        scratch.clear();
+        scratch.extend_from_slice(&amps[c]);
+        let med = median_of(&mut scratch);
+        scratch.clear();
+        scratch.extend(amps[c].iter().map(|&a| (a - med).abs()));
+        let mad = (1.4826 * median_of(&mut scratch)).max(1e-12);
+        chan_med[c] = med;
+        chan_mad[c] = mad;
+    }
+
+    // Flag a window if >= 15% of channels exceed median + z_thresh * MAD,
+    // or any single channel exceeds median + 2 * z_thresh * MAD.
+    let min_bad_ch = ((n_ch as f64 * 0.15).ceil() as usize).max(1);
+    let mut keep = Vec::with_capacity(n_win);
+    for wi in 0..n_win {
+        let mut n_bad = 0usize;
+        let mut extreme = false;
+        for c in 0..n_ch {
+            let z = (amps[c][wi] - chan_med[c]) / chan_mad[c];
+            if !z.is_finite() || z > 2.0 * z_thresh {
+                extreme = true;
+                break;
+            }
+            if z > z_thresh {
+                n_bad += 1;
+            }
+        }
+        if !extreme && n_bad < min_bad_ch {
+            keep.push(windows[wi]);
+        }
+    }
+
+    let kept_len = keep.len() * win;
+    let min_samples = ((5.0 * srate).round() as usize).max(win * 4);
+    if keep.is_empty() || kept_len < min_samples || keep.len() * 4 < n_win {
+        return (hpm.clone(), 0, n_win);
+    }
+    let excluded = n_win - keep.len();
+    if excluded == 0 {
+        return (hpm.clone(), 0, n_win);
+    }
+    let mut out = Mat::zeros(n_ch, kept_len);
+    let mut col = 0usize;
+    for &(s, e) in &keep {
+        for c in 0..n_ch {
+            for t in s..e {
+                out[(c, col + (t - s))] = hpm[(c, t)];
+            }
+        }
+        col += e - s;
+    }
+    (out, excluded, n_win)
+}
+
 /// Two-stage ICA cleaning.  `target` = data to be cleaned, `hp` = its 1 Hz high-passed copy, `locs` the per-channel
 /// ICLabel locations (every channel must have one).
 pub fn clean_ica(target: &[Vec<f64>], hp: &[Vec<f64>], locs: &[ChanLoc], srate: f64, o: &StudioIcaOpts) -> Result<(Vec<Vec<f64>>, StudioIcaReport), String> {
@@ -273,30 +391,22 @@ pub fn clean_ica(target: &[Vec<f64>], hp: &[Vec<f64>], locs: &[ChanLoc], srate: 
     }
 
     if o.other_stage {
-        eprintln!("PROGRESS 49 ICA: prepare fit copy (training ASR {}; original output samples retained)", if o.fit_asr_cutoff.is_some() {"on"} else {"off"});
-        let fit = match o.fit_asr_cutoff {
-            Some(cut) if hpm.ncols() as f64 > 10.0 * srate => {
-                let rows = from_mat(&hpm);
-                let params = AsrParams::clean_artifacts(cut);
-                let cleaned = if let Some(points) = o.epoch_samples {
-                    match crate::asr::epoched_asr_fit(&rows,srate,cut,points) {
-                        Ok(fit) => fit,
-                        Err(e) => { rep.notes.push(format!("ICA training ASR unavailable: {e}; retaining the fit samples")); rows.clone() }
-                    }
-                } else {
-                    let (repaired, _) = clean_asr(&rows,srate,&params)?;
-                    let br=burst_rejection(&rows,&repaired);
-                    clean_windows(&br.data,srate,0.25,[f64::NEG_INFINITY,7.0],1.0).0
-                };
-                // pop_clean_rawdata(.., 'BurstRejection','on') also keeps its default WindowCriterion 0.25 / [-inf 7]
-                if !cleaned.is_empty() && cleaned[0].len() as f64 > 0.5 * srate * 10.0 {
-                    to_mat(&cleaned)
-                } else {
-                    rep.notes.push("ASR rejected nearly all samples of the ICA fit data; fitting ICA on unrejected data".into());
-                    hpm.clone()
-                }
+        eprintln!(
+            "PROGRESS 49 ICA: prepare fit copy (robust amplitude exclusion {}; original output samples retained)",
+            if o.fit_exclude_high_amp { "on" } else { "off" }
+        );
+        let fit = if o.fit_exclude_high_amp {
+            let (filtered, excluded, total) =
+                exclude_high_amplitude_fit_windows(&hpm, srate, o.epoch_samples, o.fit_mad_z);
+            if excluded > 0 {
+                rep.notes.push(format!(
+                    "ICA fit excluded {excluded}/{total} high-amplitude 1 s window(s) (median/MAD z > {:.1}); original output samples retained",
+                    o.fit_mad_z
+                ));
             }
-            _ => hpm.clone(),
+            filtered
+        } else {
+            hpm.clone()
         };
         let mut o2 = Ica2Opts::default();
         o2.method = o.method;
@@ -336,131 +446,33 @@ pub fn clean_ica(target: &[Vec<f64>], hp: &[Vec<f64>], locs: &[ChanLoc], srate: 
     Ok((from_mat(&data), rep))
 }
 
-/// Result of [`asr_clean`].
-pub struct AsrOutcome {
-    /// Repaired data (same length) or, in reject mode, the data with the modified samples removed.
-    pub data: Vec<Vec<f64>>,
-    /// Reject mode: per-sample keep mask of the input (apply it to any other channel that must stay aligned).
-    pub keep_mask: Option<Vec<bool>>,
-    /// Number of samples ASR had to modify.
-    pub changed_samples: usize,
-}
-
-/// Stand-alone ASR (`clean_asr` parameters of `clean_artifacts`, Euclidean): `reject = false` returns the repaired data
-/// (same length); `reject = true` drops the samples ASR had to modify (`BurstRejection = on`).
-pub fn asr_clean(data: &[Vec<f64>], srate: f64, cutoff: f64, reject: bool) -> Result<AsrOutcome, String> {
-    let params = AsrParams::clean_artifacts(cutoff);
-    let input = data.to_vec();
-    let (repaired, _) = clean_asr(&input, srate, &params)?;
-    let changed_samples = (0..data[0].len()).filter(|&t| data.iter().zip(repaired.iter()).map(|(a, b)| (a[t] - b[t]).abs()).sum::<f64>() >= 1e-8).count();
-    if reject {
-        let br = burst_rejection(&input, &repaired);
-        Ok(AsrOutcome { data: br.data, keep_mask: Some(br.sample_mask), changed_samples })
-    } else {
-        Ok(AsrOutcome { data: repaired, keep_mask: None, changed_samples })
-    }
-}
-
-// ------------------------------------------------------------------------------------------------------------
-// ASR variants and alternative cleaners (see `variants.rs` for the verification status of each)
-// ------------------------------------------------------------------------------------------------------------
-
-/// Options of the ASR variants / alternative cleaners as exposed in the CCS_EEGStudio preprocessing step.
+/// Options for BSS-CCA muscle / motion cleaning as exposed in the CCS_EEGStudio preprocessing step.
 #[derive(Clone, Debug)]
 pub struct VariantOpts {
-    /// "standard" | "riemannian" | "adaptive" | "juggler_dbscan" | "juggler_gev" | "easr" | "vmd" | "emd"
-    pub asr_variant: String,
-    pub adapt_alpha: f64,
-    pub adapt_block_seconds: f64,
-    pub embed_dim: usize,
-    pub embed_tau: usize,
-    pub n_modes: usize,
-    pub dbscan_top_k: usize,
-    /// "" | "bss_cca" | "icanclean" | "wica"
+    /// "" | "bss_cca"
     pub muscle_method: String,
     pub bsscca_n_remove: usize,
     pub bsscca_rho: f64,
-    pub icc_threshold: f64,
-    pub icc_segment: f64,
-    pub icc_stop_lo: f64,
-    pub icc_stop_hi: f64,
-    pub wica_levels: usize,
-    pub wica_mult: f64,
     pub seed: u32,
     /// Trial length; temporal operations never bridge adjacent trials.
     pub epoch_samples: Option<usize>,
 }
+
 impl Default for VariantOpts {
     fn default() -> Self {
         VariantOpts {
-            asr_variant: "standard".into(), adapt_alpha: 0.05, adapt_block_seconds: 2.0, embed_dim: 8, embed_tau: 2, n_modes: 4,
-            dbscan_top_k: 5, muscle_method: String::new(), bsscca_n_remove: 3, bsscca_rho: 0.0, icc_threshold: 0.7, icc_segment: 2.0,
-            icc_stop_lo: 1.0, icc_stop_hi: 8.0, wica_levels: 5, wica_mult: 1.0, seed: 1,
+            muscle_method: String::new(),
+            bsscca_n_remove: 3,
+            bsscca_rho: 0.0,
+            seed: 1,
             epoch_samples: None,
         }
     }
 }
 
-/// ASR of the chosen variant (same contract as [`asr_clean`]).  Returns the outcome and a short note about the run.
-pub fn asr_clean_variant(data: &[Vec<f64>], srate: f64, cutoff: f64, reject: bool, v: &VariantOpts) -> Result<(AsrOutcome, String), String> {
-    use crate::variants::*;
-    if matches!(v.asr_variant.as_str(), "" | "standard") {
-        return Ok((asr_clean(data, srate, cutoff, reject)?, String::new()));
-    }
-    let mut params = AsrParams::clean_artifacts(cutoff);
-    let input = data.to_vec();
-    let mut note = String::new();
-    let low_channels = |name: &str| -> Result<(), String> {
-        if data.len() > 8 {
-            Err(format!("ASR variant '{name}' is meant for single / low channel counts (<= 8 channels, got {}); use standard or riemannian ASR", data.len()))
-        } else {
-            Ok(())
-        }
-    };
-    let repaired: Vec<Vec<f64>> = match v.asr_variant.as_str() {
-        "riemannian" => {
-            params.riemannian = true;
-            params.rasr_block_seconds = Some(30.0);
-            clean_asr(&input, srate, &params)?.0
-        }
-        "adaptive" => {
-            let (y, n) = adaptive_asr(&input, srate, &params, &AdaptiveAsrOpts { alpha: v.adapt_alpha, block_seconds: v.adapt_block_seconds })?;
-            note = format!("adaptive ASR: {n} calibration updates");
-            y
-        }
-        "juggler_dbscan" | "juggler_gev" => {
-            let st = if v.asr_variant == "juggler_gev" { Juggler::Gev } else { Juggler::Dbscan };
-            let (y, sel) = juggler_asr(&input, srate, st, v.dbscan_top_k.max(1), &params)?;
-            note = format!("calibration samples selected by {}", sel.detail);
-            y
-        }
-        "easr" => {
-            low_channels("E-ASR")?;
-            easr(&input, srate, v.embed_dim.max(2), v.embed_tau.max(1), &params)?
-        }
-        "vmd" => {
-            low_channels("VMD-ASR")?;
-            vmd_asr(&input, srate, &crate::decomp::VmdOpts { k: v.n_modes.max(2), ..Default::default() }, &params)?
-        }
-        "emd" => {
-            low_channels("EMD-ASR")?;
-            emd_asr(&input, srate, v.n_modes.max(2), &params)?
-        }
-        other => return Err(format!("unknown ASR variant '{other}'")),
-    };
-    let changed_samples = (0..data[0].len()).filter(|&t| data.iter().zip(repaired.iter()).map(|(a, b)| (a[t] - b[t]).abs()).sum::<f64>() >= 1e-8).count();
-    let out = if reject {
-        let br = burst_rejection(&input, &repaired);
-        AsrOutcome { data: br.data, keep_mask: Some(br.sample_mask), changed_samples }
-    } else {
-        AsrOutcome { data: repaired, keep_mask: None, changed_samples }
-    };
-    Ok((out, note))
-}
-
-/// Muscle / motion artefact cleaners that are not ASR: BSS-CCA, iCanClean (pseudo-reference) and wICA.
-pub fn extra_clean(data: &[Vec<f64>], srate: f64, v: &VariantOpts) -> Result<(Vec<Vec<f64>>, serde_json::Value), String> {
-    use crate::variants::*;
+/// Muscle / motion artefact cleaner (BSS-CCA, mne-denoise BSD-3-Clause).
+pub fn extra_clean(data: &[Vec<f64>], _srate: f64, v: &VariantOpts) -> Result<(Vec<Vec<f64>>, serde_json::Value), String> {
+    use crate::bss_cca::*;
     let input = data.to_vec();
     match v.muscle_method.as_str() {
         "bss_cca" => {
@@ -472,17 +484,6 @@ pub fn extra_clean(data: &[Vec<f64>], srate: f64, v: &VariantOpts) -> Result<(Ve
             let (y, rep) = bss_cca(&input, &o)?;
             let lo: Vec<f64> = rep.rho.iter().rev().take(5).cloned().collect();
             Ok((y, serde_json::json!({"method": "bss_cca", "removed": rep.removed, "components": rep.rho.len(), "lowest_rho": lo})))
-        }
-        "icanclean" => {
-            let o = ICanCleanOpts { segment_len: v.icc_segment, overlap: 0.0, threshold: v.icc_threshold, max_reject_fraction: 0.5, ref_stop_band: (v.icc_stop_lo, v.icc_stop_hi) };
-            let (y, rep) = icanclean_pseudo(&input, srate, &o)?;
-            let tot: usize = rep.removed_per_window.iter().sum();
-            Ok((y, serde_json::json!({"method": "icanclean", "windows": rep.n_windows, "components_removed_total": tot,
-                "components_removed_mean_per_window": tot as f64 / rep.n_windows.max(1) as f64})))
-        }
-        "wica" => {
-            let y = wica(&input, &WicaOpts { levels: v.wica_levels.max(1), threshold_mult: v.wica_mult, seed: v.seed })?;
-            Ok((y, serde_json::json!({"method": "wica", "levels": v.wica_levels, "threshold_mult": v.wica_mult})))
         }
         other => Err(format!("unknown muscle method '{other}'")),
     }
@@ -502,5 +503,31 @@ mod epoch_boundary_tests {
             let first = epochs[(0, trial * points)];
             for t in 0..points { assert_eq!(epochs[(0, trial * points + t)], first); }
         }
+    }
+
+    #[test]
+    fn robust_fit_window_exclusion_drops_burst_and_keeps_clean() {
+        let srate = 100.0;
+        let win = 100usize;
+        let n_win = 20usize;
+        // 4 channels, baseline ~1 uV sinusoid, burst of 500 uV in window 7.
+        let hpm = Mat::from_fn(4, n_win * win, |c, t| {
+            let wi = t / win;
+            let amp = if wi == 7 { 500.0 } else { 1.0 + 0.05 * (wi % 3) as f64 };
+            amp * ((t as f64 * 0.3 + c as f64).sin())
+        });
+        let (fit, excluded, total) = exclude_high_amplitude_fit_windows(&hpm, srate, None, 5.0);
+        assert_eq!(total, n_win);
+        assert_eq!(excluded, 1);
+        assert_eq!(fit.ncols(), (n_win - 1) * win);
+    }
+
+    #[test]
+    fn robust_fit_window_exclusion_respects_trial_boundaries() {
+        let srate = 100.0;
+        // 8 trials of 150 samples -> 1 full 1 s window per trial (never spanning boundaries).
+        let hpm = Mat::from_fn(4, 8 * 150, |_, t| (t as f64 * 0.2).sin());
+        let (_, _, total) = exclude_high_amplitude_fit_windows(&hpm, srate, Some(150), 5.0);
+        assert_eq!(total, 8);
     }
 }

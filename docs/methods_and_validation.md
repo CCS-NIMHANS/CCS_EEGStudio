@@ -13,26 +13,23 @@ Native ports and algorithms are integrated by
 ## Processing order and input requirements
 
 Continuous input follows filtering/downsampling, optional accepted/rejected time
-selection, bad-channel detection, ICA, muscle cleaner, ASR, fixed-window epoching,
-GEDAI, interpolation, output referencing, then optional source projection.
-Stimulus epoching happens before the ICA/ASR stage; those cleaners therefore skip
+selection, bad-channel detection, ICA, muscle cleaner (BSS-CCA), fixed-window epoching,
+interpolation, output referencing, then optional source projection.
+Stimulus epoching happens before the ICA stage; ICA and BSS-CCA therefore skip
 stimulus epochs with a warning. Already epoched recordings also skip them.
 
 ICA needs at least eight usable channels with positions in the 10-05 lookup and
-at least 20 seconds. Bad and unlocated channels are excluded from the fit. ASR
-needs at least two good channels. ICA/ASR fit on a 1 Hz high-passed copy unless
-input filtering already provides it; removed/corrected contributions are applied
-to the analysis data. Bad-channel detection runs on the bandpass/notch-filtered
-`f64` channels using 2 s windowed robust MAD amplitude, high-frequency noise
-ratio, and glitch-masked windowed spatial max-correlation (Bigdely-Shamlo et al.,
-2015), combined with manual exclusions from the UI table before interpolation.
+at least 20 seconds. Bad and unlocated channels are excluded from the fit. ICA fits
+on a 1 Hz high-passed copy unless input filtering already provides it; removed
+contributions are applied to the analysis data. Bad-channel detection runs on the
+bandpass/notch-filtered `f64` channels using 2 s windowed robust MAD amplitude,
+high-frequency noise ratio, and glitch-masked windowed spatial max-correlation
+(Bigdely-Shamlo et al., 2015), combined with manual exclusions from the UI table
+before interpolation.
 
-ASR Correct retains sample count. Reject drops burst samples: original markers
-and input waveform comparisons are not copied as though the timeline were
-unchanged. Output timing is compressed. Use Correct for timing-sensitive analysis.
 Interpolation occurs later. Cleaners are opt-in, and combining them can remove
-more signal than any one cleaner. Logs and `.preprocessing.json` report actual
-settings, warnings, component removals, and ASR outcomes.
+more signal than any one cleaner. Logs and provenance report actual settings,
+warnings, and component removals.
 
 ## ICA and ICLabel
 
@@ -42,32 +39,22 @@ random subset of two-second blink-centred epochs of the 1 Hz copy. Defaults are
 20 epochs, blink threshold 0.99, second-stage threshold 0.60, with heart-component
 removal enabled. Selection loops lower thresholds within configured floors.
 
-The second stage fits ICA on the stage-one-cleaned high-passed data after ASR
-fit-data burst rejection (cutoff 15) and window screening. The weights apply to
-the un-rejected analysis data. ICLabel identifies Muscle, Line Noise and Channel
+The second stage fits ICA on the stage-one-cleaned high-passed data after robust
+median/MAD window screening of 1 s fit-copy windows (original output samples are
+retained). ICLabel identifies Muscle, Line Noise and Channel
 Noise classes. Selection limits include 10% of components and 30% signal loss.
 Studio supports runica and Picard; random seed is fixed/configurable. Component
 signs and independent stochastic fits need not match MATLAB component by component.
 
-## ASR and muscle variants
+## Muscle cleaning
 
 | Option | Actual implementation | Evidence or limitation |
 | :--- | :--- | :--- |
-| Standard ASR | Native clean_asr/asr_calibrate/asr_process/clean_windows port | Upstream comparisons against MATLAB/EEGLAB on three 120-second, 30-channel EDFs at cutoffs 5/15/20. |
-| Riemannian ASR | asr_calibrate_r/asr_process_r port | Same three-file/cutoff comparison; Studio processes in 30-second blocks. Reference comparisons used one MATLAB memory block. |
-| ASR_DBSCAN / ASR_GEV | mne-denoise-style calibration sample selection followed by this crate's EEGLAB-style ASR reconstruction | Selection was checked; the mne-denoise reconstruction core was not compared. |
-| Adaptive ASR | Own exponential-moving-average recalibration | Not mne-denoise's published AdaptiveASR psw/psp/mw implementation. Alpha zero matches static ASR; no original A-ASR parity claim. |
-| E-ASR | Delay embedding, ASR of pseudo-channels, recombination | Experimental interpretation; original code/paper validation was unavailable. Inputs above eight channels skip with a warning. |
-| VMD-ASR / EMD-ASR | Per-channel mode decomposition, ASR of modes, recombination | Mode checks do not validate the combined ASR method. Above eight channels skip. |
-| BSS-CCA | CCA with a lagged signal; remove low-correlation components | Checked against mne-denoise and MATLAB canoncorr. |
-| iCanClean | Sliding CCA with a pseudo-reference formed by a fourth-order zero-phase Butterworth band-stop | Checked against mne-denoise pseudo-reference mode. This is not every physical-reference/calibrated/hybrid mode of iCanClean. |
-| wICA | HAPPE-style extended runica, coif5 SWT/iswt, ddencmp soft thresholds, subtraction of wavelet IC contribution | Default five levels. Wavelet/reconstruction check reused MATLAB's unmixing matrix, so it does not establish independent-fit end-to-end equality. |
+| BSS-CCA | CCA with a lagged signal; remove low-correlation components | Checked against mne-denoise (BSD-3-Clause) and MATLAB canoncorr. |
 
-Additional original sources: [mne-denoise](https://github.com/mne-tools/mne-denoise),
-[HAPPE](https://github.com/lcnhappe/happe),
-[EEGLAB clean_rawdata](https://github.com/sccn/clean_rawdata), and
-[python-picard](https://github.com/mind-inria/picard).
-Deep-learning denoisers and nASR are not implemented.
+Additional original sources: [mne-denoise](https://github.com/mne-tools/mne-denoise)
+and [python-picard](https://github.com/mind-inria/picard).
+Deep-learning denoisers are not implemented.
 
 ## Upstream numerical evidence
 
@@ -84,42 +71,27 @@ snapshot retains [its validation record](../bridge/vendor/ccs_ica/VALIDATION.md)
 | ICLabel blink stage | Probabilities up to 1.5e-2; argmax classes identical | Near-constant blink components had PSD discrepancies up to 0.16 normalized. |
 | Component selection | Identical lists on six fits; blink cleaning 1e-5–1e-4 µV | Stage two removed no components on these fixtures, so removal effectiveness there is weakly tested. |
 | Picard | About 1e-12 standard/orthogonal; 3e-6 non-extended orthogonal | Compared with python-picard. |
-| Standard ASR | Repaired data about 1e-12 on two files, 5e-8 on one; rejection masks identical | Three files × three cutoffs; calibration differences have separate scales. |
-| Riemannian ASR | Calibration M about 1e-13, 3e-9 on one file; repaired data 1e-12 where repair occurs | Two files changed less than 4e-6, so their repair check is weak evidence. |
 | Blink detection | Identical event counts 11/39/7; FIRLS 1.5e-14; eegfilt up to 5e-12 | Detector parity does not guarantee artifact labels in every recording. |
 | BSS-CCA | About 1e-10 mne-denoise; canonical correlations 7.7e-14 MATLAB | Counts 3/6 and rho threshold 0.98. |
-| iCanClean | Maximum absolute differences 1.3e-9 and 3.8e-8 | Two band/threshold settings on 30-channel EEG. |
-| wICA | 9.4e-5 maximum cleaned-data difference; signal change up to 211 | MATLAB single-precision pathway, same unmixing matrix. |
-| DBSCAN/GEV selection | DBSCAN identical; GEV one sample of 12,000 differs | GEV optimizer tolerance; ASR reconstruction not a mne-denoise parity claim. |
-| EMD | First three IMF correlations 0.998–0.999 versus MATLAB | Seven versus eight IMFs; different from PyEMD stopping rules. |
-| VMD | Per-mode relative difference 1e-4–2.4e-4 versus vmdpy | Nonconverged run with matching iteration convention. |
 
-## DFA/fE:I and other feature conventions
+## DFA and other feature conventions
 
-Band-limited DFA/fE:I uses Hilbert amplitude envelopes, detrended scaling and
-amplitude/fluctuation relations, following Hardstone et al. (2012) and Bruining
-et al. (2020). See [`dfa_fei.rs`](../bridge/vendor/ccs_algorithm/src/eeg/dfa_fei.rs)
-for filter, fit-scale, outlier and window rules. The port's source record reports
-roughly 1e-14 agreement with the CCS Python implementation on its fixtures;
-the context/gating update deliberately diverges from the legacy NaN fE:I gate;
-see [report/context conventions](report_and_dfa_context.md). The earlier release
-ran its internal regression tests rather than repeating that
-external parity exercise. Windows are clamped for short data; bands unable to
-fit return NaN. Those adaptations cannot establish long-range correlations from
-two-second epochs or turn fE:I into a direct physiological E/I measurement.
+Band-limited DFA uses Hilbert amplitude envelopes and detrended fluctuation
+scaling, following Hardstone et al. (2012). See
+[`dfa.rs`](../bridge/vendor/ccs_algorithm/src/eeg/dfa.rs). Windows are clamped
+for short data; bands unable to fit return NaN. Those adaptations cannot
+establish long-range correlations from two-second epochs.
 
 FOOOF/IRASA retain the documented 1–40 Hz fitting range. Connectivity uses the
 4–40 Hz grid; GC − GC-TR is the difference of the same forward/time-reversed fits,
 not net directional GC. Custom PSD bands and references follow the
-[workflow conventions](workflow_improvements.md). GEDAI uses leadfield covariance
-for recognized channels; unknown geometry has an explicit identity-reference
-warning and must not be reported as equivalent leadfield-based GEDAI.
+[workflow conventions](workflow_improvements.md).
 
 ## New & audited algorithms (v1.2.49 – v1.2.51)
 
 | Method | Actual implementation | Validation & explicit scope limits |
 | :--- | :--- | :--- |
-| **Windowed Bad Channel Detection** | Bigdely-Shamlo et al. (2015) PREP / `clean_rawdata`-inspired 2 s windowed robust MAD (`1.4826×MAD`), HF ratio, and glitch-masked windowed spatial max-`\|r\|` on filtered `f64` EEG | Verified against synthetic 16-ch EEG with `500,000 µV` global saturation spike and inspected on all 4 `PersonE_EEG/*.vhdr` files (`PB2001_1` flags `TP10`, `Oz`, `O2`, `FC2`, `FT10`, etc.). Not full RANSAC channel-by-channel reconstruction during detection. |
+| **Windowed Bad Channel Detection** | Bigdely-Shamlo et al. (2015) PREP-style 2 s windowed robust MAD (`1.4826×MAD`), HF ratio, and glitch-masked windowed spatial max-`\|r\|` on filtered `f64` EEG | Verified against synthetic 16-ch EEG with `500,000 µV` global saturation spike and inspected on test recordings. Not full RANSAC channel-by-channel reconstruction during detection. |
 | **IAF & Individual Bands** | Welch PSD + 5-pt cubic Savitzky–Golay smoothing + log-log 1/f background subtraction; parabolic PAF (`>0.15` peak prominence) or CoG fallback (`IAF_Hz`, Corcoran et al., 2018); Klimesch (1999) `[IAF-6, IAF-2]` & `[IAF-2, IAF+2]` relative PSD (`1–40 Hz`) | Verified on synthetic multi-oscillation epochs (`|IAF - 10.5| < 0.35 Hz`). Single short epochs (`< 2 s`) have coarser `Δf` resolution than multi-minute resting averages. |
 | **Frequency Sliding** | Cohen (2014): reflection-padded raised-cosine plateau bandpass + Hilbert analytic phase derivative + 10-order temporal median filter (`50–400 ms`) with edge trim | Verified on synthetic rhythms and injected phase-slip spikes (`< 0.35 Hz` error). Reported per epoch as median sliding frequency (`Theta/Alpha_FreqSliding_Hz`). |
 | **Neural Speech Tracking (`mTRF`)** | Streamed constant-memory WAV decoder + Hilbert `env^0.3` compression (Biesmans et al., 2017) + zero-phase `1–15 Hz` anti-aliased EEG/envelope + 64 Hz Crosse et al. (2016) mTRF first-difference Tikhonov smoothness `M` + 5-fold CV `λ` search + dense causal decoder (`0–250 ms`) + one-tailed 200-shift circular surrogate null test | Verified on synthetic auditory N1 (`−100 ms`) / P2 (`+200 ms`) convolution recovery (`r > 0.45, p < 0.02`) and uncorrelated pink/white noise (`p > 0.05`, no spurious low p on negative `r`). |

@@ -198,7 +198,7 @@ void main() {
       await run({'resample': resample});
       expect(engine.calls.last.filter, false);
       expect(engine.calls.last.downsample, true);
-      expect(engine.calls.last.gedai, false);
+      expect(engine.calls.last.muscleMethod, 'none');
       expect(engine.inputs.every((r) => identical(r, raw)), true);
       expect(identical(await run({'filter': filter}), first), true);
       expect(engine.calls.length, 3);
@@ -304,7 +304,6 @@ void main() {
         settings: {
           ...settings,
           'source_snr': 20,
-          'gedai_threshold': 'unused',
           'reference_channels': ['Cz'],
         },
         onProgress: (_, _) {},
@@ -338,13 +337,11 @@ void main() {
         'low_hz': 1.0,
         'badchannel': false,
         'ica_method': 'none',
-        'asr_mode': 'off',
         'muscle_method': 'none',
-        'gedai': false,
         'interpolate': false,
         'reference_mode': 'none',
         'source_localization': false,
-        'epoch_before_gedai': false,
+        'epoch_before_output': false,
       };
       await File('$legacy.ccshistory').writeAsString(
         jsonEncode({
@@ -370,39 +367,6 @@ void main() {
         await File(legacy).resolveSymbolicLinks(),
       );
       expect(engine.calls, isEmpty);
-    },
-  );
-
-  test(
-    'older GEDAI results are refreshed rather than reused after a scientific correction',
-    () async {
-      final root = await Directory.systemTemp.createTemp('gedai-revision-');
-      addTearDown(() => root.delete(recursive: true));
-      final raw = _recording(), engine = _Engine();
-      final session = PreprocessingPreview(raw, cacheRoot: root);
-      final settings = AnalysisConfig().toPreprocessingOptions().toJson();
-      final result = await session.compute(
-        service: engine,
-        steps: {
-          'gedai': {'gedai': true},
-        },
-        settings: settings,
-        onProgress: (_, _) {},
-      );
-      final oldPrep = Map<String, dynamic>.from(
-        result.provenance['preprocessing'] as Map,
-      )..remove('gedai_implementation');
-      await RecordingStorage.save(
-        _recording(path: result.path, provenance: {'preprocessing': oldPrep}),
-        result.path,
-      );
-      final reopened = PreprocessingPreview(raw, cacheRoot: root);
-      final restored = await reopened.restore(service: engine);
-      expect(engine.calls.length, 2);
-      expect(
-        restored?.provenance['preprocessing']['gedai_implementation'],
-        gedaiImplementation,
-      );
     },
   );
 

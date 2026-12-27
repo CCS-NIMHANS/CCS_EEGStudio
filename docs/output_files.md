@@ -30,26 +30,22 @@ plots from the viewer.
 
 # Feature window advice
 
-Extraction warns before running when selected DFA/fE:I uses less than the
+Extraction warns before running when selected DFA uses less than the
 recommended 60 seconds for the full band range, when FOOOF/IRASA has less than one
 second, when the Welch window exceeds the available epoch, or when GC lags exceed
 the available samples. The warning uses saved parent-epoch duration for already
 epoched inputs. Batch runs ask once for each distinct warning, allowing continuation
 or cancellation to change settings. It does not silently merge trials.
 
-In the supplied PersonC outputs (28,132 rows), Delta through Beta2 DFA/fE:I are all
-missing; Gamma1 DFA is finite throughout and Gamma1 fE:I in 3,759 rows. The actual
-analysis windows are two seconds. Missing low-band values reflect insufficient
-fit scales; fE:I also has statistical/validity gates, so longer windows do not
-guarantee every value is finite. Sixty seconds is a practical full-range
-recommendation, not an unconditional validity guarantee.
+In two-second epochs, low-band DFA values are often missing due to insufficient
+fit scales. Sixty seconds is a practical full-range recommendation, not an
+unconditional validity guarantee.
 
 
 ## Method references for window advice
 
 DFA scaling and filter-induced correlations follow [Hardstone et al. (2012),
 doi:10.3389/fphys.2012.00450](https://doi.org/10.3389/fphys.2012.00450).
-fE:I follows [Bruining et al. (2020), doi:10.1038/s41598-020-65500-4](https://doi.org/10.1038/s41598-020-65500-4).
 The 60-second warning is Studio guidance derived from its fit scales/window counts,
 not a hard cutoff claimed by those papers. The FOOOF/IRASA one-second warning is
 an engine requirement, and the Welch/GC warnings use the configured sample/window

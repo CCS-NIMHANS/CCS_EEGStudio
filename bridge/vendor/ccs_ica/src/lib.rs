@@ -1,23 +1,17 @@
-//! `ccs_ica` — Rust port of the ICA and ICLabel steps of the CCS EEG cleaning pipeline
-//! (`accs_CCScleaningpipeline.m`): EEGLAB `pop_runica`/`runica` (Infomax) and the ICLabel classifier.
+//! `ccs_ica` — Rust ICA, ICLabel, blink detection, and BSS-CCA crate for CCS EEG Studio.
 
-pub mod asr;
 pub mod autoremove;
 pub mod blink;
+pub mod bss_cca;
+pub mod butter;
 pub mod cli;
+pub mod iclabel;
 pub mod io;
 pub mod linalg;
-pub mod iclabel;
+pub mod picard;
 pub mod pipeline;
 pub mod pop_runica;
-pub mod picard;
 pub mod resample;
 pub mod rng;
 pub mod runica;
-pub mod special;
 pub mod studio;
-pub mod yulewalk;
-
-pub mod decomp;
-pub mod variants;
-pub mod butter;
