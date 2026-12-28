@@ -5,8 +5,17 @@
 //!
 //! # Pipeline per frequency band
 //! 1. Subtract the global mean from the input signal.
-//! 2. Band-pass filter with [`crate::eeg::preprocessing::fir_bandpass_custom`]
-//!    using automatic FIR length (`taps = 0`).
+//! 2. Band-pass filter with DFA's own Hamming-windowed sinc FIR kernel:
+//!    - lower transition width: `min(max(0.25 * low, 2.0), low)`
+//!    - upper transition width: `max(0.25 * high, 2.0)` (clamped against Nyquist)
+//!    - cutoffs placed at the midpoints of the transition bands
+//!      (`low - l_trans / 2`, `high + h_trans / 2`)
+//!    - odd kernel length: `ceil(3.3 * srate / min(l_trans, h_trans))` (or
+//!      `l_trans` when falling back to high-pass at Nyquist), made odd
+//!    - returns `NaN` when the input signal is shorter than `2 * kernel_len`.
+//!    This avoids the wide transition band of preprocessing's `fir_bandpass_custom`,
+//!    which otherwise lets lower-frequency rhythms (e.g., 10 Hz alpha) leak into
+//!    higher bands (e.g., Beta).
 //! 3. Trim `kernel_len / 2` samples from each end so no reflected boundary
 //!    samples remain.
 //! 4. Extract the amplitude envelope via the FFT-based analytic signal
@@ -20,29 +29,33 @@
 //!
 //! # Fit range limits (Hardstone et al. 2012)
 //! - **Standard (`all`) lower limit:** `2 * kernel_len` samples (twice the
-//!   FIR impulse-response duration, e.g., ~2.2 s for 8–12 Hz alpha at 250 Hz,
-//!   matching the ~2 s alpha lower bound in Hardstone et al. 2012). Band-pass
-//!   filtering introduces short-timescale temporal correlations that bend
-//!   `F(n)` downward at small window sizes and bias white noise above 0.5;
-//!   starting at `2 * kernel_len` excludes this filter-induced region.
+//!   FIR impulse-response duration). Band-pass filtering introduces
+//!   short-timescale temporal correlations that bend `F(n)` downward at small
+//!   window sizes and bias white noise above 0.5; starting at `2 * kernel_len`
+//!   excludes this filter-induced region.
 //! - **Standard (`all`) upper limit:** `10%` of the post-edge-cut envelope
 //!   length (`floor(0.10 * N)`), following Hardstone et al. (2012). This
 //!   ensures at least 19 half-overlapping (10 non-overlapping) windows so
 //!   finite-size estimation variance does not dominate `F(n)`.
+//! - **25% fallback for shorter windows (e.g., 60 s default):** If
+//!   `floor(0.10 * N) < 2 * min_win`, the upper limit is relaxed to
+//!   `floor(0.25 * N)`. Values computed under this fallback are **less certain**
+//!   because fewer windows are averaged at the largest scales, increasing
+//!   finite-size variance.
 //! - **Minimum window count:** At least `5` distinct log-spaced window sizes
 //!   sampled at `15` windows per decade (requiring `max_win / min_win` >=
 //!   `10^(4/15)` ≈ 1.85); otherwise `NaN` is returned.
 //! - **Short-epoch (`all_short`) values are exploratory:** `all_short` relaxes
 //!   the lower limit to `1 * kernel_len` (accepting modest residual filter
-//!   correlation) and the upper limit to `25%` of the post-edge-cut envelope
-//!   length (at least 7 half-overlapping windows, higher variance) so shorter
-//!   epochs can still produce exploratory estimates.
+//!   correlation) and uses `25%` of the post-edge-cut envelope length (at least
+//!   7 half-overlapping windows, higher variance) so shorter epochs can still
+//!   produce exploratory estimates.
 
 use std::collections::HashMap;
 
 use rustfft::{num_complex::Complex64, FftPlanner};
 
-use crate::eeg::preprocessing::{fir_bandpass_custom, fir_bandpass_len};
+use crate::eeg::preprocessing::{apply_centered_fir, fir_bandpass_kernel, fir_highpass_kernel};
 
 const WINDOWS_PER_DECADE: f64 = 15.0;
 const MIN_WINDOWS: usize = 5;
@@ -50,12 +63,15 @@ const MIN_WINDOW_SAMPLES: usize = 4;
 
 const STANDARD_LOWER_KERNEL_MULT: f64 = 2.0;
 const STANDARD_UPPER_LEN_FRACTION: f64 = 0.10;
+const FALLBACK_UPPER_LEN_FRACTION: f64 = 0.25;
 
 const SHORT_LOWER_KERNEL_MULT: f64 = 1.0;
 const SHORT_UPPER_LEN_FRACTION: f64 = 0.25;
 
 /// Compute multi-band DFA scaling exponents using the standard fit range
-/// (`min_win = 2 * kernel_len`, `max_win = floor(0.10 * N_trimmed)`).
+/// (`min_win = 2 * kernel_len`, `max_win = floor(0.10 * N_trimmed)`, falling
+/// back to `floor(0.25 * N_trimmed)` when `floor(0.10 * N_trimmed) < 2 * min_win`;
+/// fallback values are less certain due to higher finite-size variance).
 pub fn all(signal: &[f64], srate: f64, bands: &[(f64, f64, &str)]) -> HashMap<String, f64> {
     compute_bands(
         signal,
@@ -122,6 +138,31 @@ fn is_constant(series: &[f64]) -> Option<(f64, f64, f64)> {
     Some((mean, std_dev, scale))
 }
 
+fn dfa_bandpass_kernel(srate: f64, low: f64, high: f64) -> Vec<f64> {
+    let nyquist = srate / 2.0;
+    let eff_high = high.min(nyquist);
+    let l_trans = (0.25 * low).max(2.0).min(low);
+    let h_trans = (0.25 * eff_high).max(2.0);
+    let low_cutoff = low - l_trans / 2.0;
+    let high_cutoff = eff_high + h_trans / 2.0;
+    let use_bandpass = eff_high < nyquist && high_cutoff < nyquist;
+    let trans = if use_bandpass {
+        l_trans.min(h_trans)
+    } else {
+        l_trans
+    };
+    let mut kernel_len = (3.3 * srate / trans).ceil() as usize;
+    if kernel_len % 2 == 0 {
+        kernel_len += 1;
+    }
+    let kernel_len = kernel_len.max(3);
+    if use_bandpass {
+        fir_bandpass_kernel(srate, low_cutoff, high_cutoff, kernel_len)
+    } else {
+        fir_highpass_kernel(srate, low_cutoff, kernel_len)
+    }
+}
+
 fn compute_bands(
     signal: &[f64],
     srate: f64,
@@ -149,9 +190,15 @@ fn compute_bands(
             out.insert(key, f64::NAN);
             continue;
         }
+        let kernel = dfa_bandpass_kernel(srate, low, high);
+        let kernel_len = kernel.len();
+        if centered.len() < 2 * kernel_len {
+            out.insert(key, f64::NAN);
+            continue;
+        }
+
         let mut filtered = centered.clone();
-        let kernel_len = fir_bandpass_len(filtered.len(), srate, low, high, 0);
-        fir_bandpass_custom(&mut filtered, srate, low, high, 0);
+        apply_centered_fir(&mut filtered, &kernel);
 
         let edge = kernel_len / 2;
         if filtered.len() <= 2 * edge + MIN_WINDOW_SAMPLES {
@@ -163,7 +210,12 @@ fn compute_bands(
 
         let min_win = ((lower_kernel_mult * kernel_len as f64).round() as usize)
             .max(MIN_WINDOW_SAMPLES);
-        let max_win = (upper_len_fraction * envelope.len() as f64).floor() as usize;
+        let max_primary = (upper_len_fraction * envelope.len() as f64).floor() as usize;
+        let max_win = if max_primary < 2 * min_win {
+            (FALLBACK_UPPER_LEN_FRACTION * envelope.len() as f64).floor() as usize
+        } else {
+            max_primary
+        };
         out.insert(key, dfa_series(&envelope, min_win, max_win));
     }
     out
@@ -336,6 +388,17 @@ mod tests {
     /// samples and takes the central slice of length n to avoid periodic
     /// wrap-around bias at large scales.
     fn powerlaw_series(n: usize, beta: f64, seed: u64) -> Vec<f64> {
+        powerlaw_series_band(n, beta, 1.0, 0.0, 0.5, seed)
+    }
+
+    fn powerlaw_series_band(
+        n: usize,
+        beta: f64,
+        srate: f64,
+        min_hz: f64,
+        max_hz: f64,
+        seed: u64,
+    ) -> Vec<f64> {
         let full_n = 4 * n;
         let white = gaussian_series(full_n, seed);
         let mut planner = FftPlanner::<f64>::new();
@@ -348,8 +411,13 @@ mod tests {
         let half = full_n / 2;
         buf[0] = Complex64::new(0.0, 0.0);
         for k in 1..=half {
-            let f = k as f64 / full_n as f64;
-            let amp = f.powf(-beta * 0.5);
+            let f_norm = k as f64 / full_n as f64;
+            let f_hz = f_norm * srate;
+            let amp = if f_hz >= min_hz && f_hz <= max_hz {
+                f_norm.powf(-beta * 0.5)
+            } else {
+                0.0
+            };
             buf[k] *= amp;
             if k < half || full_n % 2 == 1 {
                 buf[full_n - k] *= amp;
@@ -414,7 +482,7 @@ mod tests {
         let srate = 250.0;
         let n = 75_000; // 300 s
         let bands = [(8.0, 12.0, "Alpha")];
-        let kernel_len = fir_bandpass_len(n, srate, 8.0, 12.0, 0);
+        let kernel_len = dfa_bandpass_kernel(srate, 8.0, 12.0).len();
         let edge = kernel_len / 2;
         let trimmed_len = n - 2 * edge;
         let ref_min = (STANDARD_LOWER_KERNEL_MULT * kernel_len as f64).round() as usize;
@@ -508,6 +576,14 @@ mod tests {
             .values()
             .all(|v| v.is_nan()));
 
+        let alpha_kernel_len = dfa_bandpass_kernel(srate, 8.0, 12.0).len();
+        let too_short_for_two_kernels = gaussian_series(2 * alpha_kernel_len - 1, 103);
+        assert!(all(&too_short_for_two_kernels, srate, &[(8.0, 12.0, "Alpha")])["Alpha_DFA"].is_nan());
+        assert!(
+            all_short(&too_short_for_two_kernels, srate, &[(8.0, 12.0, "Alpha")])["Alpha_DFA"]
+                .is_nan()
+        );
+
         let valid = gaussian_series(10_000, 102);
         assert!(all(&valid, 0.0, &bands).values().all(|v| v.is_nan()));
         assert!(all(&valid, -250.0, &bands).values().all(|v| v.is_nan()));
@@ -528,5 +604,110 @@ mod tests {
         let short_alpha = all_short(&sig_short, srate, &[(8.0, 12.0, "Alpha")])["Alpha_DFA"];
         eprintln!("exploratory all_short 30s modulated alpha (target ~0.7): Alpha_DFA={short_alpha:.4}");
         assert!(short_alpha.is_finite());
+    }
+
+    #[test]
+    fn pink_plus_modulated_alpha_band_isolation() {
+        let srate = 250.0;
+        let n = 75_000; // 300 s
+        let bands = [
+            (1.0, 4.0, "Delta"),
+            (4.0, 8.0, "Theta"),
+            (8.0, 12.0, "Alpha"),
+            (12.0, 18.0, "Beta1"),
+            (18.0, 30.0, "Beta2"),
+        ];
+        let target = 0.80_f64;
+        let pink = powerlaw_series_band(n, 1.0, srate, 0.5, srate / 2.0, 2026_0501);
+        let m = powerlaw_series_band(n, 2.0 * target - 1.0, srate, 0.0, 1.5, 2026_0502);
+        let env: Vec<f64> = m.iter().map(|&v| (1.0 + 0.35 * v).max(0.05)).collect();
+        let sig: Vec<f64> = (0..n)
+            .map(|i| {
+                let t = i as f64 / srate;
+                pink[i] + 1.0 * env[i] * (2.0 * PI * 10.0 * t).cos()
+            })
+            .collect();
+
+        let alpha_len = dfa_bandpass_kernel(srate, 8.0, 12.0).len();
+        let alpha_trimmed = n - 2 * (alpha_len / 2);
+        let raw_env_dfa = dfa_series(
+            &env,
+            2 * alpha_len,
+            (STANDARD_UPPER_LEN_FRACTION * alpha_trimmed as f64).floor() as usize,
+        );
+        eprintln!(
+            "pink+alpha(target={target:.2}) 300s raw_env_DFA={raw_env_dfa:.4}"
+        );
+
+        let mut out_300 = HashMap::new();
+        for dur in [30usize, 60, 120, 300] {
+            let len = dur * srate as usize;
+            let res = all(&sig[..len], srate, &bands);
+            eprintln!(
+                "pink+alpha dur={dur:3}s: Delta={:.4}, Theta={:.4}, Alpha={:.4}, Beta1={:.4}, Beta2={:.4}",
+                res["Delta_DFA"],
+                res["Theta_DFA"],
+                res["Alpha_DFA"],
+                res["Beta1_DFA"],
+                res["Beta2_DFA"],
+            );
+            if dur == 300 {
+                out_300 = res;
+            }
+        }
+
+        for key in ["Theta_DFA", "Beta1_DFA", "Beta2_DFA"] {
+            let val = out_300[key];
+            assert!(val.is_finite(), "300s {key} is not finite: {val}");
+            assert!(
+                (val - 0.5).abs() < 0.1,
+                "300s {key}={val:.4}, expected within 0.1 of 0.5"
+            );
+        }
+        let alpha_val = out_300["Alpha_DFA"];
+        assert!(
+            alpha_val.is_finite(),
+            "300s Alpha_DFA is not finite: {alpha_val}"
+        );
+        assert!(
+            (alpha_val - target).abs() < 0.1,
+            "300s Alpha_DFA={alpha_val:.4}, expected within 0.1 of {target:.2}"
+        );
+    }
+
+    #[test]
+    fn sixty_second_signal_finite_in_all_five_bands() {
+        let srate = 250.0;
+        let n = 15_000; // 60 s
+        let bands = [
+            (1.0, 4.0, "Delta"),
+            (4.0, 8.0, "Theta"),
+            (8.0, 12.0, "Alpha"),
+            (12.0, 18.0, "Beta1"),
+            (18.0, 30.0, "Beta2"),
+        ];
+        let pink = powerlaw_series_band(n, 1.0, srate, 0.5, srate / 2.0, 2026_0601);
+        let m = powerlaw_series_band(n, 0.6, srate, 0.0, 1.5, 2026_0602);
+        let sig: Vec<f64> = (0..n)
+            .map(|i| {
+                let t = i as f64 / srate;
+                pink[i] + 1.0 * (1.0 + 0.35 * m[i]).max(0.05) * (2.0 * PI * 10.0 * t).cos()
+            })
+            .collect();
+
+        let res = all(&sig, srate, &bands);
+        eprintln!(
+            "60s all bands: Delta={:.4}, Theta={:.4}, Alpha={:.4}, Beta1={:.4}, Beta2={:.4}",
+            res["Delta_DFA"],
+            res["Theta_DFA"],
+            res["Alpha_DFA"],
+            res["Beta1_DFA"],
+            res["Beta2_DFA"],
+        );
+        for (_, _, name) in bands {
+            let key = format!("{name}_DFA");
+            let val = res[&key];
+            assert!(val.is_finite(), "60s {key} must be finite, got {val}");
+        }
     }
 }
