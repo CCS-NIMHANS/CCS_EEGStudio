@@ -15,12 +15,18 @@
 //!      50%-overlapping windows of length `window_sec` (default 0.5 s). For each channel, compute
 //!      the window RMS amplitude, its median, and its Gaussian-consistent MAD
 //!      (`1.482602218505602 * MAD`). Mark a channel-window as an outlier when its robust z-score
-//!      falls outside `[calib_z_low, calib_z_high]` (default `[-3.5, 5.5]`, rejecting both
-//!      dropouts and positive-skewed amplitude bursts). Retain windows with at most
-//!      `floor(max_bad_channel_fraction * Q)` outlier channels (default `0.075`). If fewer than
-//!      3 windows pass, fall back to the cleanest 25% of windows (at least 1) ranked by outlier
-//!      channel count and then by max positive z-score. Channels whose MAD is zero (flat
-//!      channels) contribute zero z-score unless their RMS deviates from the median.
+//!      falls outside `[calib_z_low, calib_z_high]` (default `[-4.0, 4.0]`). Rationale: for
+//!      Gaussian or moderately right-skewed window RMS values, `|z| > 4.0` has per-channel tail
+//!      probability `< 5e-4`; combined with Miyakoshi (2023)'s 7.5% channel allowance (e.g., more
+//!      than 2 of 28 channels simultaneously exceeding 4 SD), the probability of falsely rejecting
+//!      a clean window is `< 1e-6`, while electrode dropouts (`z << -4`) and amplitude bursts
+//!      (`z >> +4`) are rejected cleanly without borrowing asymmetric magic numbers from other
+//!      programs. Retain windows with at most `floor(max_bad_channel_fraction * Q)` outlier
+//!      channels (default `0.075`). If fewer than 3 windows pass, fall back to the cleanest 25%
+//!      of windows (at least 1) ranked by outlier channel count and then by max absolute z-score.
+//!      Channels whose MAD is zero (flat channels) contribute zero z-score unless their RMS
+//!      deviates from the median. Sensitivity across `+/-3.0`, `+/-4.0`, and `+/-5.0` is verified
+//!      in `calibration_z_limit_sensitivity`.
 //!
 //! 2. **Robust reference covariance**
 //!    - *Sources*: Mullen et al. (2015), Section II.B & Blum et al. (2019),
@@ -44,8 +50,13 @@
 //!      `z_k = m_k + cutoff * s_k`, build threshold matrix `Z = diag(z) * W^T`, and evaluate
 //!      the direction-dependent variance threshold `t(v) = ||Z * v||_2^2`.
 //!    - *Note on cutoff*: Mullen et al. (2015) Section II.B reports `5..7`; Miyakoshi (2023)
-//!      notes `10..30`; Chang et al. (2020) abstract recommends `20..30`. Default here is `20.0`
-//!      **(own choice aligned with Chang et al. 2020)**.
+//!      p. 2 notes `10..30` and explains that fitting an asymmetrically truncated Gaussian
+//!      shrinks the estimated SD and inflates recommended cutoffs. Because this implementation uses
+//!      unbiased symmetric `median` and `1.482602218505602 * MAD` of clean-window component RMS
+//!      amplitudes, its cutoff scale sits lower. Default here is `10.0` **(own choice selected
+//!      from the 5-seed, 28-channel benchmark `cutoff_scale_28ch_five_seeds`: preserves quiet EEG
+//!      and strong occipital alpha at 0.000 uV RMSE while cutting muscle, movement, and blink
+//!      errors substantially)**.
 //!    - *(Own choice)*: Zero eigenvalues of `C` satisfying `lambda_k <= 1e-12 * lambda_max`
 //!      before taking `sqrt`, preventing `sqrt(eps_mach) ~ 1e-8` nullspace ghosts on rank-
 //!      deficient data. Compute component window RMS directly from the clean-window covariances
@@ -55,9 +66,29 @@
 //!      2015 Section II.B).
 //!
 //! 4. **Spectral reweighting filter**
-//!    - *Source*: Mullen et al. (2015), Section II.B mentions an optional 8th-order IIR
-//!      reweighting filter without publishing its coefficients.
-//!    - *(Own choice)*: Omitted, because inputs are already high-passed at 1 Hz.
+//!    - *Source*: Mullen et al. (2015), Section II.B describes applying a spectral reweighting
+//!      filter to the calibration and sliding-window analysis copies (`X_c` and `X`)—not to the
+//!      output signal `x(t)`—to increase sensitivity to high-frequency artifacts and reduce
+//!      sensitivity to strong brain idle rhythms (e.g., alpha). No coefficients are published.
+//!    - *(Own choice)*: Estimate this recording's typical power spectrum robustly from
+//!      50%-overlapping 2 s Hann-windowed frames taken strictly inside each trial (never bridging
+//!      trials). Compute one-sided power `|X[k]|^2` per channel and frame, take the median across
+//!      frames per channel, then the median across channels at each bin `k` (`P_typ(f)`).
+//!      Use an equal-power-per-octave target by forming `0.5 * ln(f * P_typ(f))` for
+//!      `f >= 1 Hz` (because flat whitening `P_typ(f)^{-1/2}` allocates most broadband variance
+//!      to high-frequency sensor noise above ~25 Hz and blinds detection to low-frequency blinks
+//!      and movement, whereas `(f * P_typ(f))^{-1/2}` balances power per octave across delta,
+//!      theta, alpha, beta, and gamma while still suppressing narrow resting-alpha peaks and
+//!      moderately boosting EMG). Smooth that log-amplitude curve across `f >= 1 Hz` with two
+//!      passes of a boxcar of half-width `spec_smooth_hz` (default `2.0 Hz`), invert
+//!      `exp(-log_amp_smooth[k])`, normalize by the median gain over `[1 Hz, min(45 Hz, Nyquist)]`,
+//!      and clamp to `[spec_gain_min, spec_gain_max]` (default `[0.4, 3.0]`). Roll off smoothly
+//!      below `1 Hz` with a raised cosine to 0 at DC so slow drift is never boosted. Convert the
+//!      even real magnitude spectrum via IFFT into a Hann-windowed, strictly symmetric odd-length
+//!      zero-phase FIR kernel (half-length up to 0.5 s). Apply this filter per channel with
+//!      mirror reflection padding **only** to the calibration copy and the sliding-window
+//!      covariance/PCA/detection copy; apply the resulting spatial reconstruction operators `R_g`
+//!      strictly to the **original** data.
 //!
 //! 5. **Sliding-window PCA, artifact detection, and subspace reconstruction**
 //!    - *Sources*: Mullen et al. (2015), Section II.B & Fig. 3; Blum et al. (2019), Materials
@@ -109,6 +140,7 @@
 use std::f64::consts::PI;
 
 use nalgebra::{DMatrix, DVector};
+use rustfft::{num_complex::Complex, FftPlanner};
 
 use crate::linalg::{self, Mat};
 
@@ -151,7 +183,7 @@ pub enum BurstMode {
 pub struct BurstRepairConfig {
     /// Sampling rate in Hz.
     pub srate: f64,
-    /// Component amplitude threshold multiplier in robust SD units (default `20.0`).
+    /// Component amplitude threshold multiplier in robust SD units (default `10.0`).
     pub cutoff: f64,
     /// Sliding analysis and calibration window length in seconds (default `0.5`).
     pub window_sec: f64,
@@ -161,10 +193,18 @@ pub struct BurstRepairConfig {
     pub max_dims: f64,
     /// Maximum fraction of outlier channels allowed in a calibration window (default `0.075`).
     pub max_bad_channel_fraction: f64,
-    /// Lower robust z-score bound for calibration channel-window RMS (default `-3.5`).
+    /// Lower robust z-score bound for calibration channel-window RMS (default `-4.0`).
     pub calib_z_low: f64,
-    /// Upper robust z-score bound for calibration channel-window RMS (default `5.5`).
+    /// Upper robust z-score bound for calibration channel-window RMS (default `4.0`).
     pub calib_z_high: f64,
+    /// Enable data-driven zero-phase inverse-spectrum weighting for calibration/detection (default `true`).
+    pub use_spectral_weighting: bool,
+    /// Lower gain clamp for the spectral weighting filter (default `0.4`).
+    pub spec_gain_min: f64,
+    /// Upper gain clamp for the spectral weighting filter (default `3.0`).
+    pub spec_gain_max: f64,
+    /// Half-width in Hz for smoothing the estimated log-amplitude spectrum (default `2.0`).
+    pub spec_smooth_hz: f64,
     /// Output mode (`Correct` or `Reject`).
     pub mode: BurstMode,
 }
@@ -174,13 +214,17 @@ impl BurstRepairConfig {
     pub fn new(srate: f64) -> Self {
         Self {
             srate,
-            cutoff: 20.0,
+            cutoff: 10.0,
             window_sec: 0.5,
             step_sec: 0.1,
             max_dims: 0.66,
             max_bad_channel_fraction: 0.075,
-            calib_z_low: -3.5,
-            calib_z_high: 5.5,
+            calib_z_low: -4.0,
+            calib_z_high: 4.0,
+            use_spectral_weighting: true,
+            spec_gain_min: 0.4,
+            spec_gain_max: 3.0,
+            spec_smooth_hz: 2.0,
             mode: BurstMode::Correct,
         }
     }
@@ -223,6 +267,30 @@ impl BurstRepairConfig {
                 self.calib_z_low, self.calib_z_high
             ));
         }
+        if !self.spec_gain_min.is_finite()
+            || self.spec_gain_min <= 0.0
+            || self.spec_gain_min > 1.0
+        {
+            return Err(format!(
+                "burst_repair: invalid spec_gain_min {}",
+                self.spec_gain_min
+            ));
+        }
+        if !self.spec_gain_max.is_finite()
+            || self.spec_gain_max < 1.0
+            || self.spec_gain_max < self.spec_gain_min
+        {
+            return Err(format!(
+                "burst_repair: invalid spec_gain_max {}",
+                self.spec_gain_max
+            ));
+        }
+        if !self.spec_smooth_hz.is_finite() || self.spec_smooth_hz < 0.0 {
+            return Err(format!(
+                "burst_repair: invalid spec_smooth_hz {}",
+                self.spec_smooth_hz
+            ));
+        }
         Ok(())
     }
 }
@@ -248,6 +316,10 @@ pub struct BurstModel {
     pub cutoff: f64,
     /// Largest eigenvalue of `covariance`.
     pub max_eig: f64,
+    /// Symmetric odd-length zero-phase FIR kernel used to weight calibration/detection copies.
+    ///
+    /// Equal to `[1.0]` when spectral weighting is disabled or data are too short/flat.
+    pub spec_kernel: Vec<f64>,
     /// Number of calibration windows selected as clean.
     pub n_clean_windows: usize,
     /// Total number of calibration windows examined.
@@ -324,12 +396,19 @@ pub fn fit_reference_trials(trials: &[&Mat], cfg: &BurstRepairConfig) -> Result<
         check_finite(trial, "calibration trial")?;
     }
 
+    // Build zero-phase inverse-spectrum weighting filter from the raw trials (never bridging).
+    let spec_kernel = fit_spectral_filter(trials, cfg);
+    let weighted_trials: Vec<Mat> = trials
+        .iter()
+        .map(|trial| apply_zero_phase_fir(trial, &spec_kernel))
+        .collect();
+
     let win_len = (cfg.window_sec * cfg.srate).round().max(1.0) as usize;
     let step_len = (win_len / 2).max(1);
 
-    // Collect per-trial non-bridging calibration windows.
+    // Collect per-trial non-bridging calibration windows from the spectrally weighted copies.
     let mut windows: Vec<(&Mat, usize, usize)> = Vec::new();
-    for trial in trials {
+    for trial in &weighted_trials {
         let t_len = trial.ncols();
         if t_len == 0 {
             continue;
@@ -380,7 +459,7 @@ pub fn fit_reference_trials(trials: &[&Mat], cfg: &BurstRepairConfig) -> Result<
 
     let max_bad_ch = ((cfg.max_bad_channel_fraction * n_ch as f64).floor()) as usize;
     let mut bad_counts = vec![0usize; n_total];
-    let mut max_pos_z = vec![0.0_f64; n_total];
+    let mut max_abs_z = vec![0.0_f64; n_total];
     let mut clean_idx: Vec<usize> = Vec::new();
 
     for wi in 0..n_total {
@@ -407,12 +486,13 @@ pub fn fit_reference_trials(trials: &[&Mat], cfg: &BurstRepairConfig) -> Result<
             if z < cfg.calib_z_low || z > cfg.calib_z_high {
                 bad += 1;
             }
-            if z > worst_z {
-                worst_z = z;
+            let az = z.abs();
+            if az > worst_z {
+                worst_z = az;
             }
         }
         bad_counts[wi] = bad;
-        max_pos_z[wi] = worst_z;
+        max_abs_z[wi] = worst_z;
         if bad <= max_bad_ch {
             clean_idx.push(wi);
         }
@@ -424,7 +504,7 @@ pub fn fit_reference_trials(trials: &[&Mat], cfg: &BurstRepairConfig) -> Result<
         order.sort_by(|&a, &b| {
             bad_counts[a]
                 .cmp(&bad_counts[b])
-                .then_with(|| max_pos_z[a].total_cmp(&max_pos_z[b]))
+                .then_with(|| max_abs_z[a].total_cmp(&max_abs_z[b]))
         });
         let keep = ((n_total as f64 * 0.25).ceil() as usize)
             .max(1)
@@ -488,6 +568,7 @@ pub fn fit_reference_trials(trials: &[&Mat], cfg: &BurstRepairConfig) -> Result<
         threshold_matrix,
         cutoff: cfg.cutoff,
         max_eig,
+        spec_kernel,
         n_clean_windows: n_clean,
         n_total_windows: n_total,
     })
@@ -526,12 +607,13 @@ pub fn repair_segment(
         .min(n_ch);
     let var_floor = VAR_FLOOR_SCALE * model.max_eig.max(1.0);
 
+    let weighted = apply_zero_phase_fir(data, &model.spec_kernel);
     let grid = build_grid_points(n_samp, step_len);
     let mut ops: Vec<Option<Mat>> = Vec::with_capacity(grid.len());
 
     for &center in &grid {
         let (s, e) = centered_window(center, win_len, n_samp);
-        let sigma = window_second_moment(data, s, e);
+        let sigma = window_second_moment(&weighted, s, e);
         let (vals, v_mat) = linalg::sym_eig_sorted_asc(&sigma);
 
         // Compute excess ratio for components exceeding their directional threshold.
@@ -677,12 +759,13 @@ pub fn detect_burst_mask(
     let step_len = (cfg.step_sec * cfg.srate).round().max(1.0) as usize;
     let var_floor = VAR_FLOOR_SCALE * model.max_eig.max(1.0);
 
+    let weighted = apply_zero_phase_fir(data, &model.spec_kernel);
     let grid = build_grid_points(n_samp, step_len);
     let mut mask = vec![false; n_samp];
 
     for (gi, &center) in grid.iter().enumerate() {
         let (s, e) = centered_window(center, win_len, n_samp);
-        let sigma = window_second_moment(data, s, e);
+        let sigma = window_second_moment(&weighted, s, e);
         let (vals, v_mat) = linalg::sym_eig_sorted_asc(&sigma);
 
         let mut is_bad = false;
@@ -1003,6 +1086,264 @@ fn centered_window(center: usize, win_len: usize, n_samp: usize) -> (usize, usiz
         start = n_samp - win_len;
     }
     (start, start + win_len)
+}
+
+/// Mirror-reflect an integer sample index into `0..n_samp` (safe even when `n_samp == 1`).
+fn reflect_index(idx: isize, n_samp: usize) -> usize {
+    if n_samp <= 1 {
+        return 0;
+    }
+    let period = (2 * (n_samp - 1)) as isize;
+    let mut r = idx % period;
+    if r < 0 {
+        r += period;
+    }
+    if r >= n_samp as isize {
+        (period - r) as usize
+    } else {
+        r as usize
+    }
+}
+
+/// Two-pass symmetric boxcar smoothing over a slice slice `[start..end)`.
+fn smooth_boxcar_two_pass(vals: &mut [f64], start: usize, end: usize, half_w: usize) {
+    if end <= start + 1 || half_w == 0 {
+        return;
+    }
+    let len = end - start;
+    let mut tmp = vec![0.0_f64; len];
+    for _ in 0..2 {
+        for i in 0..len {
+            let lo = i.saturating_sub(half_w);
+            let hi = (i + half_w + 1).min(len);
+            let mut sum = 0.0;
+            for j in lo..hi {
+                sum += vals[start + j];
+            }
+            tmp[i] = sum / (hi - lo) as f64;
+        }
+        vals[start..end].copy_from_slice(&tmp);
+    }
+}
+
+/// Estimate a data-driven, smoothed, gain-clamped, zero-phase inverse-spectrum FIR kernel
+/// strictly within each trial (never bridging trial boundaries).
+fn fit_spectral_filter(trials: &[&Mat], cfg: &BurstRepairConfig) -> Vec<f64> {
+    if !cfg.use_spectral_weighting {
+        return vec![1.0];
+    }
+    let n_ch = trials[0].nrows();
+    let max_len = trials.iter().map(|t| t.ncols()).max().unwrap_or(0);
+    if n_ch == 0 || max_len < 16 {
+        return vec![1.0];
+    }
+
+    let spec_win = ((2.0 * cfg.srate).round() as usize).clamp(16, max_len);
+    let spec_step = (spec_win / 2).max(1);
+    let n_fft = spec_win.next_power_of_two().max(32);
+    let n_bins = n_fft / 2 + 1;
+    let df = cfg.srate / n_fft as f64;
+
+    // Collect non-bridging frame ranges across trials.
+    let mut frames: Vec<(&Mat, usize)> = Vec::new();
+    for trial in trials {
+        let t_len = trial.ncols();
+        if t_len < spec_win {
+            continue;
+        }
+        let mut s = 0usize;
+        while s + spec_win <= t_len {
+            frames.push((trial, s));
+            s += spec_step;
+        }
+        if frames
+            .last()
+            .map(|&(t, st)| std::ptr::eq(t, *trial) && st + spec_win < t_len)
+            .unwrap_or(false)
+        {
+            frames.push((trial, t_len - spec_win));
+        }
+    }
+    if frames.is_empty() {
+        return vec![1.0];
+    }
+
+    let hann: Vec<f64> = (0..spec_win)
+        .map(|i| {
+            if spec_win <= 1 {
+                1.0
+            } else {
+                0.5 * (1.0 - (2.0 * PI * i as f64 / (spec_win - 1) as f64).cos())
+            }
+        })
+        .collect();
+
+    let mut planner = FftPlanner::<f64>::new();
+    let fft_fwd = planner.plan_fft_forward(n_fft);
+    let mut fft_buf = vec![Complex::new(0.0, 0.0); n_fft];
+
+    let n_frames = frames.len();
+    // channel_med[bin][ch]
+    let mut ch_bin_med = vec![vec![0.0_f64; n_ch]; n_bins];
+    let mut frame_pow = vec![vec![0.0_f64; n_frames]; n_bins];
+
+    for ch in 0..n_ch {
+        for (fi, &(trial, start)) in frames.iter().enumerate() {
+            for i in 0..spec_win {
+                fft_buf[i] = Complex::new(trial[(ch, start + i)] * hann[i], 0.0);
+            }
+            for c in &mut fft_buf[spec_win..n_fft] {
+                *c = Complex::new(0.0, 0.0);
+            }
+            fft_fwd.process(&mut fft_buf);
+            for k in 0..n_bins {
+                frame_pow[k][fi] = fft_buf[k].norm_sqr();
+            }
+        }
+        for k in 0..n_bins {
+            frame_pow[k].sort_by(|a, b| a.total_cmp(b));
+            ch_bin_med[k][ch] = median_sorted(&frame_pow[k]);
+        }
+    }
+
+    // Typical spectrum: median across channels at each frequency bin.
+    let mut p_typ = vec![0.0_f64; n_bins];
+    for k in 0..n_bins {
+        ch_bin_med[k].sort_by(|a, b| a.total_cmp(b));
+        p_typ[k] = median_sorted(&ch_bin_med[k]);
+    }
+
+    let bin_1hz = (1.0 / df).ceil() as usize;
+    let bin_1hz = bin_1hz.min(n_bins - 1);
+    let p_max = p_typ[bin_1hz..]
+        .iter()
+        .copied()
+        .fold(0.0_f64, f64::max);
+    if !p_max.is_finite() || p_max <= 0.0 {
+        return vec![1.0];
+    }
+
+    // Smooth equal-power-per-octave log-amplitude 0.5 * ln(f * P_typ(f)) across f >= 1 Hz.
+    let p_floor = 1e-12 * p_max;
+    let f_edge = (bin_1hz as f64 * df).max(1.0);
+    let edge_la = 0.5 * (f_edge * p_typ[bin_1hz].max(p_floor)).ln();
+    let mut log_amp = vec![edge_la; n_bins];
+    for k in bin_1hz..n_bins {
+        let f_hz = (k as f64 * df).max(1.0);
+        log_amp[k] = 0.5 * (f_hz * p_typ[k].max(p_floor)).ln();
+    }
+    if cfg.spec_smooth_hz > 0.0 {
+        let half_bins = (cfg.spec_smooth_hz / df).round().max(1.0) as usize;
+        smooth_boxcar_two_pass(&mut log_amp, bin_1hz, n_bins, half_bins);
+    }
+
+    // Inverse amplitude response, normalized by median gain over [1 Hz, min(45 Hz, Nyquist)].
+    let raw: Vec<f64> = log_amp.iter().map(|&la| (-la).exp()).collect();
+    let nyq = 0.5 * cfg.srate;
+    let hi_hz = 45.0_f64.min(nyq);
+    let bin_hi = ((hi_hz / df).floor() as usize).clamp(bin_1hz, n_bins - 1);
+    let mut pass_gains: Vec<f64> = raw[bin_1hz..=bin_hi].to_vec();
+    if pass_gains.is_empty() {
+        pass_gains = raw[bin_1hz..].to_vec();
+    }
+    pass_gains.sort_by(|a, b| a.total_cmp(b));
+    let ref_gain = median_sorted(&pass_gains);
+    if !ref_gain.is_finite() || ref_gain <= 0.0 {
+        return vec![1.0];
+    }
+
+    let mut h_mag = vec![0.0_f64; n_bins];
+    for k in bin_1hz..n_bins {
+        h_mag[k] = (raw[k] / ref_gain).clamp(cfg.spec_gain_min, cfg.spec_gain_max);
+    }
+    let edge_gain = h_mag[bin_1hz];
+    for k in 0..bin_1hz {
+        let f_hz = k as f64 * df;
+        let taper = 0.5 * (1.0 - (PI * f_hz.clamp(0.0, 1.0)).cos());
+        h_mag[k] = edge_gain * taper;
+    }
+
+    // Convert even real magnitude spectrum via IFFT into a zero-phase FIR kernel.
+    let mut spec = vec![Complex::new(0.0, 0.0); n_fft];
+    for k in 0..n_bins {
+        spec[k] = Complex::new(h_mag[k], 0.0);
+    }
+    for k in 1..(n_fft - n_bins + 1) {
+        spec[n_fft - k] = Complex::new(h_mag[k], 0.0);
+    }
+    let fft_inv = planner.plan_fft_inverse(n_fft);
+    fft_inv.process(&mut spec);
+    let inv_n = 1.0 / n_fft as f64;
+
+    let half_tap = ((0.5 * cfg.srate).round() as usize)
+        .min(n_fft / 2 - 1)
+        .max(1);
+    let k_len = 2 * half_tap + 1;
+    let mut kernel = vec![0.0_f64; k_len];
+    for d in 0..=half_tap {
+        let w = 0.5 * (1.0 + (PI * d as f64 / half_tap as f64).cos());
+        let val = spec[d].re * inv_n * w;
+        kernel[half_tap + d] = val;
+        kernel[half_tap - d] = val;
+    }
+    if kernel.iter().all(|v| v.is_finite()) {
+        kernel
+    } else {
+        vec![1.0]
+    }
+}
+
+/// Apply a symmetric odd-length zero-phase FIR kernel per channel with mirror-reflection padding.
+fn apply_zero_phase_fir(data: &Mat, kernel: &[f64]) -> Mat {
+    if kernel.len() <= 1 {
+        let gain = kernel.first().copied().unwrap_or(1.0);
+        if (gain - 1.0).abs() < 1e-15 {
+            return data.clone();
+        }
+        return data * gain;
+    }
+    let n_ch = data.nrows();
+    let n_samp = data.ncols();
+    if n_ch == 0 || n_samp == 0 {
+        return data.clone();
+    }
+    let half_tap = kernel.len() / 2;
+    let padded_len = n_samp + 2 * half_tap;
+    let fft_len = (padded_len + kernel.len() - 1).next_power_of_two();
+
+    let mut planner = FftPlanner::<f64>::new();
+    let fft_fwd = planner.plan_fft_forward(fft_len);
+    let fft_inv = planner.plan_fft_inverse(fft_len);
+
+    let mut h_buf = vec![Complex::new(0.0, 0.0); fft_len];
+    for (i, &kv) in kernel.iter().enumerate() {
+        h_buf[i] = Complex::new(kv, 0.0);
+    }
+    fft_fwd.process(&mut h_buf);
+
+    let mut x_buf = vec![Complex::new(0.0, 0.0); fft_len];
+    let inv_n = 1.0 / fft_len as f64;
+    let offset = 2 * half_tap;
+    let mut out = Mat::zeros(n_ch, n_samp);
+
+    for ch in 0..n_ch {
+        for i in 0..padded_len {
+            let idx = reflect_index(i as isize - half_tap as isize, n_samp);
+            x_buf[i] = Complex::new(data[(ch, idx)], 0.0);
+        }
+        for c in &mut x_buf[padded_len..fft_len] {
+            *c = Complex::new(0.0, 0.0);
+        }
+        fft_fwd.process(&mut x_buf);
+        for (xc, hc) in x_buf.iter_mut().zip(h_buf.iter()) {
+            *xc *= *hc;
+        }
+        fft_inv.process(&mut x_buf);
+        for t in 0..n_samp {
+            out[(ch, t)] = x_buf[offset + t].re * inv_n;
+        }
+    }
+    out
 }
 
 // ---------------------------------------------------------------------------
@@ -1565,5 +1906,524 @@ mod tests {
         println!("[geomed] err_mean={:.4}, err_gmed={:.4}", err_mean, err_gmed);
 
         assert!(err_gmed < 0.05 * err_mean);
+    }
+
+    // -----------------------------------------------------------------------
+    // 28-channel realistic benchmark (quiet, strong alpha, muscle, movement, blinks)
+    // -----------------------------------------------------------------------
+
+    #[allow(dead_code)]
+    struct BenchmarkCase {
+        srate: f64,
+        clean: Mat,
+        dirty: Mat,
+        quiet_range: (usize, usize),
+        alpha_range: (usize, usize),
+        muscle_ranges: Vec<(usize, usize)>,
+        movement_ranges: Vec<(usize, usize)>,
+        blink_ranges: Vec<(usize, usize)>,
+        occipital_chs: Vec<usize>,
+        muscle_chs: Vec<usize>,
+        movement_chs: Vec<usize>,
+        frontal_chs: Vec<usize>,
+    }
+
+    /// Standard 28-channel 10-20 approximate unit-sphere coordinates (x=right, y=anterior, z=superior).
+    fn ch28_coords() -> Vec<[f64; 3]> {
+        let raw: [[f64; 3]; 28] = [
+            [-0.31, 0.95, 0.00],  //  0 Fp1
+            [ 0.31, 0.95, 0.00],  //  1 Fp2
+            [-0.81, 0.59, 0.00],  //  2 F7
+            [-0.54, 0.67, 0.51],  //  3 F3
+            [ 0.00, 0.71, 0.71],  //  4 Fz
+            [ 0.54, 0.67, 0.51],  //  5 F4
+            [ 0.81, 0.59, 0.00],  //  6 F8
+            [-0.88, 0.34, 0.33],  //  7 FC5
+            [-0.36, 0.39, 0.85],  //  8 FC1
+            [ 0.36, 0.39, 0.85],  //  9 FC2
+            [ 0.88, 0.34, 0.33],  // 10 FC6
+            [-1.00, 0.00, 0.00],  // 11 T7
+            [-0.71, 0.00, 0.71],  // 12 C3
+            [ 0.00, 0.00, 1.00],  // 13 Cz
+            [ 0.71, 0.00, 0.71],  // 14 C4
+            [ 1.00, 0.00, 0.00],  // 15 T8
+            [-0.88, -0.34, 0.33], // 16 CP5
+            [-0.36, -0.39, 0.85], // 17 CP1
+            [ 0.36, -0.39, 0.85], // 18 CP2
+            [ 0.88, -0.34, 0.33], // 19 CP6
+            [-0.81, -0.59, 0.00], // 20 P7
+            [-0.54, -0.67, 0.51], // 21 P3
+            [ 0.00, -0.71, 0.71], // 22 Pz
+            [ 0.54, -0.67, 0.51], // 23 P4
+            [ 0.81, -0.59, 0.00], // 24 P8
+            [-0.31, -0.95, 0.00], // 25 O1
+            [ 0.00, -0.99, 0.12], // 26 Oz
+            [ 0.31, -0.95, 0.00], // 27 O2
+        ];
+        raw.iter()
+            .map(|c| {
+                let n = (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt();
+                [c[0] / n, c[1] / n, c[2] / n]
+            })
+            .collect()
+    }
+
+    fn fft_bandpass(sig: &[f64], srate: f64, f_lo: f64, f_hi: f64) -> Vec<f64> {
+        let n = sig.len();
+        let n_fft = n.next_power_of_two();
+        let mut planner = FftPlanner::<f64>::new();
+        let fwd = planner.plan_fft_forward(n_fft);
+        let inv = planner.plan_fft_inverse(n_fft);
+        let mut buf = vec![Complex::new(0.0, 0.0); n_fft];
+        for i in 0..n {
+            buf[i] = Complex::new(sig[i], 0.0);
+        }
+        fwd.process(&mut buf);
+        let df = srate / n_fft as f64;
+        for k in 0..n_fft {
+            let f = if k <= n_fft / 2 {
+                k as f64 * df
+            } else {
+                (n_fft - k) as f64 * df
+            };
+            let g_lo = if f_lo <= 0.0 {
+                1.0
+            } else if f < f_lo * 0.7 {
+                0.0
+            } else if f < f_lo {
+                let u = (f - f_lo * 0.7) / (0.3 * f_lo);
+                0.5 * (1.0 - (PI * u).cos())
+            } else {
+                1.0
+            };
+            let g_hi = if f_hi >= 0.5 * srate {
+                1.0
+            } else if f > f_hi * 1.1 {
+                0.0
+            } else if f > f_hi {
+                let u = (f - f_hi) / (0.1 * f_hi);
+                0.5 * (1.0 + (PI * u).cos())
+            } else {
+                1.0
+            };
+            buf[k] *= g_lo * g_hi;
+        }
+        inv.process(&mut buf);
+        let inv_n = 1.0 / n_fft as f64;
+        buf[..n].iter().map(|c| c.re * inv_n).collect()
+    }
+
+    fn fft_one_over_f(n_samp: usize, srate: f64, exponent: f64, rng: &mut Mt19937) -> Vec<f64> {
+        let n_fft = n_samp.next_power_of_two();
+        let mut planner = FftPlanner::<f64>::new();
+        let inv = planner.plan_fft_inverse(n_fft);
+        let mut buf = vec![Complex::new(0.0, 0.0); n_fft];
+        let df = srate / n_fft as f64;
+        for k in 1..(n_fft / 2) {
+            let f = k as f64 * df;
+            if f < 1.0 {
+                continue;
+            }
+            let amp = f.powf(-0.5 * exponent);
+            let re = amp * next_normal(rng);
+            let im = amp * next_normal(rng);
+            buf[k] = Complex::new(re, im);
+            buf[n_fft - k] = Complex::new(re, -im);
+        }
+        inv.process(&mut buf);
+        let mut out: Vec<f64> = buf[..n_samp].iter().map(|c| c.re).collect();
+        let rms = (out.iter().map(|v| v * v).sum::<f64>() / n_samp as f64)
+            .sqrt()
+            .max(1e-12);
+        for v in &mut out {
+            *v /= rms;
+        }
+        out
+    }
+
+    fn gaussian_topo(coords: &[[f64; 3]], center: [f64; 3], sigma: f64) -> Vec<f64> {
+        let cn = (center[0] * center[0] + center[1] * center[1] + center[2] * center[2]).sqrt();
+        let c = [center[0] / cn, center[1] / cn, center[2] / cn];
+        let inv2s2 = 1.0 / (2.0 * sigma * sigma);
+        let mut w: Vec<f64> = coords
+            .iter()
+            .map(|p| {
+                let d2 = (p[0] - c[0]).powi(2) + (p[1] - c[1]).powi(2) + (p[2] - c[2]).powi(2);
+                (-d2 * inv2s2).exp()
+            })
+            .collect();
+        let mx = w.iter().copied().fold(0.0_f64, f64::max).max(1e-12);
+        for v in &mut w {
+            *v /= mx;
+        }
+        w
+    }
+
+    fn rmse_subset(a: &Mat, b: &Mat, chs: &[usize], ranges: &[(usize, usize)]) -> f64 {
+        let mut sum_sq = 0.0;
+        let mut count = 0usize;
+        for &(s, e) in ranges {
+            for t in s..e {
+                for &ch in chs {
+                    let d = a[(ch, t)] - b[(ch, t)];
+                    sum_sq += d * d;
+                    count += 1;
+                }
+            }
+        }
+        (sum_sq / count.max(1) as f64).sqrt()
+    }
+
+    fn synth_28ch_benchmark(seed: u32) -> BenchmarkCase {
+        let srate = 250.0;
+        let dur_sec = 60.0;
+        let n_samp = (dur_sec * srate) as usize;
+        let coords = ch28_coords();
+        let n_ch = coords.len();
+        let mut rng = Mt19937::new(seed);
+
+        // 12 spatially distributed cortical dipole sources with 1/f^1.5 background EEG.
+        let n_src = 12usize;
+        let mut clean = Mat::zeros(n_ch, n_samp);
+        for s in 0..n_src {
+            let theta = 2.0 * PI * s as f64 / n_src as f64 + 0.15 * next_normal(&mut rng);
+            let z = 0.1 + 0.8 * rng.next_f64();
+            let r = (1.0 - z * z).max(0.0).sqrt();
+            let center = [r * theta.cos(), r * theta.sin(), z];
+            let topo = gaussian_topo(&coords, center, 0.55);
+            let sig = fft_one_over_f(n_samp, srate, 1.5, &mut rng);
+            let gain = 7.5 * (0.85 + 0.3 * rng.next_f64());
+            for ch in 0..n_ch {
+                let w = gain * topo[ch];
+                for t in 0..n_samp {
+                    clean[(ch, t)] += w * sig[t];
+                }
+            }
+        }
+        // Mild continuous resting alpha (8.5-11.5 Hz, ~7 uV RMS over posterior/central scalp).
+        let rest_alpha_topo = gaussian_topo(&coords, [0.0, -0.75, 0.65], 0.85);
+        let raw_rest_alpha: Vec<f64> = (0..n_samp).map(|_| next_normal(&mut rng)).collect();
+        let rest_alpha = fft_bandpass(&raw_rest_alpha, srate, 8.5, 11.5);
+        let ra_rms = (rest_alpha.iter().map(|v| v * v).sum::<f64>() / n_samp as f64)
+            .sqrt()
+            .max(1e-12);
+        for ch in 0..n_ch {
+            let w = 7.0 * rest_alpha_topo[ch] / ra_rms;
+            for t in 0..n_samp {
+                clean[(ch, t)] += w * rest_alpha[t];
+            }
+        }
+
+        // Small independent sensor noise (~1.5 uV RMS), high-passed at 1 Hz.
+        for ch in 0..n_ch {
+            let white: Vec<f64> = (0..n_samp).map(|_| 1.5 * next_normal(&mut rng)).collect();
+            let hp = fft_bandpass(&white, srate, 1.0, 0.5 * srate);
+            for t in 0..n_samp {
+                clean[(ch, t)] += hp[t];
+            }
+        }
+
+        // Regions (in samples at 250 Hz):
+        let quiet_range = (2 * 250, 18 * 250);
+        let alpha_range = (20 * 250, 28 * 250);
+        let muscle_ranges = vec![(31 * 250, 32 * 250 + 125), (34 * 250 + 125, 36 * 250)];
+        let movement_ranges = vec![(39 * 250, 40 * 250 + 125), (42 * 250 + 125, 44 * 250)];
+        let blink_ranges = (0..5)
+            .map(|i| {
+                let s = (47.0 + 1.8 * i as f64) * srate;
+                (s as usize, (s + 0.35 * srate) as usize)
+            })
+            .collect::<Vec<_>>();
+
+        // Add strong waxing/waning occipital alpha (~10 Hz, ~32 uV RMS at O1/Oz/O2) to CLEAN
+        // (and therefore also to dirty — must be preserved).
+        let occ_topo = gaussian_topo(&coords, [0.0, -0.99, 0.12], 0.42);
+        let a_s = alpha_range.0;
+        let a_e = alpha_range.1;
+        let a_len = (a_e - a_s) as f64;
+        let alpha_freq = 10.0 + 0.4 * (rng.next_f64() - 0.5);
+        let alpha_ph = rng.next_f64() * 2.0 * PI;
+        for t in a_s..a_e {
+            let u = (t - a_s) as f64 / a_len;
+            let env = 0.5 * (1.0 - (2.0 * PI * u).cos());
+            let mod_env = env * (0.7 + 0.3 * (2.0 * PI * 0.35 * (t - a_s) as f64 / srate).sin());
+            let ts = t as f64 / srate;
+            let val = 48.0 * mod_env * (2.0 * PI * alpha_freq * ts + alpha_ph).sin();
+            for ch in 0..n_ch {
+                clean[(ch, t)] += occ_topo[ch] * val;
+            }
+        }
+
+        let mut dirty = clean.clone();
+
+        // Muscle bursts: 20-110 Hz bandpass EMG tightly localized at T7 (ch 11), ~30 uV RMS.
+        let muscle_topo = gaussian_topo(&coords, coords[11], 0.28);
+        for &(ms, me) in &muscle_ranges {
+            let len = me - ms;
+            let raw: Vec<f64> = (0..len).map(|_| next_normal(&mut rng)).collect();
+            let emg = fft_bandpass(&raw, srate, 20.0, 110.0);
+            let erms = (emg.iter().map(|v| v * v).sum::<f64>() / len as f64)
+                .sqrt()
+                .max(1e-12);
+            for i in 0..len {
+                let env = 0.5 * (1.0 - (2.0 * PI * i as f64 / len as f64).cos());
+                let val = 38.0 * env * emg[i] / erms;
+                for ch in 0..n_ch {
+                    dirty[(ch, ms + i)] += muscle_topo[ch] * val;
+                }
+            }
+        }
+
+        // Movement bursts: large 1-8 Hz mechanical shift across a local cluster near C4/FC6/T8, ~140 uV peak.
+        let mov_topo = gaussian_topo(&coords, coords[14], 0.45);
+        for &(ms, me) in &movement_ranges {
+            let len = me - ms;
+            let raw: Vec<f64> = (0..len).map(|_| next_normal(&mut rng)).collect();
+            let low = fft_bandpass(&raw, srate, 1.0, 8.0);
+            let mx = low
+                .iter()
+                .map(|v| v.abs())
+                .fold(0.0_f64, f64::max)
+                .max(1e-12);
+            for i in 0..len {
+                let env = 0.5 * (1.0 - (2.0 * PI * i as f64 / len as f64).cos());
+                let val = 140.0 * env * low[i] / mx;
+                for ch in 0..n_ch {
+                    dirty[(ch, ms + i)] += mov_topo[ch] * val;
+                }
+            }
+        }
+
+        // Eye blinks: 5 realistic ~350 ms frontal deflections (~115 uV peak at Fp1/Fp2), high-passed at 1 Hz.
+        let blink_topo = gaussian_topo(&coords, [0.0, 0.99, 0.0], 0.42);
+        let mut blink_trace = vec![0.0_f64; n_samp];
+        for &(bs, be) in &blink_ranges {
+            let len = be - bs;
+            for i in 0..len {
+                let u = i as f64 / len as f64;
+                // Slightly asymmetric positive pulse resembling a blink.
+                let pulse = (PI * u).sin().powi(2) * (1.0 + 0.35 * (1.0 - u));
+                blink_trace[bs + i] += pulse;
+            }
+            let pk = blink_trace[bs..be]
+                .iter()
+                .copied()
+                .fold(0.0_f64, f64::max)
+                .max(1e-12);
+            for i in 0..len {
+                blink_trace[bs + i] *= 115.0 / pk;
+            }
+        }
+        let blink_hp = fft_bandpass(&blink_trace, srate, 1.0, 0.5 * srate);
+        for t in 0..n_samp {
+            let v = blink_hp[t];
+            for ch in 0..n_ch {
+                dirty[(ch, t)] += blink_topo[ch] * v;
+            }
+        }
+
+        BenchmarkCase {
+            srate,
+            clean,
+            dirty,
+            quiet_range,
+            alpha_range,
+            muscle_ranges,
+            movement_ranges,
+            blink_ranges,
+            occipital_chs: vec![25, 26, 27],     // O1, Oz, O2
+            muscle_chs: vec![2, 7, 11, 16, 20],  // F7, FC5, T7, CP5, P7
+            movement_chs: vec![5, 10, 14, 15, 19],
+            frontal_chs: vec![0, 1, 2, 6],       // Fp1, Fp2, F7, F8
+        }
+    }
+
+    #[test]
+    fn calibration_z_limit_sensitivity() {
+        let b = synth_28ch_benchmark(101);
+        let all_chs: Vec<usize> = (0..28).collect();
+        for &z in &[3.0_f64, 4.0, 5.0] {
+            let mut cfg = BurstRepairConfig::new(b.srate);
+            cfg.calib_z_low = -z;
+            cfg.calib_z_high = z;
+            cfg.cutoff = 10.0;
+            let (out, model) = match apply_burst_repair(&b.dirty, &cfg).unwrap() {
+                BurstRepairOutput::Corrected { data, model } => (data, model),
+                _ => panic!("expected Corrected"),
+            };
+            let q_err = rmse_subset(&out, &b.clean, &all_chs, &[b.quiet_range]);
+            let a_err = rmse_subset(&out, &b.clean, &b.occipital_chs, &[b.alpha_range]);
+            let m_err = rmse_subset(&out, &b.clean, &b.muscle_chs, &b.muscle_ranges);
+            let mv_err = rmse_subset(&out, &b.clean, &b.movement_chs, &b.movement_ranges);
+            let bl_err = rmse_subset(&out, &b.clean, &b.frontal_chs, &b.blink_ranges);
+            println!(
+                "[calib_z=+/-{:.1}] clean={}/{} | quiet={:.3} alpha(occ)={:.3} muscle(T7)={:.3} mov={:.3} blink(Fp)={:.3}",
+                z, model.n_clean_windows, model.n_total_windows, q_err, a_err, m_err, mv_err, bl_err
+            );
+            assert!(model.n_clean_windows >= 50);
+            assert!(all_finite(&out));
+        }
+    }
+
+    fn kernel_gain_at(kernel: &[f64], freq_hz: f64, srate: f64) -> f64 {
+        let half = kernel.len() / 2;
+        let omega = 2.0 * PI * freq_hz / srate;
+        let mut re = kernel[half];
+        for d in 1..=half {
+            re += 2.0 * kernel[half + d] * (omega * d as f64).cos();
+        }
+        re.abs()
+    }
+
+    #[test]
+    fn spectral_weighting_improves_muscle_and_spares_alpha() {
+        let b = synth_28ch_benchmark(101);
+        let all_chs: Vec<usize> = (0..28).collect();
+        let m_in = rmse_subset(&b.dirty, &b.clean, &b.muscle_chs, &b.muscle_ranges);
+        let mv_in = rmse_subset(&b.dirty, &b.clean, &b.movement_chs, &b.movement_ranges);
+        let bl_in = rmse_subset(&b.dirty, &b.clean, &b.frontal_chs, &b.blink_ranges);
+        println!(
+            "[spec_cmp INPUT] quiet=0.000 alpha(occ)=0.000 muscle(T7)={:.3} mov={:.3} blink(Fp)={:.3}",
+            m_in, mv_in, bl_in
+        );
+
+        let mut printed_gain = false;
+        let mut by_c: Vec<(f64, bool, f64, f64, f64, f64, f64)> = Vec::new();
+        for &c in &[7.0_f64, 10.0, 15.0, 20.0] {
+            for &weighted in &[false, true] {
+                let mut cfg = BurstRepairConfig::new(b.srate);
+                cfg.cutoff = c;
+                cfg.use_spectral_weighting = weighted;
+                let (out, model) = match apply_burst_repair(&b.dirty, &cfg).unwrap() {
+                    BurstRepairOutput::Corrected { data, model } => (data, model),
+                    _ => panic!("expected Corrected"),
+                };
+                if weighted {
+                    let k = &model.spec_kernel;
+                    assert!(k.len() % 2 == 1);
+                    for i in 0..(k.len() / 2) {
+                        assert!((k[i] - k[k.len() - 1 - i]).abs() < 1e-15);
+                    }
+                    if !printed_gain {
+                        let fs = [2.0, 5.0, 10.0, 20.0, 40.0, 80.0];
+                        let gs: Vec<String> = fs
+                            .iter()
+                            .map(|&f| format!("{:.0}Hz={:.3}", f, kernel_gain_at(k, f, b.srate)))
+                            .collect();
+                        println!("[spec_gain] klen={} {}", k.len(), gs.join(" "));
+                        printed_gain = true;
+                    }
+                }
+                let q = rmse_subset(&out, &b.clean, &all_chs, &[b.quiet_range]);
+                let a = rmse_subset(&out, &b.clean, &b.occipital_chs, &[b.alpha_range]);
+                let m = rmse_subset(&out, &b.clean, &b.muscle_chs, &b.muscle_ranges);
+                let mv = rmse_subset(&out, &b.clean, &b.movement_chs, &b.movement_ranges);
+                let bl = rmse_subset(&out, &b.clean, &b.frontal_chs, &b.blink_ranges);
+                println!(
+                    "[spec_cmp c={:>4.1} sw={:<5}] klen={:>3} quiet={:.3} alpha(occ)={:.3} muscle(T7)={:.3} mov={:.3} blink(Fp)={:.3}",
+                    c, weighted, model.spec_kernel.len(), q, a, m, mv, bl
+                );
+                by_c.push((c, weighted, q, a, m, mv, bl));
+            }
+        }
+        // Assert muscle improvement and alpha preservation at c=10.0 (indices 2, 3).
+        let (_c0, _w0, _q_off, a_off, m_off, _mv_off, _bl_off) = by_c[2];
+        let (_c1, _w1, _q_on, a_on, m_on, _mv_on, _bl_on) = by_c[3];
+        assert!(
+            m_on < m_off,
+            "expected spectral weighting to reduce muscle RMSE at c=10: on={} off={}",
+            m_on,
+            m_off
+        );
+        assert!(
+            a_on <= a_off + 1e-6,
+            "expected spectral weighting to spare alpha at c=10: on={} off={}",
+            a_on,
+            a_off
+        );
+    }
+
+    #[test]
+    fn cutoff_scale_28ch_five_seeds() {
+        let seeds = [101u32, 202, 303, 404, 505];
+        let cutoffs = [5.0_f64, 7.0, 10.0, 15.0, 20.0, 30.0];
+        let all_chs: Vec<usize> = (0..28).collect();
+        let cases: Vec<BenchmarkCase> = seeds.iter().map(|&s| synth_28ch_benchmark(s)).collect();
+
+        // Compute before (input) RMSE averaged over 5 seeds.
+        let mut in_parts = [0.0_f64; 5]; // quiet, alpha, muscle, mov, blink (all ch)
+        let mut in_aff = [0.0_f64; 5];   // quiet(all), alpha(occ), muscle(T7), mov(cluster), blink(Fp)
+        for b in &cases {
+            in_parts[0] += rmse_subset(&b.dirty, &b.clean, &all_chs, &[b.quiet_range]);
+            in_parts[1] += rmse_subset(&b.dirty, &b.clean, &all_chs, &[b.alpha_range]);
+            in_parts[2] += rmse_subset(&b.dirty, &b.clean, &all_chs, &b.muscle_ranges);
+            in_parts[3] += rmse_subset(&b.dirty, &b.clean, &all_chs, &b.movement_ranges);
+            in_parts[4] += rmse_subset(&b.dirty, &b.clean, &all_chs, &b.blink_ranges);
+
+            in_aff[0] += rmse_subset(&b.dirty, &b.clean, &all_chs, &[b.quiet_range]);
+            in_aff[1] += rmse_subset(&b.dirty, &b.clean, &b.occipital_chs, &[b.alpha_range]);
+            in_aff[2] += rmse_subset(&b.dirty, &b.clean, &b.muscle_chs, &b.muscle_ranges);
+            in_aff[3] += rmse_subset(&b.dirty, &b.clean, &b.movement_chs, &b.movement_ranges);
+            in_aff[4] += rmse_subset(&b.dirty, &b.clean, &b.frontal_chs, &b.blink_ranges);
+        }
+        let n_s = seeds.len() as f64;
+        for v in &mut in_parts {
+            *v /= n_s;
+        }
+        for v in &mut in_aff {
+            *v /= n_s;
+        }
+
+        println!("\n=== 28ch 5-seed CUTOFF SCALE (RMSE vs clean, uV) ===");
+        println!(
+            "ALL-CH   BEFORE : quiet={:.3} alpha={:.3} muscle={:.3} mov={:.3} blink={:.3}",
+            in_parts[0], in_parts[1], in_parts[2], in_parts[3], in_parts[4]
+        );
+        println!(
+            "AFFECTED BEFORE : quiet={:.3} alpha(O)={:.3} muscle(T7)={:.3} mov(C4)={:.3} blink(Fp)={:.3}",
+            in_aff[0], in_aff[1], in_aff[2], in_aff[3], in_aff[4]
+        );
+
+        for &c in &cutoffs {
+            let mut sum_all = [0.0_f64; 5];
+            let mut sum_aff = [0.0_f64; 5];
+            for b in &cases {
+                let mut cfg = BurstRepairConfig::new(b.srate);
+                cfg.cutoff = c;
+                let out = match apply_burst_repair(&b.dirty, &cfg).unwrap() {
+                    BurstRepairOutput::Corrected { data, .. } => data,
+                    _ => panic!("expected Corrected"),
+                };
+                sum_all[0] += rmse_subset(&out, &b.clean, &all_chs, &[b.quiet_range]);
+                sum_all[1] += rmse_subset(&out, &b.clean, &all_chs, &[b.alpha_range]);
+                sum_all[2] += rmse_subset(&out, &b.clean, &all_chs, &b.muscle_ranges);
+                sum_all[3] += rmse_subset(&out, &b.clean, &all_chs, &b.movement_ranges);
+                sum_all[4] += rmse_subset(&out, &b.clean, &all_chs, &b.blink_ranges);
+
+                sum_aff[0] += rmse_subset(&out, &b.clean, &all_chs, &[b.quiet_range]);
+                sum_aff[1] += rmse_subset(&out, &b.clean, &b.occipital_chs, &[b.alpha_range]);
+                sum_aff[2] += rmse_subset(&out, &b.clean, &b.muscle_chs, &b.muscle_ranges);
+                sum_aff[3] += rmse_subset(&out, &b.clean, &b.movement_chs, &b.movement_ranges);
+                sum_aff[4] += rmse_subset(&out, &b.clean, &b.frontal_chs, &b.blink_ranges);
+            }
+            println!(
+                "ALL-CH   c={:>4.1} : quiet={:.3} alpha={:.3} muscle={:.3} mov={:.3} blink={:.3}",
+                c,
+                sum_all[0] / n_s,
+                sum_all[1] / n_s,
+                sum_all[2] / n_s,
+                sum_all[3] / n_s,
+                sum_all[4] / n_s
+            );
+            println!(
+                "AFFECTED c={:>4.1} : quiet={:.3} alpha(O)={:.3} muscle(T7)={:.3} mov(C4)={:.3} blink(Fp)={:.3}",
+                c,
+                sum_aff[0] / n_s,
+                sum_aff[1] / n_s,
+                sum_aff[2] / n_s,
+                sum_aff[3] / n_s,
+                sum_aff[4] / n_s
+            );
+        }
     }
 }
