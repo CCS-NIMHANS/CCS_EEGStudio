@@ -1119,7 +1119,7 @@ Future<void> writeFeatureReport({
             if (rawImage != null)
               _note(
                 'Raw input includes artifacts and may use a different reference. '
-                'This is a visual comparison of the full pipeline, not GEDAI alone.',
+                'This is a visual comparison of the full preprocessing pipeline.',
               ),
             pw.SizedBox(height: 8),
             pw.Row(

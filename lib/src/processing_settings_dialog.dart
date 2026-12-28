@@ -378,7 +378,7 @@ Future<bool> showProcessingSettings(
                               'Comma-separated. These channels must be included among EEG channels.',
                         ),
                       const Text(
-                        'GEDAI still uses its internal full-rank pseudo-average reference. The chosen output reference is applied after cleaning.',
+                        'The chosen output reference is applied after cleaning.',
                       ),
                     ],
                   ),
