@@ -3,6 +3,7 @@
 pub mod autoremove;
 pub mod blink;
 pub mod bss_cca;
+pub mod burst_repair;
 pub mod butter;
 pub mod cli;
 pub mod iclabel;
