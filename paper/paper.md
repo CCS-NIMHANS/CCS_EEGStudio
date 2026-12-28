@@ -103,6 +103,7 @@ CCS EEG Studio is structured into three integrated tiers:
 
 ### 1. Preprocessing and artifact mitigation
 - **Bad-channel detection:** Windowed robust MAD, high-frequency noise ratio, and spatial correlation testing for noisy electrodes.
+- **Standard ASR:** Standard ASR, our own implementation from Mullen et al. 2015, Blum et al. 2019 and Miyakoshi 2023 (clean-room Euclidean subspace reconstruction with `correct` and `reject` modes; does not claim parity with EEGLAB).
 - **Muscle cleaning:** Lagged-signal BSS-CCA for high-frequency electromyographic artifact reduction.
 - **ICA & Neural Classification:** Fast preconditioned Picard ICA [@ablin2018] and extended Infomax [@bell1995], paired with a native Rust port of the ICLabel deep neural network [@piontonachini2019] for automated muscle, eye, line noise, and channel artifact labeling.
 - **Current Source Density (CSD):** Spherical spline surface Laplacian interpolation [@perrin1989] eliminating reference electrode bias.

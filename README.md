@@ -242,7 +242,7 @@ See [CHANGELOG.md](CHANGELOG.md) for full release notes and previous versions.
 
 ```mermaid
 flowchart LR
-  A["Open Recording<br/>EDF/EDF+, FIF, SET, VHDR,<br/>MAT, XDF, ORB, CCSEEG"] --> B["Channel Setup & Preprocess<br/>10-20 Montage, Filter, Bad Ch,<br/>ICA, Muscle (BSS-CCA)"]
+  A["Open Recording<br/>EDF/EDF+, FIF, SET, VHDR,<br/>MAT, XDF, ORB, CCSEEG"] --> B["Channel Setup & Preprocess<br/>10-20 Montage, Filter, Bad Ch,<br/>ICA, Muscle (BSS-CCA), ASR"]
   B --> C1["Continuous EEG<br/>Source Space · Features ·<br/>Plots & State Dynamics"]
   B --> C2["Epochs & ERP Suite<br/>Protocol Shades · ERPimage ·<br/>Butterfly+GFP · ERSP/ITC · rERP/ML"]
   B --> C3["Batch Pipeline<br/>Multi-file Stages 1-4 ·<br/>Live Progress · Group Stats"]
@@ -331,6 +331,7 @@ iscc windows\installer.iss                         # Windows (Inno Setup .exe)
 | **Preprocessing** | Infomax ICA / `runica` | Bell & Sejnowski (1995), [doi:10.1162/neco.1995.7.6.1129](https://doi.org/10.1162/neco.1995.7.6.1129); [EEGLAB](https://github.com/sccn/eeglab) | Native `runica`/`pop_runica` port; fixed seed; two-stage CCS component selection. |
 | **Preprocessing** | Picard | Ablin, Cardoso & Gramfort (2018), [doi:10.1109/TSP.2018.2844203](https://doi.org/10.1109/TSP.2018.2844203); [code](https://github.com/mind-inria/picard) | Native port of `python-picard` 0.8 (extended & orthogonal). |
 | **Preprocessing** | ICLabel | Pion-Tonachini et al. (2019), [doi:10.1016/j.neuroimage.2019.05.026](https://doi.org/10.1016/j.neuroimage.2019.05.026); [ICLabel](https://github.com/sccn/ICLabel) | Default network; dynamic class thresholds; recognized 10–05 scalp positions. |
+| **Preprocessing** | Standard ASR | Mullen et al. (2015), [doi:10.1109/TBME.2015.2481482](https://doi.org/10.1109/TBME.2015.2481482); Blum et al. (2019), [doi:10.3389/fnhum.2019.00141](https://doi.org/10.3389/fnhum.2019.00141); Miyakoshi (2023), *SLEEP* 46(12):zsad241 | Standard ASR, our own implementation from Mullen et al. 2015, Blum et al. 2019 and Miyakoshi 2023 (`correct` & `reject`; default cutoff `10`, ≈ 20 in EEGLAB). |
 | **Preprocessing** | BSS-CCA | De Clercq et al. (2006), [doi:10.1109/TBME.2006.879459](https://doi.org/10.1109/TBME.2006.879459) | Lagged-signal CCA muscle cleaning with configurable count or `rho` threshold. |
 | **Spectral & IAF** | Welch & Multitaper PSD | Welch (1967), [doi:10.1109/TAU.1967.1161901](https://doi.org/10.1109/TAU.1967.1161901); Thomson (1982), [doi:10.1109/PROC.1982.12433](https://doi.org/10.1109/PROC.1982.12433) | 1–40 Hz density integration; DPSS adaptive multitaper (`NW = 3`). |
 | **Spectral & IAF** | Individual Alpha Frequency (`IAF_Hz`, Individual Bands) | Klimesch (1999), [doi:10.1016/S0165-0173(98)00056-3](https://doi.org/10.1016/S0165-0173(98)00056-3); Corcoran et al. (2018), [doi:10.1111/psyp.13064](https://doi.org/10.1111/psyp.13064) | Savitzky–Golay smoothed Welch PSD + 1/f subtraction (`PAF`/`CoG`); Klimesch `[IAF-6, IAF-2]` & `[IAF-2, IAF+2]` relative power. |

@@ -96,6 +96,7 @@ class MethodologyReport {
         '${config.badChannels || config.manualBadChannels.isNotEmpty ? "Bad channels were identified via automated flatline, log-variance, and spatial-correlation checks${config.manualBadChannels.isNotEmpty ? " alongside manual exclusions (${config.manualBadChannels.join(", ")})" : ""}${config.interpolate ? " and spherically interpolated" : ""}. " : ""}'
         '${config.icaMethod != "none" ? "Independent Component Analysis (${config.icaMethod}) with ICLabel-style artifact classification removed ocular/artifact components. " : ""}'
         '${config.muscleMethod == "bss_cca" ? "BSS-CCA muscle cleaning suppressed low-autocorrelation artifact sources. " : ""}'
+        '${config.asrMode != "off" ? "Burst artifacts were handled using standard ASR (${config.asrMode}, cutoff ${config.asrRepairCutoff.toStringAsFixed(1)}, our own implementation from Mullen et al. 2015, Blum et al. 2019 and Miyakoshi 2023). " : ""}'
         '${config.referenceMode != "none" ? "Data were re-referenced (${config.referenceMode}). " : ""}'
         '${config.sourceLocalization ? "Source-space ROI time series were estimated using ${config.sourceMethod.toUpperCase()} (SNR=${config.sourceSnr}). " : ""}'
         'Features were extracted in ${config.epochSeconds} s epochs (${config.epochOverlapSeconds} s overlap)${config.psd ? ", including Welch/multitaper PSD, Individual Alpha Frequency (IAF), Individual Alpha/Theta power, and Alpha/Theta frequency sliding" : ""}'

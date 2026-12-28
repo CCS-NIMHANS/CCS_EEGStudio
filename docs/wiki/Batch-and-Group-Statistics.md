@@ -21,7 +21,7 @@ flowchart LR
 
 ## Key Batch & Server Capabilities
 
-- **Direct Step Toggles:** In **Stage 1: Preprocessing**, each step card (`Resample`, `Bandpass + notch`, `Detect bad channels`, `ICA`, `Muscle`, `Interpolate`, `Re-reference`) has a direct **Checkbox + Switch** (`Included` / `Skipped`) on its header.
+- **Direct Step Toggles:** In **Stage 1: Preprocessing**, each step card (`Resample`, `Bandpass + notch`, `Detect bad channels`, `ICA`, `Muscle`, `ASR`, `Interpolate`, `Re-reference`) has a direct **Checkbox + Switch** (`Included` / `Skipped`) on its header.
 - **Channel Numbers, Mixed Counts & Unified Batch CSVs:** **Interactive Montage & Channel Mapping** automatically detects mixed channel counts across queued files, supports positional/numeric channel labels (`1`, `Ch1`, `EEG 1`), and harmonizes varying channel/feature column headers cleanly in `Batch_features.csv`.
 - **Standalone Group Statistics (LMM / GLM):** Runs natively via `ccs-eeg-engine` with zero external Python requirements, supporting composable factor grouping (`Factors & Groups…`), custom factor-level ordering, **Contrast scope** (`All factors` vs focused factor), and **Multiple ERP differences** (`+ Add difference`).
 - **Publication Parameter Logs & Methodology Reports:** Every single-file and batch run writes `preprocessing_parameters.json`, `feature_parameters.json`, `analysis_parameters_log.md`, and `batch_methodology_and_results_report.md` directly into the output directory.

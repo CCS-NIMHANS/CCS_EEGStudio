@@ -6,8 +6,8 @@ separate file-loading tabs. The advanced ERP workbench and Batch Workspace
 remain available for measurements, models, group analysis and saved results.
 
 1. Apply preprocessing bars while inspecting the waveform. **Finalise** writes
-   the displayed samples as an analysis copy. It does not repeat filtering or
-   ICA. New configured runs use the same intermediate-stage cache.
+   the displayed samples as an analysis copy. It does not repeat filtering,
+   ICA or standard ASR. New configured runs use the same intermediate-stage cache.
    An unapplied settings edit is not part of the displayed signal.
 2. The following modules use that saved analysis copy. If applied processing
    changes, the app asks for a new finalisation before downstream analysis.

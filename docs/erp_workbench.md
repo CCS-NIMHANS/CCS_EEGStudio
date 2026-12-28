@@ -45,7 +45,7 @@ N2pc/LRP average trials after aligning physical stimulus/response sides. Display
 
 In Preprocess, choose **Event-based trials (ERP)** before cleaning settings. Select detected marker chips or **Add labeled group…** to combine codes under a name such as Correct response. Groups can be renamed, reassigned or removed; a code belongs to at most one named group. Trial labels carry group names while original marker codes/times remain in annotations. The direct waveform **Epoch Events** dialog offers the same grouping editor. Normal marker selection needs no regex; regex is retained under Advanced marker matching. Exact normalized code matching prevents selecting 112 when 12 was intended.
 
-Event trials are cut after filtering; fixed-window epoching is disabled for that path. For continuous work, choose whether to save fixed-length windows and set their length/overlap together. Existing segmented files retain their trial boundaries. ICA and BSS-CCA muscle cleaning currently require continuous input and are skipped in the event-trial path; the UI identifies this limitation.
+Event trials are cut after filtering; fixed-window epoching is disabled for that path. For continuous work, choose whether to save fixed-length windows and set their length/overlap together. Existing segmented files retain their trial boundaries. ICA, BSS-CCA muscle cleaning and ASR `reject` currently require continuous input (ASR `correct` repairs saved trials independently without bridging them).
 
 The waveform toolbar starts compact: Controls expands the full menu, Overview and Event labels toggle independently, and the header focus button hides auxiliary panels then restores their previous state. Navigation position survives collapsing. Marker lanes grow only to the rows needed.
 

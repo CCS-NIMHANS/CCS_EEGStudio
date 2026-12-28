@@ -466,7 +466,7 @@ class _FeatureHomeState extends State<FeatureHome>
 
   /// Pipeline order of the interactive steps (applied in this order by the engine).
   static const List<String> _stepOrder = [
-    'resample', 'filter', 'badchannels', 'ica', 'muscle', 'interpolate', 'reference',
+    'resample', 'filter', 'badchannels', 'ica', 'muscle', 'asr', 'interpolate', 'reference',
   ];
 
   /// Applies the exact set of ticked steps in one engine run (cached steps are reused).
@@ -861,6 +861,7 @@ class _FeatureHomeState extends State<FeatureHome>
     'badchannels' => _cfg.badChannels,
     'ica' => _cfg.icaMethod != 'none',
     'muscle' => _cfg.muscleMethod != 'none',
+    'asr' => _cfg.asrMode != 'off' && _cfg.asrMode != 'none',
     'interpolate' => _cfg.interpolate,
     'reference' => _cfg.referenceMode != 'none',
     _ => false,
@@ -879,6 +880,8 @@ class _FeatureHomeState extends State<FeatureHome>
           _cfg.icaMethod = enabled ? 'runica' : 'none';
         case 'muscle':
           _cfg.muscleMethod = enabled ? 'bss_cca' : 'none';
+        case 'asr':
+          _cfg.asrMode = enabled ? 'correct' : 'off';
         case 'interpolate':
           _cfg.interpolate = enabled;
         case 'reference':
@@ -1372,15 +1375,20 @@ class _FeatureHomeState extends State<FeatureHome>
       });
       await _cfg.saveDefaultPipeline();
       _log('Loaded preprocessing pipeline from ${_shortName(path)}');
-      if (_cfg.removedMethodsWarning case final warning?) {
-        _log('⚠ $warning');
+      final notices = <String>[
+        ?_cfg.removedMethodsWarning,
+        ?_cfg.asrMigrationNote,
+      ];
+      for (final msg in notices) {
+        _log('⚠ $msg');
       }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              _cfg.removedMethodsWarning ??
-                  'Loaded protocol: ${_shortName(path)}',
+              notices.isNotEmpty
+                  ? notices.join(' ')
+                  : 'Loaded protocol: ${_shortName(path)}',
             ),
           ),
         );
@@ -6742,6 +6750,7 @@ class _FeatureHomeState extends State<FeatureHome>
                             ..interpolate = true
                             ..referenceMode = 'average'
                             ..icaMethod = 'none'
+                            ..asrMode = 'off'
                             ..muscleMethod = 'none';
                           _stepSelection
                             ..clear()
@@ -6756,8 +6765,8 @@ class _FeatureHomeState extends State<FeatureHome>
                 ),
                 ActionChip(
                   visualDensity: VisualDensity.compact,
-                  label: const Text('Full (ICA)', style: TextStyle(fontSize: 11)),
-                  tooltip: 'Standard 5 steps + ICA',
+                  label: const Text('Full (ICA+ASR)', style: TextStyle(fontSize: 11)),
+                  tooltip: 'Standard 5 steps + ICA + standard ASR',
                   onPressed: _running
                       ? null
                       : () => setState(() {
@@ -6768,6 +6777,7 @@ class _FeatureHomeState extends State<FeatureHome>
                             ..interpolate = true
                             ..referenceMode = 'average'
                             ..icaMethod = 'runica'
+                            ..asrMode = 'correct'
                             ..muscleMethod = 'none';
                           _stepSelection
                             ..clear()
@@ -6776,6 +6786,7 @@ class _FeatureHomeState extends State<FeatureHome>
                               'filter',
                               'badchannels',
                               'ica',
+                              'asr',
                               'interpolate',
                               'reference',
                             ]);
@@ -7126,6 +7137,11 @@ class _FeatureHomeState extends State<FeatureHome>
               'Eye/ECG ICA followed by general artifact ICA. Component maps, traces and ICLabel scores are retained for review.',
               section: 'ICA',
             ),
+            _check(
+              'ASR on ICA fit copy only',
+              _cfg.icaFitAsr,
+              (v) => _cfg.icaFitAsr = v,
+            ),
             DropdownButtonFormField<double>(
               key: ValueKey('eye-floor-${_cfg.icaBlinkThresholdFloor}'),
               initialValue: _cfg.icaBlinkThresholdFloor,
@@ -7212,6 +7228,31 @@ class _FeatureHomeState extends State<FeatureHome>
               (v) => _cfg.muscleMethod = v,
               'Additional muscle artifact cleaning via BSS-CCA.',
               section: 'Muscle',
+            ),
+          ],
+        ),
+        _previewStep(
+          'asr',
+          'ASR on output',
+          _cfg.asrMode == 'off'
+              ? 'Off'
+              : '${_cfg.asrMode} (cutoff ${_cfg.asrRepairCutoff.toStringAsFixed(1)})',
+          {
+            'asr_mode': _cfg.asrMode == 'off' ? 'correct' : _cfg.asrMode,
+            'asr_repair_cutoff': _cfg.asrRepairCutoff,
+          },
+          [
+            _compactCleaner(
+              'ASR on output',
+              _cfg.asrMode,
+              const [
+                ('off', 'Off'),
+                ('correct', 'Reconstruct bursts'),
+                ('reject', 'Remove burst samples'),
+              ],
+              (v) => _cfg.asrMode = v,
+              'Lower removes more. 10 is about the same as 20 in EEGLAB. Reject mode drops burst samples and changes the time axis; reconstruct preserves it.',
+              section: 'ASR',
             ),
           ],
         ),

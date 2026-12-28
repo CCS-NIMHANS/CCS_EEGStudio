@@ -41,8 +41,9 @@ flowchart TD
 | **Detect Bad Channels** | Flatline, correlation & line-noise check | Feeds bad-channel list to interpolation |
 | **ICA / ICLabel** | Automated ocular/muscle component rejection | Respects epoch boundaries when run on epoched data |
 | **Muscle Cleaning** | BSS-CCA lagged-signal muscle artifact reduction | Optional EMG cleaning |
+| **ASR (standard)** | Standard ASR, our own implementation from Mullen et al. 2015, Blum et al. 2019 and Miyakoshi 2023 | `correct` or `reject`; default cutoff `10` (≈ 20 in EEGLAB) |
 | **Interpolate (Surround-Aware)** | Spherical spline repair with 3D surround-support check | Configurable `min neighbors`, `max angle`, `max gap`; safely skips unsupported edge channels |
-| **Re-reference** | Average (default) / Linked-ear / Custom ref | Default `Standard (5)` preset applies Resample, Filter, Bad Ch, Interpolate, Reference; also offers `Full (ICA)` |
+| **Re-reference** | Average (default) / Linked-ear / Custom ref | Default `Standard (5)` preset applies Resample, Filter, Bad Ch, Interpolate, Reference; also offers `Full (ICA+ASR)` |
 
 > **Tip:** Click **Apply selected & finalise…** to lock the exact displayed waveform for downstream **Source Space**, **Feature Extraction**, or **Epochs & ERP** without re-running cleaning. The **Workflow Modules** strip retains green completion checkmarks across module switches, and parameter logs (`preprocessing_parameters.json`, `analysis_parameters_log.md`) are saved automatically alongside finalized outputs.
 
@@ -72,6 +73,7 @@ flowchart TD
 | **Infomax ICA (`runica`)** | Bell & Sejnowski (1995), [doi:10.1162/neco.1995.7.6.1129](https://doi.org/10.1162/neco.1995.7.6.1129); Delorme & Makeig (2004), [doi:10.1016/j.jneumeth.2003.10.009](https://doi.org/10.1016/j.jneumeth.2003.10.009) |
 | **Picard** | Ablin, Cardoso & Gramfort (2018), *IEEE Trans. Signal Process.* 66(15), [doi:10.1109/TSP.2018.2844203](https://doi.org/10.1109/TSP.2018.2844203) |
 | **ICLabel** | Pion-Tonachini et al. (2019), *NeuroImage* 198:181–197, [doi:10.1016/j.neuroimage.2019.05.026](https://doi.org/10.1016/j.neuroimage.2019.05.026) |
+| **Standard ASR** | Mullen et al. (2015), [doi:10.1109/TBME.2015.2481482](https://doi.org/10.1109/TBME.2015.2481482); Blum et al. (2019), [doi:10.3389/fnhum.2019.00141](https://doi.org/10.3389/fnhum.2019.00141); Miyakoshi (2023), *SLEEP* 46(12):zsad241 (own implementation) |
 | **BSS-CCA** | De Clercq et al. (2006), [doi:10.1109/TBME.2006.879459](https://doi.org/10.1109/TBME.2006.879459) |
 | **MNE / dSPM / sLORETA / LCMV** | Hämäläinen & Ilmoniemi (1994); Dale et al. (2000); Pascual-Marqui (2002); Van Veen et al. (1997) |
 | **XPIKAN (3-Shell Physics-Informed KAN)** | Fokas, Aghaei & Hashemzadeh (2026), [XPIKAN Forward EEG](https://github.com/alirezaafzalaghaei/xpikan-forward-eeg); Liu et al. (2024), [arXiv:2404.19756](https://arxiv.org/abs/2404.19756); Jagtap & Karniadakis (2020), [doi:10.4208/cicp.OA-2020-0164](https://doi.org/10.4208/cicp.OA-2020-0164) |

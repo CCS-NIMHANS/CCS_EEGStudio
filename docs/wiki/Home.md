@@ -11,7 +11,7 @@ A visual, step-by-step guide to **CCS EEG Studio** (`v1.2.66`, light clinical de
 ```mermaid
 flowchart LR
   A["1. Open Recording<br/>EDF/EDF+, FIF, SET, VHDR,<br/>MAT, XDF, ORB, CCSEEG"] --> B["2. Channel Setup & Montage<br/>Map 10-20/10-05 & remove<br/>non-EEG/aux channels"]
-  B --> C["3. Preprocess<br/>Filter, Bad Ch, ICA/ICLabel,<br/>Muscle (BSS-CCA), Re-ref"]
+  B --> C["3. Preprocess<br/>Filter, Bad Ch, ICA/ICLabel,<br/>Muscle (BSS-CCA), ASR, Re-ref"]
   C --> D1["Continuous EEG Workflow<br/>Source Space -> Features -> Plots & State Dynamics"]
   C --> D2["Epochs & ERP Workflow<br/>Protocol Shades -> Trial Review -> ERP/ERSP/rERP/ML"]
   C --> D3["Batch Workspace<br/>Multi-file Stages 1-4 + Progress"]

@@ -925,6 +925,13 @@ Future<void> writeFeatureReport({
             : '',
       ),
       (
+        'ASR (standard)',
+        p.asrMode != 'off',
+        p.asrMode != 'off'
+            ? '${p.asrMode}, cutoff ${p.asrRepairCutoff.toStringAsFixed(1)} (standard ASR, our own implementation from Mullen et al. 2015, Blum et al. 2019 and Miyakoshi 2023)'
+            : '',
+      ),
+      (
         'Muscle cleaner',
         p.muscleMethod != 'none',
         p.muscleMethod != 'none' ? p.muscleMethod : '',

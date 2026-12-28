@@ -1,12 +1,16 @@
 //! High-level, in-memory cleaning API used by the CCS EEG Studio engine: blink-locked ICA stage + general ICA stage
-//! (`runica` or Picard, ICLabel selection) with optional robust-amplitude window exclusion on the ICA fit copy,
-//! plus BSS-CCA muscle cleaning.
+//! (`runica` or Picard, ICLabel selection) with optional standard ASR reject screening on the ICA fit copy,
+//! BSS-CCA muscle cleaning, and standalone standard ASR burst repair (`burst_repair.rs`).
 //!
 //! All data are `channels x samples` in microvolts.  The caller supplies the 1 Hz high-passed copy of the data
-//! (`hp`) the ICA is fitted on.
+//! (`hp`) that ICA and ASR operate on.
 
 use crate::autoremove::pop_subcomp;
 use crate::blink::eyeblink_detection;
+use crate::burst_repair::{
+    apply_burst_repair, apply_burst_repair_trials, BurstMode, BurstRepairConfig, BurstRepairOutput,
+    TrialBurstRepairOutput,
+};
 use crate::iclabel::{ChanLoc, Eeg};
 use crate::linalg::*;
 use crate::pipeline::{ica1_blink_ecg, ica2_other, Ica1Opts, Ica2Opts, IcaMethod};
@@ -29,10 +33,10 @@ pub struct StudioIcaOpts {
     pub other_threshold: Vec<f64>,
     pub maxcomp2rem: f64,
     pub maxsig2rem: f64,
-    /// Exclude 1 s fit-data windows whose per-channel robust amplitude (median & MAD) is far above the rest.
-    pub fit_exclude_high_amp: bool,
-    /// MAD z-score threshold for excluding high-amplitude 1 s ICA fit windows.
-    pub fit_mad_z: f64,
+    /// Apply standard ASR reject screening on the 1 Hz ICA fit copy only (default on).
+    pub fit_repair: bool,
+    /// Cutoff for standard ASR on the ICA fit copy (default 7.5; 7.5 ≈ 15 in EEGLAB).
+    pub fit_repair_cutoff: f64,
     pub seed: u32,
     /// Trial length; temporal operations never bridge adjacent trials.
     pub epoch_samples: Option<usize>,
@@ -53,8 +57,8 @@ impl Default for StudioIcaOpts {
             other_threshold: vec![0.99, 0.60],
             maxcomp2rem: 0.1,
             maxsig2rem: 0.3,
-            fit_exclude_high_amp: true,
-            fit_mad_z: 5.0,
+            fit_repair: true,
+            fit_repair_cutoff: 7.5,
             seed: 1,
             epoch_samples: None,
         }
@@ -204,119 +208,186 @@ fn blink_epochs(hp: &Mat, events_1based: &[usize], srate: f64, nepochs: usize, e
     (out, pnts, take)
 }
 
-/// Exclude non-overlapping 1 s windows of the ICA fit data whose robust amplitude
-/// (per-channel median and MAD across windows) is far above the rest.
-/// Windows never cross `epoch_samples` trial boundaries.
-/// Returns `(filtered_fit_data, excluded_windows, total_windows)`.
-pub fn exclude_high_amplitude_fit_windows(
+fn split_trials_mat(m: &Mat, epoch_samples: usize) -> Vec<Mat> {
+    let n_ch = m.nrows();
+    let total = m.ncols();
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    while start < total {
+        let len = (total - start).min(epoch_samples);
+        out.push(Mat::from_fn(n_ch, len, |r, c| m[(r, start + c)]));
+        start += len;
+    }
+    out
+}
+
+fn concat_trials_mat(trials: &[Mat]) -> Mat {
+    let n_ch = trials.first().map(Mat::nrows).unwrap_or(0);
+    let total: usize = trials.iter().map(Mat::ncols).sum();
+    let mut out = Mat::zeros(n_ch, total);
+    let mut col = 0usize;
+    for tr in trials {
+        for c in 0..tr.ncols() {
+            for r in 0..n_ch {
+                out[(r, col + c)] = tr[(r, c)];
+            }
+        }
+        col += tr.ncols();
+    }
+    out
+}
+
+fn reject_mask_for_fit(
     hpm: &Mat,
     srate: f64,
+    cutoff: f64,
     epoch_samples: Option<usize>,
-    z_thresh: f64,
-) -> (Mat, usize, usize) {
-    let n_ch = hpm.nrows();
-    let n_samp = hpm.ncols();
-    let win = (srate.round() as usize).max(1);
-    if n_ch == 0 || n_samp < win * 4 || !z_thresh.is_finite() || z_thresh <= 0.0 {
-        return (hpm.clone(), 0, 0);
-    }
-
-    // Collect non-overlapping 1 s window ranges without crossing trial boundaries.
-    let mut windows: Vec<(usize, usize)> = Vec::new();
-    let trial_len = epoch_samples.unwrap_or(n_samp).max(1);
-    let mut t0 = 0usize;
-    while t0 < n_samp {
-        let trial_end = (t0 + trial_len).min(n_samp);
-        let mut s = t0;
-        while s + win <= trial_end {
-            windows.push((s, s + win));
-            s += win;
-        }
-        t0 = trial_end;
-    }
-    let n_win = windows.len();
-    if n_win < 4 {
-        return (hpm.clone(), 0, n_win);
-    }
-
-    fn median_of(vals: &mut [f64]) -> f64 {
-        vals.sort_by(|a, b| a.total_cmp(b));
-        let m = vals.len();
-        if m == 0 {
-            0.0
-        } else if m % 2 == 1 {
-            vals[m / 2]
-        } else {
-            0.5 * (vals[m / 2 - 1] + vals[m / 2])
-        }
-    }
-
-    // Per-window, per-channel RMS amplitude.
-    let mut amps = vec![vec![0.0_f64; n_win]; n_ch];
-    let mut chan_med = vec![0.0_f64; n_ch];
-    let mut chan_mad = vec![0.0_f64; n_ch];
-    let mut scratch = Vec::with_capacity(n_win);
-    for c in 0..n_ch {
-        for (wi, &(s, e)) in windows.iter().enumerate() {
-            let mut sum_sq = 0.0_f64;
-            for t in s..e {
-                let v = hpm[(c, t)];
-                sum_sq += v * v;
-            }
-            amps[c][wi] = (sum_sq / (e - s) as f64).sqrt();
-        }
-        scratch.clear();
-        scratch.extend_from_slice(&amps[c]);
-        let med = median_of(&mut scratch);
-        scratch.clear();
-        scratch.extend(amps[c].iter().map(|&a| (a - med).abs()));
-        let mad = (1.4826 * median_of(&mut scratch)).max(1e-12);
-        chan_med[c] = med;
-        chan_mad[c] = mad;
-    }
-
-    // Flag a window if >= 15% of channels exceed median + z_thresh * MAD,
-    // or any single channel exceeds median + 2 * z_thresh * MAD.
-    let min_bad_ch = ((n_ch as f64 * 0.15).ceil() as usize).max(1);
-    let mut keep = Vec::with_capacity(n_win);
-    for wi in 0..n_win {
-        let mut n_bad = 0usize;
-        let mut extreme = false;
-        for c in 0..n_ch {
-            let z = (amps[c][wi] - chan_med[c]) / chan_mad[c];
-            if !z.is_finite() || z > 2.0 * z_thresh {
-                extreme = true;
-                break;
-            }
-            if z > z_thresh {
-                n_bad += 1;
+) -> Result<Vec<bool>, String> {
+    let mut cfg = BurstRepairConfig::new(srate);
+    cfg.cutoff = cutoff;
+    cfg.mode = BurstMode::Reject;
+    match epoch_samples {
+        Some(ep) if ep > 0 && ep < hpm.ncols() => {
+            let trials = split_trials_mat(hpm, ep);
+            let refs: Vec<&Mat> = trials.iter().collect();
+            match apply_burst_repair_trials(&refs, &cfg)? {
+                TrialBurstRepairOutput::Rejected { drop_masks, .. } => {
+                    Ok(drop_masks.into_iter().flatten().collect())
+                }
+                _ => unreachable!("BurstMode::Reject must return Rejected"),
             }
         }
-        if !extreme && n_bad < min_bad_ch {
-            keep.push(windows[wi]);
-        }
+        _ => match apply_burst_repair(hpm, &cfg)? {
+            BurstRepairOutput::Rejected { drop_mask, .. } => Ok(drop_mask),
+            _ => unreachable!("BurstMode::Reject must return Rejected"),
+        },
     }
+}
 
-    let kept_len = keep.len() * win;
-    let min_samples = ((5.0 * srate).round() as usize).max(win * 4);
-    if keep.is_empty() || kept_len < min_samples || keep.len() * 4 < n_win {
-        return (hpm.clone(), 0, n_win);
-    }
-    let excluded = n_win - keep.len();
-    if excluded == 0 {
-        return (hpm.clone(), 0, n_win);
-    }
-    let mut out = Mat::zeros(n_ch, kept_len);
+fn select_columns_mat(m: &Mat, keep_mask: &[bool]) -> Mat {
+    let keep_count = keep_mask.iter().filter(|&&k| k).count();
+    let mut out = Mat::zeros(m.nrows(), keep_count);
     let mut col = 0usize;
-    for &(s, e) in &keep {
-        for c in 0..n_ch {
-            for t in s..e {
-                out[(c, col + (t - s))] = hpm[(c, t)];
+    for (t, &keep) in keep_mask.iter().enumerate() {
+        if keep {
+            for r in 0..m.nrows() {
+                out[(r, col)] = m[(r, t)];
             }
+            col += 1;
         }
-        col += e - s;
     }
-    (out, excluded, n_win)
+    out
+}
+
+/// Summary reported by standalone standard ASR (`burst_repair_clean`).
+#[derive(Clone, Debug)]
+pub struct BurstOutcome {
+    pub mode: String,
+    pub cutoff: f64,
+    pub samples_total: usize,
+    pub samples_changed: usize,
+    pub changed_pct: f64,
+    pub keep_mask: Option<Vec<bool>>,
+}
+
+/// Run standalone standard (Euclidean) ASR on a 1 Hz high-passed `channels x samples` matrix.
+///
+/// Saved trials (when `epoch_samples` splits the recording) are calibrated from per-trial
+/// windows and repaired independently without bridging two trials.
+pub fn burst_repair_clean(
+    hp: &[Vec<f64>],
+    srate: f64,
+    mode: &str,
+    cutoff: f64,
+    epoch_samples: Option<usize>,
+) -> Result<(Vec<Vec<f64>>, BurstOutcome), String> {
+    if hp.len() < 2 {
+        return Err("ASR needs at least 2 good channels".into());
+    }
+    let samples_total = hp[0].len();
+    if samples_total == 0 {
+        return Err("ASR cannot run on empty data".into());
+    }
+    if hp.iter().any(|ch| ch.len() != samples_total) {
+        return Err("ASR channel length mismatch".into());
+    }
+    let mat = to_mat(hp);
+    let mut cfg = BurstRepairConfig::new(srate);
+    cfg.cutoff = cutoff;
+    let is_multi = epoch_samples.is_some_and(|ep| ep > 0 && ep < samples_total);
+    match mode {
+        "correct" => {
+            cfg.mode = BurstMode::Correct;
+            let repaired = if is_multi {
+                let trials = split_trials_mat(&mat, epoch_samples.unwrap());
+                let refs: Vec<&Mat> = trials.iter().collect();
+                match apply_burst_repair_trials(&refs, &cfg)? {
+                    TrialBurstRepairOutput::Corrected { trials, .. } => concat_trials_mat(&trials),
+                    _ => unreachable!("BurstMode::Correct must return Corrected"),
+                }
+            } else {
+                match apply_burst_repair(&mat, &cfg)? {
+                    BurstRepairOutput::Corrected { data, .. } => data,
+                    _ => unreachable!("BurstMode::Correct must return Corrected"),
+                }
+            };
+            let mut changed = 0usize;
+            for t in 0..samples_total {
+                if (0..mat.nrows()).any(|r| (repaired[(r, t)] - mat[(r, t)]).abs() > 1e-12) {
+                    changed += 1;
+                }
+            }
+            let pct = (changed as f64 / samples_total as f64) * 100.0;
+            Ok((
+                from_mat(&repaired),
+                BurstOutcome {
+                    mode: "correct".into(),
+                    cutoff,
+                    samples_total,
+                    samples_changed: changed,
+                    changed_pct: pct,
+                    keep_mask: None,
+                },
+            ))
+        }
+        "reject" => {
+            cfg.mode = BurstMode::Reject;
+            let drop_mask: Vec<bool> = if is_multi {
+                let trials = split_trials_mat(&mat, epoch_samples.unwrap());
+                let refs: Vec<&Mat> = trials.iter().collect();
+                match apply_burst_repair_trials(&refs, &cfg)? {
+                    TrialBurstRepairOutput::Rejected { drop_masks, .. } => {
+                        drop_masks.into_iter().flatten().collect()
+                    }
+                    _ => unreachable!("BurstMode::Reject must return Rejected"),
+                }
+            } else {
+                match apply_burst_repair(&mat, &cfg)? {
+                    BurstRepairOutput::Rejected { drop_mask, .. } => drop_mask,
+                    _ => unreachable!("BurstMode::Reject must return Rejected"),
+                }
+            };
+            let keep_mask: Vec<bool> = drop_mask.iter().map(|&d| !d).collect();
+            let kept = keep_mask.iter().filter(|&&k| k).count();
+            if kept == 0 {
+                return Err("ASR reject would drop all samples".into());
+            }
+            let dropped = samples_total - kept;
+            let pct = (dropped as f64 / samples_total as f64) * 100.0;
+            Ok((
+                hp.to_vec(),
+                BurstOutcome {
+                    mode: "reject".into(),
+                    cutoff,
+                    samples_total,
+                    samples_changed: dropped,
+                    changed_pct: pct,
+                    keep_mask: Some(keep_mask),
+                },
+            ))
+        }
+        other => Err(format!("unknown ASR mode '{other}'")),
+    }
 }
 
 /// Two-stage ICA cleaning.  `target` = data to be cleaned, `hp` = its 1 Hz high-passed copy, `locs` the per-channel
@@ -392,19 +463,41 @@ pub fn clean_ica(target: &[Vec<f64>], hp: &[Vec<f64>], locs: &[ChanLoc], srate: 
 
     if o.other_stage {
         eprintln!(
-            "PROGRESS 49 ICA: prepare fit copy (robust amplitude exclusion {}; original output samples retained)",
-            if o.fit_exclude_high_amp { "on" } else { "off" }
+            "PROGRESS 49 ICA: prepare fit copy (standard ASR reject {}; original output samples retained)",
+            if o.fit_repair { "on" } else { "off" }
         );
-        let fit = if o.fit_exclude_high_amp {
-            let (filtered, excluded, total) =
-                exclude_high_amplitude_fit_windows(&hpm, srate, o.epoch_samples, o.fit_mad_z);
-            if excluded > 0 {
-                rep.notes.push(format!(
-                    "ICA fit excluded {excluded}/{total} high-amplitude 1 s window(s) (median/MAD z > {:.1}); original output samples retained",
-                    o.fit_mad_z
-                ));
+        let fit = if o.fit_repair {
+            let min_keep = (10.0 * srate).round() as usize;
+            match reject_mask_for_fit(&hpm, srate, o.fit_repair_cutoff, o.epoch_samples) {
+                Ok(drop_mask) => {
+                    let keep_mask: Vec<bool> = drop_mask.iter().map(|&d| !d).collect();
+                    let kept = keep_mask.iter().filter(|&&k| k).count();
+                    let total = hpm.ncols();
+                    if kept < min_keep {
+                        rep.notes.push(format!(
+                            "ICA fit ASR rejected too many samples ({kept}/{total} kept, < 10 s remaining); using unrejected fit copy"
+                        ));
+                        hpm.clone()
+                    } else {
+                        let rejected = total - kept;
+                        if rejected > 0 {
+                            rep.notes.push(format!(
+                                "ICA fit ASR excluded {rejected}/{total} sample(s) (cutoff {:.1}); original output samples retained",
+                                o.fit_repair_cutoff
+                            ));
+                            select_columns_mat(&hpm, &keep_mask)
+                        } else {
+                            hpm.clone()
+                        }
+                    }
+                }
+                Err(e) => {
+                    rep.notes.push(format!(
+                        "ICA fit ASR skipped ({e}); using unrejected fit copy"
+                    ));
+                    hpm.clone()
+                }
             }
-            filtered
         } else {
             hpm.clone()
         };
@@ -506,28 +599,50 @@ mod epoch_boundary_tests {
     }
 
     #[test]
-    fn robust_fit_window_exclusion_drops_burst_and_keeps_clean() {
+    fn ica_fit_asr_fallback_when_under_10s_remains() {
         let srate = 100.0;
-        let win = 100usize;
-        let n_win = 20usize;
-        // 4 channels, baseline ~1 uV sinusoid, burst of 500 uV in window 7.
-        let hpm = Mat::from_fn(4, n_win * win, |c, t| {
-            let wi = t / win;
-            let amp = if wi == 7 { 500.0 } else { 1.0 + 0.05 * (wi % 3) as f64 };
-            amp * ((t as f64 * 0.3 + c as f64).sin())
+        let n = 1200; // 12 s total: aggressive cutoff drops > 2 s -> < 10 s remaining
+        let hpm = Mat::from_fn(4, n, |c, t| {
+            let burst = if t >= 200 && t < 1000 { 200.0 } else { 1.0 };
+            burst * (t as f64 * 0.25 + c as f64 * 0.5).sin()
         });
-        let (fit, excluded, total) = exclude_high_amplitude_fit_windows(&hpm, srate, None, 5.0);
-        assert_eq!(total, n_win);
-        assert_eq!(excluded, 1);
-        assert_eq!(fit.ncols(), (n_win - 1) * win);
+        let drop_mask = reject_mask_for_fit(&hpm, srate, 1.0, None).unwrap();
+        let kept = drop_mask.iter().filter(|&&d| !d).count();
+        let min_keep = (10.0 * srate).round() as usize;
+        assert!(kept < min_keep, "expected < 10 s kept, got {kept}/{n}");
     }
 
     #[test]
-    fn robust_fit_window_exclusion_respects_trial_boundaries() {
-        let srate = 100.0;
-        // 8 trials of 150 samples -> 1 full 1 s window per trial (never spanning boundaries).
-        let hpm = Mat::from_fn(4, 8 * 150, |_, t| (t as f64 * 0.2).sin());
-        let (_, _, total) = exclude_high_amplitude_fit_windows(&hpm, srate, Some(150), 5.0);
-        assert_eq!(total, 8);
+    fn burst_repair_clean_correct_and_trials_do_not_bridge() {
+        let srate = 250.0;
+        let ep = 2000usize; // 8 s per trial
+        let total = ep * 2;
+        let mut rng = NativeRng::new(0x1357_2468);
+        let mut hp = vec![vec![0.0_f64; total]; 6];
+        for c in 0..6 {
+            let ws = rng.rand(total);
+            let mut state = 0.0_f64;
+            for t in 0..total {
+                let w = (ws[t] - 0.5) * 2.0;
+                state = 0.85 * state + w;
+                hp[c][t] = state + 0.5 * (2.0 * std::f64::consts::PI * 10.0 * (t as f64 / srate) + c as f64 * 0.4).sin();
+            }
+        }
+        let trial2_before: Vec<Vec<f64>> = hp.iter().map(|ch| ch[ep..].to_vec()).collect();
+        // Inject a large AC burst right at the trailing edge of trial 1.
+        for t in (ep - 100)..ep {
+            let burst = 40.0 * (2.0 * std::f64::consts::PI * 20.0 * (t as f64 / srate)).sin();
+            hp[0][t] += burst;
+            hp[1][t] -= 0.8 * burst;
+        }
+        let (repaired, outcome) = burst_repair_clean(&hp, srate, "correct", 10.0, Some(ep)).unwrap();
+        assert_eq!(repaired[0].len(), total);
+        assert_eq!(outcome.mode, "correct");
+        assert!(outcome.samples_changed > 0);
+        // Trial 2 must be untouched by the burst at the end of trial 1.
+        let trial2_diff: f64 = (0..6)
+            .flat_map(|c| repaired[c][ep..].iter().zip(trial2_before[c].iter()).map(|(a, b)| (a - b).abs()))
+            .fold(0.0, f64::max);
+        assert!(trial2_diff < 1e-12, "trial 2 changed by {trial2_diff}");
     }
 }

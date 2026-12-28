@@ -126,10 +126,13 @@ Future<bool> showProcessingSettings(
         text: '${config.icaOtherThresholdFloor}',
       ),
       icaSeed = TextEditingController(text: '${config.icaSeed}'),
+      icaFitCutoff = TextEditingController(text: '${config.icaFitRepairCutoff}'),
+      asrCutoff = TextEditingController(text: '${config.asrRepairCutoff}'),
       bsscaN = TextEditingController(text: '${config.bsscaNRemove}');
   var icaBlink = config.icaBlink,
       icaOther = config.icaOther,
-      icaRemoveEcg = config.icaRemoveEcg;
+      icaRemoveEcg = config.icaRemoveEcg,
+      icaFitAsr = config.icaFitAsr;
   String? error;
   Widget field(
     TextEditingController c,
@@ -451,6 +454,24 @@ Future<bool> showProcessingSettings(
                         ),
                         field(icaOtherHi, 'Component threshold (start)'),
                         field(icaOtherLo, 'Component threshold (floor)'),
+                        field(
+                          icaFitCutoff,
+                          'ICA fit ASR cutoff',
+                          help:
+                              'Lower removes more. 7.5 is about the same as 15 in EEGLAB. Applied to the 1 Hz ICA fit copy only.',
+                        ),
+                        CheckboxListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text(
+                            'Fit ICA after bad segment removal (ASR)',
+                          ),
+                          subtitle: const Text(
+                            'Standard ASR reject is run on the 1 Hz ICA fit copy only. If fewer than 10 s remain, the unrejected copy is used.',
+                          ),
+                          value: icaFitAsr,
+                          onChanged: (v) => setState(() => icaFitAsr = v!),
+                        ),
                       ],
                       field(
                         icaSeed,
@@ -461,9 +482,16 @@ Future<bool> showProcessingSettings(
                     ],
                   ),
                   ExpansionTile(
-                    title: const Text('Muscle correction (BSS-CCA)'),
-                    initiallyExpanded: section == 'Muscle',
+                    title: const Text('ASR and muscle correction'),
+                    initiallyExpanded:
+                        section == 'ASR' || section == 'Muscle',
                     children: [
+                      field(
+                        asrCutoff,
+                        'ASR cutoff',
+                        help:
+                            'Lower removes more. 10 is about the same as 20 in EEGLAB.',
+                      ),
                       if (config.muscleMethod == 'bss_cca')
                         field(
                           bsscaN,
@@ -900,6 +928,16 @@ Future<bool> showProcessingSettings(
                     throw const FormatException(
                       'ICA thresholds must be in (0, 1], blink epochs at least 2, seed non-negative.',
                     );
+                  final fc = double.parse(icaFitCutoff.text),
+                      ac = double.parse(asrCutoff.text);
+                  if (!fc.isFinite || fc < 0.5 || fc > 200)
+                    throw const FormatException(
+                      'ICA fit ASR cutoff must be between 0.5 and 200.',
+                    );
+                  if (!ac.isFinite || ac < 0.5 || ac > 200)
+                    throw const FormatException(
+                      'ASR cutoff must be between 0.5 and 200.',
+                    );
                   final bn = int.parse(bsscaN.text);
                   if (bn < 1)
                     throw const FormatException(
@@ -909,6 +947,9 @@ Future<bool> showProcessingSettings(
                     ..icaBlink = icaBlink
                     ..icaOther = icaOther
                     ..icaRemoveEcg = icaRemoveEcg
+                    ..icaFitAsr = icaFitAsr
+                    ..icaFitRepairCutoff = fc
+                    ..asrRepairCutoff = ac
                     ..icaEyeChannel = icaEye.text.trim()
                     ..icaBlinkEpochs = ne
                     ..icaBlinkThreshold = eh
@@ -1103,6 +1144,8 @@ Future<bool> showProcessingSettings(
     icaOtherHi,
     icaOtherLo,
     icaSeed,
+    icaFitCutoff,
+    asrCutoff,
     bsscaN,
   ]) {
     c.dispose();

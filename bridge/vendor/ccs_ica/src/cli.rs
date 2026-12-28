@@ -363,7 +363,7 @@ pub fn cmd_blink(indir: &Path, outdir: &Path) -> Result<(), String> {
     std::fs::write(outdir.join("events.json"), json!({ "events": ev }).to_string()).map_err(|e| e.to_string())
 }
 
-/// `studio`: end-to-end `studio::clean_ica` on one case: `meta.json {nchan,pnts,srate,method,fit_exclude_high_amp,seed,chanlocs:[{label,theta,radius}]}`
+/// `studio`: end-to-end `studio::clean_ica` on one case: `meta.json {nchan,pnts,srate,method,fit_repair,seed,chanlocs:[{label,theta,radius}]}`
 /// + `data.f64` (target) [+ `hp.f64`].  Writes `clean.f64` and `report.json`.
 pub fn cmd_studio(indir: &Path, outdir: &Path) -> Result<(), String> {
     use crate::studio::*;
@@ -378,7 +378,7 @@ pub fn cmd_studio(indir: &Path, outdir: &Path) -> Result<(), String> {
         .iter().map(|c| ChanLoc { label: js(c, "label").unwrap_or("").to_string(), theta: jf(c, "theta"), radius: jf(c, "radius") }).collect();
     let mut o = StudioIcaOpts::default();
     if js(&meta, "method") == Some("picard") { o.method = crate::pipeline::IcaMethod::Picard; }
-    if let Some(v) = meta.get("fit_exclude_high_amp").and_then(|x| x.as_bool()) { o.fit_exclude_high_amp = v; }
+    if let Some(v) = meta.get("fit_repair").and_then(|x| x.as_bool()) { o.fit_repair = v; }
     if let Some(s) = ji(&meta, "seed") { o.seed = s as u32; }
     let t0 = std::time::Instant::now();
     let (clean, rep) = clean_ica(&rows(&data), &rows(&hp), &locs, srate, &o)?;

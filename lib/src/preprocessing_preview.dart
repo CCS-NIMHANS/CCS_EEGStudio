@@ -251,6 +251,7 @@ class PreprocessingPreview {
       'filter': false,
       'badchannel': false,
       'ica_method': 'none',
+      'asr_mode': 'off',
       'muscle_method': 'none',
       'interpolate': false,
       'reference_mode': 'none',
@@ -306,6 +307,8 @@ class PreprocessingPreview {
       if (warnings.any(
         (w) =>
             w.startsWith('ICA skipped:') ||
+            w.startsWith('ASR skipped:') ||
+            w.startsWith('ICA/muscle/ASR skipped:') ||
             (w.startsWith('Muscle cleaner') && w.contains('skipped')),
       )) {
         throw StateError(
@@ -483,6 +486,7 @@ Map<String, dynamic> effectivePreviewOptions(
     'filter': false,
     'badchannel': false,
     'ica_method': 'none',
+    'asr_mode': 'off',
     'muscle_method': 'none',
     'interpolate': false,
     'reference_mode': 'none',
@@ -529,6 +533,14 @@ Map<String, dynamic> effectivePreviewOptions(
       'ica_seed',
       'fir_taps',
     ]);
+  if (parsed['asr_mode'] != 'off') {
+    include([
+      'asr_mode',
+      'asr_repair_cutoff',
+      'ica_seed',
+      'fir_taps',
+    ]);
+  }
   if (parsed['interpolate'] == true)
     include(['interpolate', 'spline_stiffness', 'spline_regularization']);
   if (parsed['reference_mode'] != 'none') {
@@ -588,6 +600,11 @@ Map<String, Map<String, dynamic>> configuredPreviewSteps(
       'muscle': keys([
         'muscle_method',
         'bsscca_n_remove',
+      ]),
+    if (options['asr_mode'] != null && options['asr_mode'] != 'off')
+      'asr': keys([
+        'asr_mode',
+        'asr_repair_cutoff',
       ]),
     if (options['interpolate'] == true)
       'interpolate': keys([

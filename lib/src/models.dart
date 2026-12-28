@@ -15,11 +15,6 @@ String? detectRemovedMethodsWarning(Map<String, dynamic> json) {
   if (json['gedai'] == true) {
     removed.add('GEDAI');
   }
-  final asrMode = json['asr_mode'];
-  if ((asrMode is String && asrMode.isNotEmpty && asrMode != 'off') ||
-      json['asr_enabled'] == true) {
-    removed.add('ASR');
-  }
   final muscleMethod = json['muscle_method'];
   if (muscleMethod == 'wica' || json['wica'] == true) {
     removed.add('wICA');
@@ -33,7 +28,38 @@ String? detectRemovedMethodsWarning(Map<String, dynamic> json) {
   if (removed.isEmpty) return null;
   final names = removed.join(', ');
   return 'These removed methods were disabled and skipped: $names. '
-      'ICA (with optional BSS-CCA) and DFA remain available.';
+      'ICA, BSS-CCA, and DFA remain available.';
+}
+
+/// Inspects a loaded settings map for legacy ASR cutoffs or removed ASR variants.
+///
+/// Returns a single short note describing any automatic migration to the new
+/// standard ASR scale (`asr_repair_cutoff` / `ica_fit_repair_cutoff`), or `null`.
+String? detectAsrMigrationNote(Map<String, dynamic> json) {
+  final notes = <String>[];
+  if (json['asr_repair_cutoff'] == null && json['asr_cutoff'] is num) {
+    final old = (json['asr_cutoff'] as num).toDouble();
+    final halved = old * 0.5;
+    notes.add('Legacy ASR cutoff $old halved to $halved for the new scale.');
+  }
+  if (json['ica_fit_repair_cutoff'] == null &&
+      json['ica_fit_asr_cutoff'] is num) {
+    final old = (json['ica_fit_asr_cutoff'] as num).toDouble();
+    final halved = old * 0.5;
+    notes.add(
+      'Legacy ICA fit ASR cutoff $old halved to $halved for the new scale.',
+    );
+  }
+  final variant = json['asr_variant'];
+  if (variant is String &&
+      variant.trim().isNotEmpty &&
+      variant.trim().toLowerCase() != 'standard') {
+    notes.add(
+      'ASR variant \'${variant.trim()}\' is not included in this release; running standard ASR instead.',
+    );
+  }
+  if (notes.isEmpty) return null;
+  return notes.join(' ');
 }
 
 String _sanitizeMuscleMethod(Object? value) {
@@ -272,10 +298,15 @@ class PreprocessingOptions {
     this.icaArtefacts = const [],
     this.icaOtherThreshold = 0.99,
     this.icaOtherThresholdFloor = 0.60,
+    this.icaFitAsr = true,
+    this.icaFitRepairCutoff = 7.5,
     this.icaSeed = 1,
+    this.asrMode = 'off',
+    this.asrRepairCutoff = 10.0,
     this.muscleMethod = 'none',
     this.bsscaNRemove = 3,
     this.removedMethodsWarning,
+    this.asrMigrationNote,
   });
 
   factory PreprocessingOptions.fromJson(
@@ -339,12 +370,26 @@ class PreprocessingOptions {
         (json['ica_other_threshold'] as num?)?.toDouble() ?? 0.99,
     icaOtherThresholdFloor:
         (json['ica_other_threshold_floor'] as num?)?.toDouble() ?? 0.60,
+    icaFitAsr: json['ica_fit_asr'] as bool? ?? true,
+    icaFitRepairCutoff: (json['ica_fit_repair_cutoff'] as num?)?.toDouble() ??
+        ((json['ica_fit_asr_cutoff'] as num?)?.toDouble() != null
+            ? (json['ica_fit_asr_cutoff'] as num).toDouble() * 0.5
+            : 7.5),
     icaSeed: (json['ica_seed'] as num?)?.toInt() ?? 1,
+    asrMode: (json['asr_mode'] is String &&
+            const ['correct', 'reject'].contains(json['asr_mode']))
+        ? json['asr_mode'] as String
+        : 'off',
+    asrRepairCutoff: (json['asr_repair_cutoff'] as num?)?.toDouble() ??
+        ((json['asr_cutoff'] as num?)?.toDouble() != null
+            ? (json['asr_cutoff'] as num).toDouble() * 0.5
+            : 10.0),
     muscleMethod: _sanitizeMuscleMethod(json['muscle_method']),
     bsscaNRemove: (json['bssca_n_remove'] as num?)?.toInt() ??
         (json['bsscca_n_remove'] as num?)?.toInt() ??
         3,
     removedMethodsWarning: detectRemovedMethodsWarning(json),
+    asrMigrationNote: detectAsrMigrationNote(json),
   );
 
   /// Stimulus-locked epoching (ERP): cut epochs around these markers after
@@ -380,7 +425,10 @@ class PreprocessingOptions {
   /// ICA cleaning: 'none' | 'runica' | 'picard'
   /// (blink-locked stage + second stage, components classified by ICLabel).
   final String icaMethod;
-  final bool icaBlink, icaOther, icaRemoveEcg;
+  final bool icaBlink, icaOther, icaRemoveEcg, icaFitAsr;
+
+  /// Standard ASR cutoff for the 1 Hz ICA fit copy (default 7.5; 7.5 ≈ 15 in EEGLAB).
+  final double icaFitRepairCutoff;
 
   /// Blink-detection channel label (empty = automatic frontal channel).
   final String icaEyeChannel;
@@ -394,12 +442,21 @@ class PreprocessingOptions {
   /// Line Noise, Channel Noise).
   final List<String> icaArtefacts;
 
+  /// Standard ASR mode: 'off' | 'correct' | 'reject'.
+  final String asrMode;
+
+  /// Standard ASR cutoff (default 10.0; 10 ≈ 20 in EEGLAB).
+  final double asrRepairCutoff;
+
   /// Muscle cleaner: 'none' | 'bss_cca'.
   final String muscleMethod;
   final int bsscaNRemove;
 
   /// Warning generated when loading a legacy JSON with removed methods.
   final String? removedMethodsWarning;
+
+  /// Short note generated when migrating legacy ASR cutoffs or variants.
+  final String? asrMigrationNote;
 
   /// Channels the user has marked as non-EEG.  These are excluded from bad
   /// channel detection, interpolation and the common average reference.
@@ -449,7 +506,11 @@ class PreprocessingOptions {
     'ica_artefacts': icaArtefacts,
     'ica_other_threshold': icaOtherThreshold,
     'ica_other_threshold_floor': icaOtherThresholdFloor,
+    'ica_fit_asr': icaFitAsr,
+    'ica_fit_repair_cutoff': icaFitRepairCutoff,
     'ica_seed': icaSeed,
+    'asr_mode': asrMode,
+    'asr_repair_cutoff': asrRepairCutoff,
     'muscle_method': muscleMethod,
     'bsscca_n_remove': bsscaNRemove,
     if (stimEpochs != null) 'stim_epochs_spec': stimEpochs!.toJson(),
@@ -627,10 +688,15 @@ class AnalysisConfig {
   List<String> icaArtefacts = [];
   double icaOtherThreshold = 0.99;
   double icaOtherThresholdFloor = 0.60;
+  bool icaFitAsr = true;
+  double icaFitRepairCutoff = 7.5;
   int icaSeed = 1;
+  String asrMode = 'off';
+  double asrRepairCutoff = 10.0;
   String muscleMethod = 'none';
   int bsscaNRemove = 3;
   String? removedMethodsWarning;
+  String? asrMigrationNote;
   String referenceMode = 'average';
   List<String> referenceChannels = [];
   int firTaps = 0;
@@ -902,10 +968,15 @@ class AnalysisConfig {
       icaArtefacts: icaArtefacts,
       icaOtherThreshold: icaOtherThreshold,
       icaOtherThresholdFloor: icaOtherThresholdFloor,
+      icaFitAsr: icaFitAsr,
+      icaFitRepairCutoff: icaFitRepairCutoff,
       icaSeed: icaSeed,
+      asrMode: asrMode,
+      asrRepairCutoff: asrRepairCutoff,
       muscleMethod: muscleMethod,
       bsscaNRemove: bsscaNRemove,
       removedMethodsWarning: removedMethodsWarning,
+      asrMigrationNote: asrMigrationNote,
     );
   }
 
@@ -1003,7 +1074,11 @@ class AnalysisConfig {
     'ica_artefacts': icaArtefacts,
     'ica_other_threshold': icaOtherThreshold,
     'ica_other_threshold_floor': icaOtherThresholdFloor,
+    'ica_fit_asr': icaFitAsr,
+    'ica_fit_repair_cutoff': icaFitRepairCutoff,
     'ica_seed': icaSeed,
+    'asr_mode': asrMode,
+    'asr_repair_cutoff': asrRepairCutoff,
     'muscle_method': muscleMethod,
     'bssca_n_remove': bsscaNRemove,
     'reference_mode': referenceMode,
@@ -1084,6 +1159,7 @@ class AnalysisConfig {
       interpolateMaxGapDeg =
           (json['interpolate_max_gap_deg'] as num).toDouble();
     removedMethodsWarning = detectRemovedMethodsWarning(json);
+    asrMigrationNote = detectAsrMigrationNote(json);
     if (json['epoch_before_output'] is bool) {
       epochBeforeOutput = json['epoch_before_output'] as bool;
     } else if (json['epoch_before_gedai'] is bool) {
@@ -1113,7 +1189,22 @@ class AnalysisConfig {
     if (json['ica_other_threshold_floor'] is num)
       icaOtherThresholdFloor = (json['ica_other_threshold_floor'] as num)
           .toDouble();
+    if (json['ica_fit_asr'] is bool) icaFitAsr = json['ica_fit_asr'] as bool;
+    if (json['ica_fit_repair_cutoff'] is num) {
+      icaFitRepairCutoff = (json['ica_fit_repair_cutoff'] as num).toDouble();
+    } else if (json['ica_fit_asr_cutoff'] is num) {
+      icaFitRepairCutoff = (json['ica_fit_asr_cutoff'] as num).toDouble() * 0.5;
+    }
     if (json['ica_seed'] is num) icaSeed = (json['ica_seed'] as num).toInt();
+    if (json['asr_mode'] is String) {
+      final m = json['asr_mode'] as String;
+      asrMode = const ['correct', 'reject'].contains(m) ? m : 'off';
+    }
+    if (json['asr_repair_cutoff'] is num) {
+      asrRepairCutoff = (json['asr_repair_cutoff'] as num).toDouble();
+    } else if (json['asr_cutoff'] is num) {
+      asrRepairCutoff = (json['asr_cutoff'] as num).toDouble() * 0.5;
+    }
     if (json['muscle_method'] is String) {
       muscleMethod = _sanitizeMuscleMethod(json['muscle_method']);
     }

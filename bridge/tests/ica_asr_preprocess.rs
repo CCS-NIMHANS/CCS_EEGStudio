@@ -157,7 +157,7 @@ fn legacy_removed_methods_are_skipped_with_one_clear_warning() {
         .collect();
     assert_eq!(warn.len(), 1, "expected one combined warning, got {:?}", s.warnings);
     assert!(warn[0].contains("GEDAI"));
-    assert!(warn[0].contains("ASR"));
+    assert!(!warn[0].contains("ASR"), "ASR should no longer be in removed warning: {:?}", s.warnings);
     assert!(warn[0].contains("wICA"));
 
     let mut rec2 = synthetic(30, 250.0);
@@ -173,6 +173,113 @@ fn legacy_removed_methods_are_skipped_with_one_clear_warning() {
         "{:?}",
         s2.warnings
     );
+    let _ = std::fs::remove_file(out);
+}
+
+#[test]
+fn asr_modes_off_correct_reject_and_trials() {
+    let rate = 250.0;
+    let out = std::env::temp_dir().join("ccs_asr_modes_test.ccseeg.json");
+    let make_bursty = || {
+        let mut r = synthetic(30, rate);
+        // Add a strong localized AC EMG-like burst in 12..13 s (>1 Hz so it survives the 1 Hz ASR copy).
+        for t in (12 * 250)..(13 * 250) {
+            let time = t as f64 / rate;
+            let wave = (2.0 * std::f64::consts::PI * 35.0 * time).sin();
+            r.channels[0][t] += (300.0 * wave) as f32;
+            r.channels[1][t] -= (260.0 * wave) as f32;
+            r.channels[2][t] += (220.0 * wave) as f32;
+        }
+        r
+    };
+
+    // Off: unchanged length and no ASR report.
+    let mut r_off = make_bursty();
+    let orig_len = r_off.channels[0].len();
+    let s_off = preprocessing::run(
+        &mut r_off,
+        "synthetic",
+        out.to_str().unwrap(),
+        &options(serde_json::json!({"asr_mode": "off"})),
+    )
+    .unwrap();
+    assert_eq!(r_off.channels[0].len(), orig_len);
+    assert_eq!(s_off.outcomes.asr_samples_total, 0);
+
+    // Correct: preserves length, shrinks burst.
+    let mut r_corr = make_bursty();
+    let burst_rms_before: f64 = ((12 * 250)..(13 * 250))
+        .map(|t| (r_corr.channels[0][t] as f64).powi(2))
+        .sum::<f64>()
+        / 250.0;
+    let s_corr = preprocessing::run(
+        &mut r_corr,
+        "synthetic",
+        out.to_str().unwrap(),
+        &options(serde_json::json!({"asr_mode": "correct", "asr_repair_cutoff": 10.0})),
+    )
+    .unwrap();
+    let burst_rms_after: f64 = ((12 * 250)..(13 * 250))
+        .map(|t| (r_corr.channels[0][t] as f64).powi(2))
+        .sum::<f64>()
+        / 250.0;
+    assert_eq!(r_corr.channels[0].len(), orig_len);
+    assert!(burst_rms_after < burst_rms_before * 0.5, "before={burst_rms_before}, after={burst_rms_after}");
+    assert_eq!(s_corr.ica.unwrap()["asr"]["mode"], "correct");
+    assert!(s_corr.outcomes.asr_samples_modified > 0);
+
+    // Reject: drops burst samples and keeps all channels (including non-located auxiliary) aligned.
+    let mut r_rej = make_bursty();
+    r_rej.labels.push("AUX1".into());
+    r_rej.channels.push(vec![1.0; orig_len]);
+    let s_rej = preprocessing::run(
+        &mut r_rej,
+        "synthetic",
+        out.to_str().unwrap(),
+        &options(serde_json::json!({
+            "asr_mode": "reject",
+            "asr_repair_cutoff": 10.0,
+            "non_eeg_channels": [],
+        })),
+    )
+    .unwrap();
+    assert!(r_rej.channels[0].len() < orig_len);
+    assert!(r_rej.channels.iter().all(|c| c.len() == r_rej.channels[0].len()));
+    assert_eq!(s_rej.ica.unwrap()["asr"]["mode"], "reject");
+
+    // Reject + stim_epochs must error.
+    let mut r_stim = make_bursty();
+    let err = preprocessing::run(
+        &mut r_stim,
+        "synthetic",
+        out.to_str().unwrap(),
+        &options(serde_json::json!({
+            "asr_mode": "reject",
+            "stim_epochs": {"onsets": [5.0, 10.0], "labels": ["A", "B"], "tmin": -0.2, "tmax": 0.5}
+        })),
+    );
+    assert!(err.is_err());
+    let _ = std::fs::remove_file(out);
+}
+
+#[test]
+fn legacy_asr_cutoff_is_halved_and_variant_runs_standard() {
+    let mut rec = synthetic(30, 250.0);
+    let out = std::env::temp_dir().join("ccs_asr_legacy_test.ccseeg.json");
+    let s = preprocessing::run(
+        &mut rec,
+        "synthetic",
+        out.to_str().unwrap(),
+        &options(serde_json::json!({
+            "asr_mode": "correct",
+            "asr_cutoff": 20.0,
+            "asr_variant": "riemannian",
+        })),
+    )
+    .unwrap();
+    assert_eq!(s.ica.unwrap()["asr"]["cutoff"], 10.0);
+    assert!(s.warnings.iter().any(|w| w.contains("halved to 10")), "{:?}", s.warnings);
+    assert!(s.warnings.iter().any(|w| w.contains("riemannian") && w.contains("standard ASR")), "{:?}", s.warnings);
     let _ = std::fs::remove_file(out);
 }
 

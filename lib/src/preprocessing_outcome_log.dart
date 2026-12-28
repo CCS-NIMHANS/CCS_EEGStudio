@@ -25,6 +25,9 @@ class PreprocessingOutcomeEntry {
     required this.outputDurationSec,
     required this.durationLostSec,
     required this.signalLostPct,
+    this.asrSamplesModified = 0,
+    this.asrSamplesTotal = 0,
+    this.asrModifiedPct = 0.0,
     required this.epochsDropped,
     required this.badChannels,
     required this.interpolatedChannels,
@@ -68,6 +71,9 @@ class PreprocessingOutcomeEntry {
   final double outputDurationSec;
   final double durationLostSec;
   final double signalLostPct;
+  final int asrSamplesModified;
+  final int asrSamplesTotal;
+  final double asrModifiedPct;
   final int epochsDropped;
   final List<String> badChannels;
   final List<String> interpolatedChannels;
@@ -155,6 +161,10 @@ class PreprocessingOutcomeEntry {
           rec.durationSeconds,
       durationLostSec: (out['duration_lost_sec'] as num?)?.toDouble() ?? 0.0,
       signalLostPct: (out['signal_lost_pct'] as num?)?.toDouble() ?? 0.0,
+      asrSamplesModified:
+          (out['asr_samples_modified'] as num?)?.toInt() ?? 0,
+      asrSamplesTotal: (out['asr_samples_total'] as num?)?.toInt() ?? 0,
+      asrModifiedPct: (out['asr_modified_pct'] as num?)?.toDouble() ?? 0.0,
       epochsDropped: (out['epochs_dropped'] as num?)?.toInt() ?? 0,
       badChannels: bad,
       interpolatedChannels: interp,
@@ -240,6 +250,7 @@ class PreprocessingOutcomeEntry {
     }
     final parts = <String>[
       'Signal lost: ${signalLostPct.toStringAsFixed(1)}% (${durationLostSec.toStringAsFixed(2)}s)',
+      if (asrModifiedPct > 0) 'ASR changed: ${asrModifiedPct.toStringAsFixed(1)}%',
       if (epochsDropped > 0) 'Epochs dropped: $epochsDropped',
       'Bad ch: ${badChannels.isEmpty ? 'none' : badChannels.join(', ')}',
       'Interpolated (${interpolatedChannels.length}): ${interpolatedChannels.isEmpty ? 'none' : interpolatedChannels.join(', ')}',
@@ -269,6 +280,9 @@ class PreprocessingOutcomeEntry {
     'output_duration_sec': outputDurationSec,
     'duration_lost_sec': durationLostSec,
     'signal_lost_pct': signalLostPct,
+    'asr_samples_modified': asrSamplesModified,
+    'asr_samples_total': asrSamplesTotal,
+    'asr_modified_pct': asrModifiedPct,
     'epochs_dropped': epochsDropped,
     'bad_channels': badChannels,
     'interpolated_channels': interpolatedChannels,
@@ -316,6 +330,7 @@ class PreprocessingOutcomeEntry {
     'output_duration_sec',
     'duration_lost_sec',
     'signal_lost_pct',
+    'asr_modified_pct',
     'epochs_dropped',
     'bad_channels_count',
     'bad_channels',
@@ -364,6 +379,7 @@ class PreprocessingOutcomeEntry {
     outputDurationSec.toStringAsFixed(2),
     durationLostSec.toStringAsFixed(2),
     signalLostPct.toStringAsFixed(2),
+    asrModifiedPct.toStringAsFixed(2),
     '$epochsDropped',
     '${badChannels.length}',
     badChannels.join('; '),
@@ -428,6 +444,7 @@ class PreprocessingOutcomeEntry {
         ok.fold(0.0, (a, b) => a + b.outputDurationSec).toStringAsFixed(2),
         ok.fold(0.0, (a, b) => a + b.durationLostSec).toStringAsFixed(2),
         medianOf(ok.map((e) => e.signalLostPct)).toStringAsFixed(2),
+        medianOf(ok.map((e) => e.asrModifiedPct)).toStringAsFixed(2),
         '${ok.fold(0, (a, b) => a + b.epochsDropped)}',
         '${ok.fold(0, (a, b) => a + b.badChannels.length)}',
         '',
@@ -502,7 +519,7 @@ Future<void> showSinglePreprocessingOutcomeDialog(
                     label: 'SIGNAL LOST',
                     value: '${entry.signalLostPct.toStringAsFixed(1)}%',
                     sub:
-                        '${entry.durationLostSec.toStringAsFixed(2)}s lost · ${entry.epochsDropped} ep dropped',
+                        '${entry.durationLostSec.toStringAsFixed(2)}s lost · ASR ${entry.asrModifiedPct.toStringAsFixed(1)}% · ${entry.epochsDropped} ep dropped',
                     color: entry.signalLostPct > 10
                         ? CcsTheme.accentAmber
                         : CcsTheme.accentGreen,
@@ -760,6 +777,7 @@ Future<void> showBatchPreprocessingOutcomeDialog(
                         DataColumn(label: Text('Status')),
                         DataColumn(label: Text('Ch (In→Out)')),
                         DataColumn(label: Text('Signal Lost')),
+                        DataColumn(label: Text('ASR Changed')),
                         DataColumn(label: Text('Bad Ch')),
                         DataColumn(label: Text('Interpolated')),
                         DataColumn(label: Text('Skipped')),
@@ -801,6 +819,9 @@ Future<void> showBatchPreprocessingOutcomeDialog(
                                 Text(
                                   '${e.signalLostPct.toStringAsFixed(1)}% (${e.durationLostSec.toStringAsFixed(1)}s)',
                                 ),
+                              ),
+                              DataCell(
+                                Text('${e.asrModifiedPct.toStringAsFixed(1)}%'),
                               ),
                               DataCell(
                                 Text(

@@ -13,10 +13,11 @@ Native ports and algorithms are integrated by
 ## Processing order and input requirements
 
 Continuous input follows filtering/downsampling, optional accepted/rejected time
-selection, bad-channel detection, ICA, muscle cleaner (BSS-CCA), fixed-window epoching,
-interpolation, output referencing, then optional source projection.
-Stimulus epoching happens before the ICA stage; ICA and BSS-CCA therefore skip
-stimulus epochs with a warning. Already epoched recordings also skip them.
+selection, bad-channel detection, ICA, muscle cleaner (BSS-CCA), standard ASR,
+fixed-window epoching, interpolation, output referencing, then optional source
+projection. Stimulus epoching happens before the ICA stage; ICA, BSS-CCA and
+ASR reject therefore skip stimulus epochs (ASR `correct` repairs trials
+independently without bridging them).
 
 ICA needs at least eight usable channels with positions in the 10-05 lookup and
 at least 20 seconds. Bad and unlocated channels are excluded from the fit. ICA fits
@@ -39,9 +40,13 @@ random subset of two-second blink-centred epochs of the 1 Hz copy. Defaults are
 20 epochs, blink threshold 0.99, second-stage threshold 0.60, with heart-component
 removal enabled. Selection loops lower thresholds within configured floors.
 
-The second stage fits ICA on the stage-one-cleaned high-passed data after robust
-median/MAD window screening of 1 s fit-copy windows (original output samples are
-retained). ICLabel identifies Muscle, Line Noise and Channel
+The second stage fits ICA on the stage-one-cleaned high-passed data after
+standard ASR reject screening of the fit copy (default cutoff `7.5`, ≈ 15 in
+EEGLAB; falls back to the unrejected copy if fewer than 10 s remain). Output
+ASR uses standard ASR, our own implementation from Mullen et al. 2015, Blum et
+al. 2019 and Miyakoshi 2023 (`burst_repair.rs`, default cutoff `10`, ≈ 20 in
+EEGLAB; does not claim identity with EEGLAB). Old ASR variants run standard
+ASR with a clear note. ICLabel identifies Muscle, Line Noise and Channel
 Noise classes. Selection limits include 10% of components and 30% signal loss.
 Studio supports runica and Picard; random seed is fixed/configurable. Component
 signs and independent stochastic fits need not match MATLAB component by component.

@@ -652,6 +652,14 @@ class ExtractionService {
               'second stage ${stage(icaInfo['other_stage'])}',
             );
           }
+          final asrInfo = icaReport['asr'];
+          if (asrInfo is Map<String, dynamic>) {
+            emit(
+              .92,
+              'ASR (${asrInfo['mode']}, cutoff ${asrInfo['cutoff']}): '
+              '${asrInfo['samples_changed']} of ${asrInfo['samples_total']} samples changed',
+            );
+          }
         }
         for (final w in (summary['warnings'] as List?) ?? const []) {
           emit(
@@ -695,6 +703,7 @@ class ExtractionService {
       final retained = (resultSummary['retained_parent_epochs'] as List?)
           ?.cast<int>();
       final preserveTimeline =
+          options.asrMode != 'reject' &&
           stim == null &&
           selection.acceptedIntervals.isEmpty &&
           selection.rejectedIntervals.isEmpty;
@@ -806,10 +815,7 @@ class ExtractionService {
             'rejected_intervals': selection.rejectedIntervals,
           },
           'markers': [for (final marker in copiedMarkers) marker.toJson()],
-          'timeline_preserved':
-              stim == null &&
-              selection.acceptedIntervals.isEmpty &&
-              selection.rejectedIntervals.isEmpty,
+          'timeline_preserved': preserveTimeline,
         }),
       );
       var cleaned = await RecordingLoader().load(outputPath);
@@ -1273,6 +1279,7 @@ class ExtractionService {
       ('Downsample', prepOpts?.downsample ?? false),
       ('Bad Ch Detection', prepOpts?.badchannel ?? false),
       ('ICA + ICLabel', (prepOpts?.icaMethod ?? 'none') != 'none'),
+      ('ASR', (prepOpts?.asrMode ?? 'off') != 'off'),
       ('Muscle cleaner', (prepOpts?.muscleMethod ?? 'none') != 'none'),
       ('Bad Ch Interpolate', prepOpts?.interpolate ?? false),
       ('CAR Reference', true),
@@ -1611,6 +1618,8 @@ class ExtractionService {
         if (prepOpts.badchannel) 'Bad channel detection',
         if (prepOpts.icaMethod != 'none')
           'ICA (${prepOpts.icaMethod}) + ICLabel',
+        if (prepOpts.asrMode != 'off')
+          'ASR ${prepOpts.asrMode} (standard, cutoff ${prepOpts.asrRepairCutoff.toStringAsFixed(1)})',
         if (prepOpts.muscleMethod != 'none')
           'Muscle cleaner (${prepOpts.muscleMethod})',
         if (prepOpts.interpolate) 'Spherical interpolation',

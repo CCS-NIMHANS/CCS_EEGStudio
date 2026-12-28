@@ -1,6 +1,6 @@
 # Local interactive preprocessing preview
 
-Each bar expands to reveal its settings. Apply enables that operation in the displayed pipeline; Disable removes it. Changed parameters show Update. Operations always follow the scientific pipeline order: resample, filter, bad-channel detection, ICA, muscle cleaning (BSS-CCA), interpolation, reference. Clicking controls in another order does not change this processing order.
+Each bar expands to reveal its settings. Apply enables that operation in the displayed pipeline; Disable removes it. Changed parameters show Update. Operations always follow the scientific pipeline order: resample, filter, bad-channel detection, ICA, muscle cleaning (BSS-CCA), standard ASR, interpolation, reference. Clicking controls in another order does not change this processing order.
 
 Cached combinations switch without another engine run. New combinations reuse unchanged upstream stages through lossless float64 checkpoints. For example, enabling re-reference after ICA reuses the ICA fit. Changing filtering or channel exclusions changes ICA's input and requires a new fit once. Reading stored samples still takes disk I/O; first-time downstream operations still require computation.
 
