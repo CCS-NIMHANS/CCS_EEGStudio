@@ -1,3 +1,4 @@
+// Source: MNE-Python (BSD-3-Clause), https://github.com/mne-tools/mne-python
 // GENERATED from MNE-Python standard_1005, GSN-HydroCel-129, GSN-HydroCel-257.
 
 // ignore_for_file: constant_identifier_names

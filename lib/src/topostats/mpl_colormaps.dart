@@ -1,3 +1,4 @@
+// Source: Matplotlib (Matplotlib License), https://github.com/matplotlib/matplotlib
 // GENERATED from matplotlib 3.10 colormaps (256-entry LUTs, 0xAARRGGBB).
 
 const Map<String, List<int>> kMplColormaps = {

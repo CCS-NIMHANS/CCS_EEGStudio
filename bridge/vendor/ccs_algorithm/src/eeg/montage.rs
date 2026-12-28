@@ -1,3 +1,4 @@
+// Source: MNE-Python (BSD-3-Clause), https://github.com/mne-tools/mne-python
 use std::collections::HashMap;
 use std::sync::LazyLock;
 

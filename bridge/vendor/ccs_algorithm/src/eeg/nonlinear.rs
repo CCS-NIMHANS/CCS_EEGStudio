@@ -1,3 +1,5 @@
+// Source: antropy (BSD-3-Clause), https://github.com/raphaelvallat/antropy
+// Source: Lempel-Ziv_Complexity (MIT), https://github.com/Naereen/Lempel-Ziv_Complexity
 use nalgebra::{Matrix3, SymmetricEigen};
 use std::collections::{BTreeMap, BTreeSet};
 

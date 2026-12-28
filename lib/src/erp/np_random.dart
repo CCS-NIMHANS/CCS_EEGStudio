@@ -1,3 +1,4 @@
+// Source: NumPy (BSD-3-Clause), https://github.com/numpy/numpy
 // lib/src/erp/np_random.dart
 //
 // Bit-exact port of numpy's default generator,

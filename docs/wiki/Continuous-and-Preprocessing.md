@@ -41,7 +41,7 @@ flowchart TD
 | **Detect Bad Channels** | Flatline, correlation & line-noise check | Feeds bad-channel list to interpolation |
 | **ICA / ICLabel** | Automated ocular/muscle component rejection | Respects epoch boundaries when run on epoched data |
 | **Muscle Cleaning** | BSS-CCA lagged-signal muscle artifact reduction | Optional EMG cleaning |
-| **ASR (standard)** | Standard ASR, our own implementation from Mullen et al. 2015, Blum et al. 2019 and Miyakoshi 2023 | `correct` or `reject`; default cutoff `10` (≈ 20 in EEGLAB) |
+| **ASR (standard)** | Standard ASR, our own implementation from Mullen et al. 2015, Blum et al. 2019 and Miyakoshi 2023. Detection is less sensitive between 6 and 15 Hz to protect brain rhythms, so artifacts that lie only in this band are removed less | `correct` or `reject`; default cutoff `10` (≈ 20 in EEGLAB) |
 | **Interpolate (Surround-Aware)** | Spherical spline repair with 3D surround-support check | Configurable `min neighbors`, `max angle`, `max gap`; safely skips unsupported edge channels |
 | **Re-reference** | Average (default) / Linked-ear / Custom ref | Default `Standard (5)` preset applies Resample, Filter, Bad Ch, Interpolate, Reference; also offers `Full (ICA+ASR)` |
 

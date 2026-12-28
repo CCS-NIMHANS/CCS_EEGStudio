@@ -1,6 +1,6 @@
-//! Weighted graph-theory measures and Louvain community detection for connectivity matrices.
-//!
-//! Mirrors `tests/reference/graph_ref.py` (validated against bctpy / networkx on planted-community graphs).
+//! Own implementation of published weighted graph-theory measures and Louvain community detection:
+//! Brandes (2001), Blondel et al. (2008), Onnela et al. (2005), Fagiolo (2007), and Rubinov & Sporns (2010).
+//! Mirrors `tests/reference/graph_ref.py` (cross-checked on planted-community graphs).
 //! Input is a connectivity matrix `raw[i][j]` (undirected: symmetric; directed: source i -> target j).
 //! Negative / non-finite entries are treated as 0.  A proportional threshold keeps the strongest `density`
 //! fraction of edges and normalises weights to (0, 1].  Path lengths are 1 / weight.

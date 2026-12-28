@@ -1,6 +1,9 @@
 //! Extended Physics-Informed Kolmogorov-Arnold Network (XPIKAN) for EEG
 //! 3-shell volume conduction and physics-regularized inverse projection.
 //!
+//! Own implementation from published mathematical formulation (method only;
+//! solves a linear system, with no code from the PyTorch repository).
+//!
 //! References:
 //! - Fokas, Aghaei & Hashemzadeh (2026), *A Preliminary Analysis of a
 //!   Physics-Informed Neural Network for the Forward Problem in EEG*

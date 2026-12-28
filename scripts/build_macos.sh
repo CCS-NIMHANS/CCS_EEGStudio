@@ -69,6 +69,12 @@ chmod +x "$APP/Contents/MacOS/ccs-eeg-engine"
 # Remove stale developer tools directory if it crept in from a previous run.
 rm -rf "$APP/Contents/Resources/tools"
 
+# Bundle MIT licence, third-party notices, and full licence texts.
+install -m 0644 "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE"
+install -m 0644 "$ROOT/THIRD_PARTY_NOTICES.md" "$APP/Contents/Resources/THIRD_PARTY_NOTICES.md"
+rm -rf "$APP/Contents/Resources/licenses"
+cp -R "$ROOT/docs/licenses" "$APP/Contents/Resources/licenses"
+
 # ── Code sign (Developer ID if available, else ad-hoc fallback) ────────────
 DEVID_DETECTED="$(security find-identity -v -p codesigning 2>/dev/null \
   | grep -m 1 'Developer ID Application:' || true)"

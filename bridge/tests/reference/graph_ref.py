@@ -1,4 +1,6 @@
-"""Reference implementation (numpy) mirrored 1:1 by bridge/vendor/ccs_algorithm/src/eeg/graph_theory.rs."""
+"""Own reference implementation (NumPy) of published graph-theory formulas
+(Brandes 2001; Blondel et al. 2008; Onnela et al. 2005; Fagiolo 2007; Rubinov & Sporns 2010),
+mirrored 1:1 by bridge/vendor/ccs_algorithm/src/eeg/graph_theory.rs."""
 import numpy as np
 
 def threshold(raw, density, directed):

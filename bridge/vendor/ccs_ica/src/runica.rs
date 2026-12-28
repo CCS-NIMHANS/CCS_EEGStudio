@@ -1,3 +1,4 @@
+// Source: EEGLAB (BSD-2-Clause), https://github.com/sccn/eeglab
 //! Port of EEGLAB `runica.m` (Infomax / extended-Infomax ICA, Bell & Sejnowski 1995; Lee, Girolami &
 //! Sejnowski 1999) as shipped in EEGLAB 2024.2.1 (`functions/sigprocfunc/runica.m`).
 //!

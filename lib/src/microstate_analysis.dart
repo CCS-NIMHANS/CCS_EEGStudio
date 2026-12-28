@@ -2168,11 +2168,11 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
           [
             'Each head is one recurring scalp pattern, seen from above (nose up). Red and blue are opposite polarity relative to the average; the sign is arbitrary, so a map and its colour-reversed version are the same state. Colours are scaled per map (± its own maximum), so compare shapes, not amplitudes. The line under each head gives that state\'s share of the recording, its mean duration, and how often it starts.',
             if (result.canonicalCorrelations.any((r) => r != null))
-              'The r next to a label is its absolute spatial correlation with the matched MetaMaps_2023_06 canonical template.'
+              'The r next to a label is its absolute spatial correlation with the class A–D topography calculated from published descriptions (Michel & Koenig 2018). States A–D receive a letter; all others are labelled U1, U2, …'
             else
-              'No canonical template exists for a ${result.prototypes.length}-state solution, so these states are labelled in order (A, B, …) and carry no established functional meaning. Use 4–7 states if you want canonical labels and r values.',
+              'States are labelled in order (A, B, …) without canonical template matching.',
             if (result.stateLabels.any((label) => label.startsWith('U')))
-              'U = unmatched: this state did not reach |r| > 0.5 with the remaining template maps.',
+              'U = unmatched: this state did not reach |r| > 0.5 with the remaining class A–D maps.',
           ].join(' '),
           textAlign: TextAlign.center,
           style:  TextStyle(color: CcsTheme.resolve(Color(0xFF475569)), fontSize: 11),

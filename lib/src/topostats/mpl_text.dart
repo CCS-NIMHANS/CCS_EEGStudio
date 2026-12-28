@@ -1,3 +1,4 @@
+// Source: Matplotlib (Matplotlib License), https://github.com/matplotlib/matplotlib
 // lib/src/topostats/mpl_text.dart
 //
 // matplotlib-compatible text placement (Text._get_layout) on a Flutter

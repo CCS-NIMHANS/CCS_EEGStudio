@@ -1,3 +1,4 @@
+// Source: microsynt (MIT), https://github.com/Frederic-vW/EEG_microstates
 //! Artoni et al. (2023), NeuroImage 277:120196; entropy representation
 //! definitions cross-checked against Frederic-vW's MIT-licensed microsynt.py.
 use serde::Serialize;

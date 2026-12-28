@@ -1,3 +1,5 @@
+// Source: NumPy (BSD-3-Clause), https://github.com/numpy/numpy
+// Source: SciPy (BSD-3-Clause), https://github.com/scipy/scipy
 // lib/src/erp/sci_stats.dart
 //
 // Small numpy/scipy equivalents used by the ERP analysis:

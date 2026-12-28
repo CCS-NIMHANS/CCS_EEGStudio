@@ -1,5 +1,6 @@
 //! State Dynamics Analysis (SDA)
-//! Port of Python StateDynamics_v02 based on
+//! Own implementation from the published method:
+//! Mikhaylets et al. (2024), doi:10.3389/fninf.2023.1301718, and
 //! "EEG evidence for reproducible neural states during Buddhist Highest Yoga Tantra meditation"
 //! (Sci Rep 2026, s41598-026-45893-4).
 

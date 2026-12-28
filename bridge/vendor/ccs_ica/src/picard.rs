@@ -1,3 +1,4 @@
+// Source: python-picard (BSD-3-Clause), https://github.com/mind-inria/picard
 //! Port of the `picard` Python package (Ablin, Cardoso, Gramfort 2018; v0.8) — `picard()` + `core_picard()`
 //! with the `tanh` density. Supports standard Picard and Picard-O (`ortho`), `extended`, PCA-whitening and
 //! `w_init`, mirroring the reference line by line. Also `pop_picard`, which mirrors EEGLAB

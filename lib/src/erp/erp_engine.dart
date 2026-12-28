@@ -1,6 +1,6 @@
 // lib/src/erp/erp_engine.dart
 //
-// Two-condition ERP analysis, a port of PilotStudy/scripts/compute_mmn_erp.py.
+// Two-condition ERP analysis (own CCS script: PilotStudy/scripts/compute_mmn_erp.py).
 // For each epoched file (session) and one electrode it computes:
 //   - per-epoch baseline correction over a pre-stimulus window
 //   - condition means ± SEM, optionally Savitzky–Golay smoothed (31, 3)

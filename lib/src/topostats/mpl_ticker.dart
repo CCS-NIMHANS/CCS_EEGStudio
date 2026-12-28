@@ -1,3 +1,4 @@
+// Source: Matplotlib (Matplotlib License), https://github.com/matplotlib/matplotlib
 // lib/src/topostats/mpl_ticker.dart
 //
 // Port of the matplotlib (3.10) tick machinery the reference figure relies

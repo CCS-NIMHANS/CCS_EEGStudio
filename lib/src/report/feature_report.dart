@@ -928,7 +928,7 @@ Future<void> writeFeatureReport({
         'ASR (standard)',
         p.asrMode != 'off',
         p.asrMode != 'off'
-            ? '${p.asrMode}, cutoff ${p.asrRepairCutoff.toStringAsFixed(1)} (standard ASR, our own implementation from Mullen et al. 2015, Blum et al. 2019 and Miyakoshi 2023)'
+            ? '${p.asrMode}, cutoff ${p.asrRepairCutoff.toStringAsFixed(1)} (standard ASR, our own implementation from Mullen et al. 2015, Blum et al. 2019 and Miyakoshi 2023; detection is less sensitive between 6 and 15 Hz to protect brain rhythms, so artifacts that lie only in this band are removed less)'
             : '',
       ),
       (

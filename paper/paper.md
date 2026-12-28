@@ -103,7 +103,7 @@ CCS EEG Studio is structured into three integrated tiers:
 
 ### 1. Preprocessing and artifact mitigation
 - **Bad-channel detection:** Windowed robust MAD, high-frequency noise ratio, and spatial correlation testing for noisy electrodes.
-- **Standard ASR:** Standard ASR, our own implementation from Mullen et al. 2015, Blum et al. 2019 and Miyakoshi 2023 (clean-room Euclidean subspace reconstruction with `correct` and `reject` modes; does not claim parity with EEGLAB).
+- **Standard ASR:** Standard ASR, our own implementation from Mullen et al. 2015, Blum et al. 2019 and Miyakoshi 2023 (clean-room Euclidean subspace reconstruction with `correct` and `reject` modes; does not claim parity with EEGLAB). Detection is less sensitive between 6 and 15 Hz to protect brain rhythms, so artifacts that lie only in this band are removed less.
 - **Muscle cleaning:** Lagged-signal BSS-CCA for high-frequency electromyographic artifact reduction.
 - **ICA & Neural Classification:** Fast preconditioned Picard ICA [@ablin2018] and extended Infomax [@bell1995], paired with a native Rust port of the ICLabel deep neural network [@piontonachini2019] for automated muscle, eye, line noise, and channel artifact labeling.
 - **Current Source Density (CSD):** Spherical spline surface Laplacian interpolation [@perrin1989] eliminating reference electrode bias.
@@ -120,14 +120,14 @@ The ERP workspace supports cognitive paradigms (MMN, N170, N2pc, N400, P3, LRP, 
 - **Advanced ERP Math:** Regression ERP (rERP) via ordinary least squares and continuous time-expanded FIR overlap correction.
 
 ### 3. EEG microstates
-Implements modified $k$-means and Topographic Atomize and Agglomerate Hierarchical Clustering (TAAHC) to identify canonical microstate topographies (A–G) [@koenig2002]. It computes Global Field Power (GFP) peak dynamics, Global Explained Variance (GEV), mean microstate durations, occurrences, fractional coverage, Markov transition probabilities, and sequence syntax complexity.
+Implements modified $k$-means and Topographic Atomize and Agglomerate Hierarchical Clustering (TAAHC) to identify canonical microstate topographies (A–D, matching calculated templates from published descriptions; extra states labelled `U1`, `U2`, …) [@koenig2002]. It computes Global Field Power (GFP) peak dynamics, Global Explained Variance (GEV), mean microstate durations, occurrences, fractional coverage, Markov transition probabilities, and sequence syntax complexity.
 
 ### 4. Spectral, aperiodic & nonlinear metrics
 - **Aperiodic decomposition:** Native Rust Levenberg–Marquardt optimization of FOOOF / specparam [@donoghue2020] and Irregularly Resampled Auto-Spectral Analysis (IRASA) [@wen2016] to disentangle true oscillatory peaks from the background $1/f^\chi$ scale-free slope.
 - **Nonlinear complexity:** Permutation entropy, Sample entropy, SVD entropy, Petrosian and Higuchi fractal dimensions, Lempel-Ziv complexity, Autocorrelation Window (ACW), and Detrended Fluctuation Analysis (DFA) [@hardstone2012].
 
 ### 5. Source localization & connectivity
-- **Inverse modeling:** Minimum Norm Estimates (MNE), dynamic Statistical Parametric Mapping (dSPM), standardized low-resolution brain electromagnetic tomography (sLORETA), and Linearly Constrained Minimum Variance (LCMV) beamforming mapped to Desikan-Killiany cortical parcellations [@fischl2012].
+- **Inverse modeling:** Minimum Norm Estimates (MNE), dynamic Statistical Parametric Mapping (dSPM), standardized low-resolution brain electromagnetic tomography (sLORETA), and Linearly Constrained Minimum Variance (LCMV) beamforming mapped to Desikan-Killiany cortical parcellations [@fischl2012] using the MNE sample subject, 3-shell BEM leadfield (MNE sample data, OpenNeuro ds000248, CC0).
 - **Functional connectivity:** Gaussian-copula Mutual Information (GCMI) [@ince2017], Phase-Locking Value (PLV), Phase Lag Index (PLI), weighted Phase Lag Index (wPLI), spectral coherence, and directed within-epoch Transfer Entropy.
 
 ### 6. Group statistics with eTFCE

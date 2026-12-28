@@ -47,6 +47,12 @@ New-Item -ItemType Directory -Force -Path $StageDir, $AssetsDir | Out-Null
 
 try {
   Copy-Item -Path (Join-Path $ReleaseDir "*") -Destination $StageDir -Recurse -Force
+  $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+  Copy-Item -Path (Join-Path $RepoRoot "LICENSE") -Destination (Join-Path $StageDir "LICENSE") -Force
+  Copy-Item -Path (Join-Path $RepoRoot "THIRD_PARTY_NOTICES.md") -Destination (Join-Path $StageDir "THIRD_PARTY_NOTICES.md") -Force
+  $LicDst = Join-Path $StageDir "licenses"
+  New-Item -ItemType Directory -Force -Path $LicDst | Out-Null
+  Copy-Item -Path (Join-Path $RepoRoot "docs\licenses\*") -Destination $LicDst -Recurse -Force
 
   Add-Type -AssemblyName System.Drawing
   $absIcon = (Resolve-Path $IconPath).Path

@@ -1,3 +1,4 @@
+// Source: SciPy (BSD-3-Clause), https://github.com/scipy/scipy
 //! scipy-compatible Butterworth design (`scipy.signal.butter(..., output='sos')`) and zero-phase `sosfiltfilt`.
 
 use rustfft::num_complex::Complex64 as C;

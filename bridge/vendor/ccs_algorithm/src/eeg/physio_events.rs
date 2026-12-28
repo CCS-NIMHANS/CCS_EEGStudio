@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 
-use crate::cardiac::peaks::detect_ecg_peaks;
+use crate::eeg::ecg::detect_ecg_peaks;
 use crate::eeg::Recording;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

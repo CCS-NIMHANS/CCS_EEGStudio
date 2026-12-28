@@ -1,3 +1,5 @@
+// Source: specparam (Apache-2.0), https://github.com/fooof-tools/fooof
+// Source: SciPy (BSD-3-Clause), https://github.com/scipy/scipy
 use crate::eeg::features::{welch_median, welch_median_nperseg, BANDS};
 use nalgebra::{DMatrix, DVector};
 use rayon::prelude::*;

@@ -1,3 +1,5 @@
+// Source: MNE-Python (BSD-3-Clause), https://github.com/mne-tools/mne-python
+// Source: NumPy (BSD-3-Clause), https://github.com/numpy/numpy
 // lib/src/topostats/etfce.dart
 //
 // Exact port of the statistics used by PlotFeaturesTopoStats_20260801.py:

@@ -1,3 +1,4 @@
+// Source: Frites (BSD-3-Clause), https://github.com/brainets/frites
 //! Gaussian-copula estimators following BraiNets Frites (BSD-3-Clause).
 //! Temporal TE uses lagged samples within each epoch; epochs are never pooled.
 use nalgebra::DMatrix;

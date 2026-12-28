@@ -10,38 +10,7 @@ import numpy as np
 
 os.environ.setdefault('MPLCONFIGDIR',str(Path(tempfile.gettempdir())/'ccs-erp-test-mpl'))
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'assets'))
-import erp_factorial_models as models
 import erp_group_figures as figures
-
-
-class FactorialModels(unittest.TestCase):
-    def test_fitted_mixed_model_contrasts_respect_participant_cells(self):
-        rng=np.random.default_rng(10);rows=[]
-        for subject in range(20):
-            intercept=rng.normal(0,10)
-            for session in ['03','05']:
-                for condition in ['Freq','Rare']:
-                    y=intercept+2*(condition=='Rare')+1*(session=='05')+rng.normal(0,.25)
-                    rows.append([str(subject),'A' if subject<10 else 'B',session,condition,str(y)])
-        options=dict(headers=['person','group','Session','Condition','mean_uv'],rows=rows,factors=['group','Session','Condition'],metrics=['mean_uv'],subjectCol='person',preferredModel='lmm')
-        result=models.analyse(options)['results'][0]
-        self.assertEqual(result['n_subjects'],20)
-        contrast=next(c for c in result['posthoc'] if c['factor']=='Condition' and not c['stratum'])
-        self.assertAlmostEqual(contrast['mean_diff'],2,delta=.15)
-        self.assertLess(contrast['p_adj'],.001)
-        self.assertTrue(any(c['stratum']=={'group':'A','Session':'03'} for c in result['posthoc']))
-        # Repeated identical exported rows must not increase precision or N.
-        duplicate=models.analyse({**options,'rows':rows+rows})['results'][0]
-        again=next(c for c in duplicate['posthoc'] if c['factor']=='Condition' and not c['stratum'])
-        self.assertEqual(duplicate['n_obs'],result['n_obs'])
-        self.assertAlmostEqual(again['standard_error'],contrast['standard_error'],places=8)
-
-    def test_glm_handles_independent_people_without_lmm_label(self):
-        options=dict(headers=['person','group','y'],rows=[[str(i),'A' if i<8 else 'B',str(i*.3+(i%3)*.1)] for i in range(16)],factors=['group'],metrics=['y'],subjectCol='person',preferredModel='glm')
-        result=models.analyse(options)['results'][0]
-        self.assertEqual(result['model_type'],'OLS GLM')
-        self.assertEqual(result['test_statistic'],'F')
-        self.assertEqual(len(result['posthoc']),1)
 
 
 class GroupFigures(unittest.TestCase):

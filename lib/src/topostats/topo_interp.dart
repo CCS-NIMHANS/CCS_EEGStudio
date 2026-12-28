@@ -1,3 +1,5 @@
+// Source: MNE-Python (BSD-3-Clause), https://github.com/mne-tools/mne-python
+// Source: SciPy (BSD-3-Clause), https://github.com/scipy/scipy
 // lib/src/topostats/topo_interp.dart
 //
 // Port of mne.viz.plot_topomap's interpolation pipeline:

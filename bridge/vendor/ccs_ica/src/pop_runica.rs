@@ -1,3 +1,4 @@
+// Source: EEGLAB (BSD-2-Clause), https://github.com/sccn/eeglab
 //! Port of the numeric part of EEGLAB `pop_runica.m` for `icatype='runica'`:
 //! rank detection (`getrank`), PCA fallback for rank-deficient data, the call to `runica` with
 //! `'lrate',0.001` first, and the post-hoc variance re-ordering with `icawinv = pinv(W*S)`.

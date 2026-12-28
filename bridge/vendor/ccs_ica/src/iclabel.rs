@@ -1,3 +1,4 @@
+// Source: ICLabel (BSD-2-Clause), https://github.com/sccn/ICLabel
 //! ICLabel (Pion-Tonachini, Kreutz-Delgado & Makeig 2019) — port of the EEGLAB ICLabel plugin 1.6
 //! (`iclabel.m`, `ICL_feature_extractor.m`, `eeg_rpsd.m`, `eeg_autocorr*.m`, `topoplotFast.m`, `run_ICL.m`) for the
 //! default network (`netICL`).  The network itself runs in single precision like MatConvNet.

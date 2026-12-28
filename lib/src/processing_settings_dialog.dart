@@ -490,7 +490,7 @@ Future<bool> showProcessingSettings(
                         asrCutoff,
                         'ASR cutoff',
                         help:
-                            'Lower removes more. 10 is about the same as 20 in EEGLAB.',
+                            'Lower removes more. 10 is about the same as 20 in EEGLAB. Detection is less sensitive between 6 and 15 Hz to protect brain rhythms, so artifacts that lie only in this band are removed less.',
                       ),
                       if (config.muscleMethod == 'bss_cca')
                         field(
@@ -566,7 +566,7 @@ Future<bool> showProcessingSettings(
                   ),
                   field(
                     sourceModel,
-                    'Custom forward + atlas JSON path (empty = bundled fsaverage)',
+                    'Custom forward + atlas JSON path (empty = bundled MNE sample subject, 3-shell BEM)',
                     help:
                         'Fixed-orientation channels × sources leadfield and ROI source indices; HCPex requires a matching source grid. Identity noise covariance.',
                   ),
@@ -584,12 +584,12 @@ Future<bool> showProcessingSettings(
                       final fwdLabel = sourceMethod == 'xpikan'
                           ? 'XPIKAN 3-shell PINN (concentric spherical)'
                           : customModel.isEmpty
-                              ? 'MNE fsaverage 3-shell BEM (FreeSurfer cortical surface)'
+                              ? 'MNE sample subject, 3-shell BEM (OpenNeuro ds000248, CC0)'
                               : 'Custom JSON (${customModel.split(RegExp(r"[\\/]")).last})';
                       final condLabel = sourceMethod == 'xpikan'
                           ? 'Brain 0.33 S/m · Skull 0.0042 S/m · Scalp 0.33 S/m (radii 0.87 / 0.92 / 1.00)'
                           : customModel.isEmpty
-                              ? 'MNE fsaverage BEM: Brain 0.30 S/m · Skull 0.006 S/m · Scalp 0.30 S/m'
+                              ? 'MNE sample subject BEM: Brain 0.30 S/m · Skull 0.006 S/m · Scalp 0.30 S/m'
                               : 'Defined by custom leadfield JSON';
                       final atlasLabel = customModel.isEmpty
                           ? 'Desikan-Killiany 68 cortical ROIs (DK68)'

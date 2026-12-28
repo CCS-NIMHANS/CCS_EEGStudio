@@ -6,8 +6,6 @@ publish = false
 
 [lib]
 name = "ccs_eeg_engine"
-# rlib for the binary/tests; cdylib+staticlib to load from NeuroYukti over FFI.
-crate-type = ["rlib", "cdylib", "staticlib"]
 
 [[bin]]
 name = "ccs-eeg-engine"

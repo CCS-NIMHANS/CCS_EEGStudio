@@ -1,3 +1,4 @@
+// Source: mne-connectivity (BSD-3-Clause), https://github.com/mne-tools/mne-connectivity
 use nalgebra::{DMatrix, SymmetricEigen};
 use rustfft::{num_complex::Complex64, FftPlanner};
 

@@ -54,4 +54,4 @@ CCS EEG Studio is designed for cognitive neuroscience and clinical neurophysiolo
 
 ## Conduct and licence
 
-Participation is governed by the [Code of Conduct](CODE_OF_CONDUCT.md). By contributing, you agree that your contributions are licensed under the project's [MIT licence](LICENSE).
+Participation is governed by the [Code of Conduct](CODE_OF_CONDUCT.md) and our [Licensing & Privacy Policy](docs/LICENSING_POLICY.md). By contributing, you agree that your contributions are licensed under the project's [MIT licence](LICENSE).

@@ -60,7 +60,6 @@ dependencies = [
  "nalgebra",
  "rand",
  "rayon",
- "regex",
  "rustfft",
  "serde",
  "serde_json",

@@ -49,12 +49,16 @@ mkdir -p \
   "$package_root/DEBIAN" \
   "$install_dir" \
   "$package_root/usr/bin" \
+  "$package_root/usr/share/doc/ccseegstudio/licenses" \
   "$package_root/usr/share/applications" \
   "$package_root/usr/share/pixmaps" \
   "$package_root/usr/share/icons/hicolor/256x256/apps"
 
 # Copy entire Flutter bundle into the install prefix.
 cp -a "$bundle_dir/." "$install_dir/"
+install -m 0644 "$repo_root/LICENSE" "$package_root/usr/share/doc/ccseegstudio/LICENSE"
+install -m 0644 "$repo_root/THIRD_PARTY_NOTICES.md" "$package_root/usr/share/doc/ccseegstudio/THIRD_PARTY_NOTICES.md"
+cp -a "$repo_root/docs/licenses/." "$package_root/usr/share/doc/ccseegstudio/licenses/"
 
 # Symlink the executable so it is on PATH.
 ln -s "../lib/ccseegstudio/ccs_eeg_app" "$package_root/usr/bin/ccseegstudio"

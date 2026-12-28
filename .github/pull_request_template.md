@@ -15,3 +15,4 @@ A concise summary of the changes proposed in this pull request and the rationale
 - [ ] Tests added or updated for new/modified numerical methods
 - [ ] `CHANGELOG.md` updated for user-visible changes
 - [ ] No patient- or participant-identifiable data included
+- [ ] Follows [docs/LICENSING_POLICY.md](../docs/LICENSING_POLICY.md) (`python3 scripts/check_policy.py` passes)

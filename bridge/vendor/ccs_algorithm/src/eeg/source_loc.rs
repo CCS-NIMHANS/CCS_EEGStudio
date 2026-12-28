@@ -250,7 +250,7 @@ pub fn convert_with_model(
     }
     let samples = channels[0].len();
 
-    eprintln!("PROGRESS 10 Loading canonical fsaverage leadfield model...");
+    eprintln!("PROGRESS 10 Loading MNE sample subject 3-shell BEM leadfield model...");
     let compressed = include_bytes!("../resources/fsaverage_1005_roi.json.gz");
     let model: FsaverageData = if model_path.is_empty() {
         serde_json::from_reader(GzDecoder::new(&compressed[..]))

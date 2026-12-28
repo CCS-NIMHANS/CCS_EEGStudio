@@ -40,6 +40,7 @@ import 'report/methodology_report.dart';
 import 'models.dart';
 import 'theme.dart';
 import 'ui_settings.dart';
+import 'licences_dialog.dart';
 import 'topostats/topostats_batch.dart';
 import 'report/feature_report.dart';
 import 'topostats/topostats_engine.dart'
@@ -262,6 +263,13 @@ class CcsEegApp extends StatelessWidget {
                 const PlatformProvidedMenuItem(
                   type: PlatformProvidedMenuItemType.about,
                 ),
+              PlatformMenuItem(
+                label: 'Licences…',
+                onSelected: () {
+                  final ctx = navigatorKey.currentContext;
+                  if (ctx != null) showAppLicencesDialog(ctx);
+                },
+              ),
               if (PlatformProvidedMenuItem.hasMenu(
                 PlatformProvidedMenuItemType.servicesSubmenu,
               ))
@@ -3595,6 +3603,7 @@ class _FeatureHomeState extends State<FeatureHome>
                         'media': _toggleMediaPanel,
                         'cache': () => unawaited(_openCacheCleaner()),
                         'updates': _checkForUpdates,
+                        'licences': () => showAppLicencesDialog(context),
                         'reset': _clearPipeline,
                       };
                       actions[v]?.call();
@@ -3605,6 +3614,7 @@ class _FeatureHomeState extends State<FeatureHome>
                       const PopupMenuItem(value: 'media', child: Text('Video / Audio')),
                       const PopupMenuItem(value: 'cache', child: Text('Check & Clear Temporary Caches…')),
                       const PopupMenuItem(value: 'updates', child: Text('Updates')),
+                      const PopupMenuItem(value: 'licences', child: Text('Licences…')),
                       PopupMenuItem(value: 'reset', enabled: !_running && !_batchMaximized, child: const Text('Start fresh')),
                     ],
                     child: const Padding(padding: EdgeInsets.all(8), child: Text('File')),
@@ -6049,7 +6059,7 @@ class _FeatureHomeState extends State<FeatureHome>
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(
-                  '${_cfg.sourceMethod == 'xpikan' ? 'XPIKAN 3-shell PINN (σ = 0.33 / 0.0042 / 0.33 S/m, r = 0.87 / 0.92 / 1.00)' : _cfg.sourceModelPath.trim().isEmpty ? 'MNE fsaverage 3-shell BEM (σ = 0.30 / 0.006 / 0.30 S/m)' : 'Custom forward JSON'} · '
+                  '${_cfg.sourceMethod == 'xpikan' ? 'XPIKAN 3-shell PINN (σ = 0.33 / 0.0042 / 0.33 S/m, r = 0.87 / 0.92 / 1.00)' : _cfg.sourceModelPath.trim().isEmpty ? 'MNE sample subject, 3-shell BEM (σ = 0.30 / 0.006 / 0.30 S/m)' : 'Custom forward JSON'} · '
                   '${_cfg.sourceModelPath.trim().isEmpty ? 'DK68 (68 ROIs)' : 'Custom atlas'} · '
                   'fixed normals · λ² = ${(1.0 / (_cfg.sourceSnr * _cfg.sourceSnr)).toStringAsFixed(4)} · '
                   '${_cfg.sourceMethod == 'lcmv' ? '5% reg. data cov' : 'identity noise cov'}',
@@ -6097,7 +6107,7 @@ class _FeatureHomeState extends State<FeatureHome>
           ),
           const SizedBox(height: 8),
           _infoBox(
-            '${_cfg.sourceMethod.toUpperCase()} · ${_cfg.sourceModelPath.isEmpty ? 'fsaverage / DK68' : _shortName(_cfg.sourceModelPath)}\n'
+            '${_cfg.sourceMethod.toUpperCase()} · ${_cfg.sourceModelPath.isEmpty ? 'MNE sample 3-shell BEM / DK68' : _shortName(_cfg.sourceModelPath)}\n'
             'Fixed orientations · identity noise covariance',
             _accentBlue,
           ),

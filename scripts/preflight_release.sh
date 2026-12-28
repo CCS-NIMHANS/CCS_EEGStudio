@@ -39,6 +39,13 @@ echo "======================================================================"
 echo " CCS EEG Studio — Pre-Release CI Preflight SOP"
 echo "======================================================================"
 
+echo "[0/5] Licence and privacy policy check (scripts/check_policy.py)..."
+if python3 scripts/check_policy.py; then
+  pass_msg "scripts/check_policy.py passed"
+else
+  fail_msg "scripts/check_policy.py failed"
+fi
+
 echo "[1/5] Version metadata & CHANGELOG release-notes sync..."
 pubspec_ver="$(awk '/^version:/ {print $2; exit}' pubspec.yaml)"
 pubspec_ver="${pubspec_ver%%+*}"

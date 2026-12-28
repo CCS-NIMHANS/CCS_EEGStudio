@@ -1,3 +1,4 @@
+// Source: UnfoldSim.jl (MIT), https://github.com/unfoldtoolbox/UnfoldSim.jl
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';

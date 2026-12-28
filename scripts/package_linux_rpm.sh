@@ -49,6 +49,10 @@ mkdir -p "$source_dir/bundle" "$top_dir/SPECS"
 
 # Copy Flutter bundle into SOURCES.
 cp -a "$bundle_dir/." "$source_dir/bundle/"
+install -m 0644 "$repo_root/LICENSE" "$source_dir/LICENSE"
+install -m 0644 "$repo_root/THIRD_PARTY_NOTICES.md" "$source_dir/THIRD_PARTY_NOTICES.md"
+mkdir -p "$source_dir/licenses"
+cp -a "$repo_root/docs/licenses/." "$source_dir/licenses/"
 
 # Copy icon if available.
 icon_src=""
@@ -86,7 +90,7 @@ Name:           $package_name
 Version:        $version
 Release:        1%{?dist}
 Summary:        $description
-License:        Proprietary
+License:        MIT
 URL:            https://github.com/CCS-NIMHANS/CCS_EEGStudio
 BuildArch:      x86_64
 Requires:       gtk3, glibc, libstdc++, xz-libs
@@ -106,11 +110,15 @@ the CCS pipeline with a native Rust computation engine.
 mkdir -p \
   %{buildroot}/usr/lib/ccseegstudio \
   %{buildroot}/usr/bin \
+  %{buildroot}/usr/share/licenses/ccseegstudio/licenses \
   %{buildroot}/usr/share/applications \
   %{buildroot}/usr/share/pixmaps \
   %{buildroot}/usr/share/icons/hicolor/256x256/apps
 
 cp -a %{_sourcedir}/bundle/. %{buildroot}/usr/lib/ccseegstudio/
+install -m 0644 %{_sourcedir}/LICENSE %{buildroot}/usr/share/licenses/ccseegstudio/LICENSE
+install -m 0644 %{_sourcedir}/THIRD_PARTY_NOTICES.md %{buildroot}/usr/share/licenses/ccseegstudio/THIRD_PARTY_NOTICES.md
+cp -a %{_sourcedir}/licenses/. %{buildroot}/usr/share/licenses/ccseegstudio/licenses/
 ln -s ../lib/ccseegstudio/ccs_eeg_app %{buildroot}/usr/bin/ccseegstudio
 
 install -m 0644 %{_sourcedir}/ccseegstudio.desktop \
@@ -188,6 +196,7 @@ fi
 %files
 /usr/bin/ccseegstudio
 /usr/lib/ccseegstudio
+/usr/share/licenses/ccseegstudio
 /usr/share/applications/ccseegstudio.desktop
 /usr/share/pixmaps/ccseegstudio.png
 /usr/share/icons/hicolor/256x256/apps/ccseegstudio.png

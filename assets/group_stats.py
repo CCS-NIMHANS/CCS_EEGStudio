@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-# Adapted from CCS_SleepStudio/backend/group_stats.py. EEG epoch rows are
+# Own CCS code (from CCS_SleepStudio/backend/group_stats.py). EEG epoch rows are
 # aggregated before modeling, and metadata joins are validated as many-to-one.
 import tempfile
 os.environ.setdefault("MPLCONFIGDIR", str(Path(tempfile.gettempdir()) / "ccs-eeg-mpl"))
