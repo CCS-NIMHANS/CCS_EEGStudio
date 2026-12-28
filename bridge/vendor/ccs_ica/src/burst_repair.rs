@@ -54,9 +54,10 @@
 //!      shrinks the estimated SD and inflates recommended cutoffs. Because this implementation uses
 //!      unbiased symmetric `median` and `1.482602218505602 * MAD` of clean-window component RMS
 //!      amplitudes, its cutoff scale sits lower. Default here is `10.0` **(own choice selected
-//!      from the 5-seed, 28-channel benchmark `cutoff_scale_28ch_five_seeds`: preserves quiet EEG
-//!      and strong occipital alpha at 0.000 uV RMSE while cutting muscle, movement, and blink
-//!      errors substantially)**.
+//!      from the 5-seed, 28-channel benchmark `cutoff_scale_28ch_five_seeds`, where quiet EEG
+//!      and that simulation's milder occipital alpha burst stayed at 0.000 uV RMSE while cutting
+//!      muscle, movement, and blink errors; stronger or burstier rhythms are protected by the
+//!      fixed rhythm dip in step 4)**.
 //!    - *(Own choice)*: Zero eigenvalues of `C` satisfying `lambda_k <= 1e-12 * lambda_max`
 //!      before taking `sqrt`, preventing `sqrt(eps_mach) ~ 1e-8` nullspace ghosts on rank-
 //!      deficient data. Compute component window RMS directly from the clean-window covariances
@@ -82,11 +83,17 @@
 //!      moderately boosting EMG). Smooth that log-amplitude curve across `f >= 1 Hz` with two
 //!      passes of a boxcar of half-width `spec_smooth_hz` (default `2.0 Hz`), invert
 //!      `exp(-log_amp_smooth[k])`, normalize by the median gain over `[1 Hz, min(45 Hz, Nyquist)]`,
-//!      and clamp to `[spec_gain_min, spec_gain_max]` (default `[0.4, 3.0]`). Roll off smoothly
-//!      below `1 Hz` with a raised cosine to 0 at DC so slow drift is never boosted. Convert the
-//!      even real magnitude spectrum via IFFT into a Hann-windowed, strictly symmetric odd-length
-//!      zero-phase FIR kernel (half-length up to 0.5 s). Apply this filter per channel with
-//!      mirror reflection padding **only** to the calibration copy and the sliding-window
+//!      and clamp to `[spec_gain_min, spec_gain_max]` (default `[0.4, 3.0]`). After clamping (and
+//!      without re-clamping), multiply by a fixed brain-rhythm protection dip: factor
+//!      `rhythm_gain` (default `0.25`; `1.0` disables the dip) across
+//!      `[rhythm_low_hz, rhythm_high_hz]` (default `6–15 Hz`), with raised-cosine edges of width
+//!      `rhythm_edge_hz` (default `2 Hz`) returning smoothly to `1.0` at `4 Hz` and `17 Hz`
+//!      **(own choice, tested on simulated EEG)** so bursty or focal alpha, theta, and spindle
+//!      rhythms that do not appear in the recording's median spectrum are protected. Roll off
+//!      smoothly below `1 Hz` with a raised cosine to 0 at DC so slow drift is never boosted.
+//!      Convert the even real magnitude spectrum via IFFT into a Hann-windowed, strictly symmetric
+//!      odd-length zero-phase FIR kernel (half-length up to 0.5 s). Apply this filter per channel
+//!      with mirror reflection padding **only** to the calibration copy and the sliding-window
 //!      covariance/PCA/detection copy; apply the resulting spatial reconstruction operators `R_g`
 //!      strictly to the **original** data.
 //!
@@ -205,6 +212,14 @@ pub struct BurstRepairConfig {
     pub spec_gain_max: f64,
     /// Half-width in Hz for smoothing the estimated log-amplitude spectrum (default `2.0`).
     pub spec_smooth_hz: f64,
+    /// Multiplicative dip gain applied after clamping to protect brain rhythms (default `0.25`; `1.0` disables).
+    pub rhythm_gain: f64,
+    /// Lower flat-band edge of the rhythm-protection dip in Hz (default `6.0`).
+    pub rhythm_low_hz: f64,
+    /// Upper flat-band edge of the rhythm-protection dip in Hz (default `15.0`).
+    pub rhythm_high_hz: f64,
+    /// Raised-cosine transition width outside `[rhythm_low_hz, rhythm_high_hz]` in Hz (default `2.0`).
+    pub rhythm_edge_hz: f64,
     /// Output mode (`Correct` or `Reject`).
     pub mode: BurstMode,
 }
@@ -225,6 +240,10 @@ impl BurstRepairConfig {
             spec_gain_min: 0.4,
             spec_gain_max: 3.0,
             spec_smooth_hz: 2.0,
+            rhythm_gain: 0.25,
+            rhythm_low_hz: 6.0,
+            rhythm_high_hz: 15.0,
+            rhythm_edge_hz: 2.0,
             mode: BurstMode::Correct,
         }
     }
@@ -289,6 +308,30 @@ impl BurstRepairConfig {
             return Err(format!(
                 "burst_repair: invalid spec_smooth_hz {}",
                 self.spec_smooth_hz
+            ));
+        }
+        if !self.rhythm_gain.is_finite() || self.rhythm_gain <= 0.0 || self.rhythm_gain > 1.0 {
+            return Err(format!(
+                "burst_repair: invalid rhythm_gain {}",
+                self.rhythm_gain
+            ));
+        }
+        if !self.rhythm_low_hz.is_finite() || self.rhythm_low_hz < 0.0 {
+            return Err(format!(
+                "burst_repair: invalid rhythm_low_hz {}",
+                self.rhythm_low_hz
+            ));
+        }
+        if !self.rhythm_high_hz.is_finite() || self.rhythm_high_hz < self.rhythm_low_hz {
+            return Err(format!(
+                "burst_repair: invalid rhythm_high_hz {} (< {})",
+                self.rhythm_high_hz, self.rhythm_low_hz
+            ));
+        }
+        if !self.rhythm_edge_hz.is_finite() || self.rhythm_edge_hz < 0.0 {
+            return Err(format!(
+                "burst_repair: invalid rhythm_edge_hz {}",
+                self.rhythm_edge_hz
             ));
         }
         Ok(())
@@ -1126,6 +1169,28 @@ fn smooth_boxcar_two_pass(vals: &mut [f64], start: usize, end: usize, half_w: us
     }
 }
 
+/// Multiplicative brain-rhythm protection dip factor at frequency `f_hz`.
+fn rhythm_dip_factor(f_hz: f64, cfg: &BurstRepairConfig) -> f64 {
+    let g = cfg.rhythm_gain;
+    if (g - 1.0).abs() < 1e-15 {
+        return 1.0;
+    }
+    let lo = cfg.rhythm_low_hz;
+    let hi = cfg.rhythm_high_hz;
+    let edge = cfg.rhythm_edge_hz;
+    if f_hz >= lo && f_hz <= hi {
+        g
+    } else if edge > 0.0 && f_hz > lo - edge && f_hz < lo {
+        let u = (f_hz - (lo - edge)) / edge;
+        g + (1.0 - g) * 0.5 * (1.0 + (PI * u).cos())
+    } else if edge > 0.0 && f_hz > hi && f_hz < hi + edge {
+        let u = (f_hz - hi) / edge;
+        g + (1.0 - g) * 0.5 * (1.0 - (PI * u).cos())
+    } else {
+        1.0
+    }
+}
+
 /// Estimate a data-driven, smoothed, gain-clamped, zero-phase inverse-spectrum FIR kernel
 /// strictly within each trial (never bridging trial boundaries).
 fn fit_spectral_filter(trials: &[&Mat], cfg: &BurstRepairConfig) -> Vec<f64> {
@@ -1254,7 +1319,9 @@ fn fit_spectral_filter(trials: &[&Mat], cfg: &BurstRepairConfig) -> Vec<f64> {
 
     let mut h_mag = vec![0.0_f64; n_bins];
     for k in bin_1hz..n_bins {
-        h_mag[k] = (raw[k] / ref_gain).clamp(cfg.spec_gain_min, cfg.spec_gain_max);
+        let clamped = (raw[k] / ref_gain).clamp(cfg.spec_gain_min, cfg.spec_gain_max);
+        // Apply fixed rhythm-protection dip after clamping; do not clamp again.
+        h_mag[k] = clamped * rhythm_dip_factor(k as f64 * df, cfg);
     }
     let edge_gain = h_mag[bin_1hz];
     for k in 0..bin_1hz {
@@ -2425,5 +2492,399 @@ mod tests {
                 sum_aff[4] / n_s
             );
         }
+    }
+
+    #[test]
+    fn rhythm_dip_config_validation() {
+        let mut cfg = BurstRepairConfig::new(250.0);
+        assert!(cfg.validate().is_ok());
+
+        cfg.rhythm_gain = 1.0;
+        assert!(cfg.validate().is_ok());
+        assert!((rhythm_dip_factor(10.0, &cfg) - 1.0).abs() < 1e-15);
+
+        cfg.rhythm_gain = 0.25;
+        assert!((rhythm_dip_factor(4.0, &cfg) - 1.0).abs() < 1e-12);
+        assert!((rhythm_dip_factor(6.0, &cfg) - 0.25).abs() < 1e-12);
+        assert!((rhythm_dip_factor(10.0, &cfg) - 0.25).abs() < 1e-12);
+        assert!((rhythm_dip_factor(15.0, &cfg) - 0.25).abs() < 1e-12);
+        assert!((rhythm_dip_factor(17.0, &cfg) - 1.0).abs() < 1e-12);
+        assert!((rhythm_dip_factor(5.0, &cfg) - 0.625).abs() < 1e-12);
+        assert!((rhythm_dip_factor(16.0, &cfg) - 0.625).abs() < 1e-12);
+
+        cfg.rhythm_gain = 0.0;
+        assert!(cfg.validate().is_err());
+        cfg.rhythm_gain = 1.2;
+        assert!(cfg.validate().is_err());
+        cfg.rhythm_gain = 0.25;
+        cfg.rhythm_low_hz = -1.0;
+        assert!(cfg.validate().is_err());
+        cfg.rhythm_low_hz = 10.0;
+        cfg.rhythm_high_hz = 8.0;
+        assert!(cfg.validate().is_err());
+        cfg.rhythm_high_hz = 15.0;
+        cfg.rhythm_edge_hz = -0.5;
+        assert!(cfg.validate().is_err());
+    }
+
+    fn peak_window_sd(sig: &[f64], win_len: usize) -> f64 {
+        if sig.is_empty() || win_len == 0 {
+            return 0.0;
+        }
+        let w = win_len.min(sig.len());
+        let mut best = 0.0_f64;
+        let step = (w / 10).max(1);
+        let mut s = 0usize;
+        while s + w <= sig.len() {
+            let slice = &sig[s..s + w];
+            let mean = slice.iter().sum::<f64>() / w as f64;
+            let var = slice.iter().map(|&v| (v - mean) * (v - mean)).sum::<f64>() / w as f64;
+            let sd = var.sqrt();
+            if sd > best {
+                best = sd;
+            }
+            s += step;
+        }
+        best
+    }
+
+    struct RhythmSpec {
+        name: &'static str,
+        center_ch: usize,
+        f_lo: f64,
+        f_hi: f64,
+        target_peak_sd: f64,
+        ranges_sec: Vec<(f64, f64)>,
+        hann_full: bool,
+    }
+
+    fn synth_28ch_rhythm_case(seed: u32, spec: &RhythmSpec) -> (Mat, Mat, Vec<(usize, usize)>, Vec<usize>, Vec<(usize, usize)>, Vec<(usize, usize)>, Vec<(usize, usize)>) {
+        let srate = 250.0;
+        let n_samp = (68.0 * srate) as usize;
+        let coords = ch28_coords();
+        let n_ch = coords.len();
+        let mut rng = Mt19937::new(seed);
+
+        // Background EEG: 12 spatially distributed 1/f^1.5 cortical dipoles (no continuous resting alpha).
+        let n_src = 12usize;
+        let mut clean = Mat::zeros(n_ch, n_samp);
+        for s in 0..n_src {
+            let theta = 2.0 * PI * s as f64 / n_src as f64 + 0.15 * next_normal(&mut rng);
+            let z = 0.1 + 0.8 * rng.next_f64();
+            let r = (1.0 - z * z).max(0.0).sqrt();
+            let center = [r * theta.cos(), r * theta.sin(), z];
+            let topo = gaussian_topo(&coords, center, 0.55);
+            let sig = fft_one_over_f(n_samp, srate, 1.5, &mut rng);
+            let gain = 7.5 * (0.85 + 0.3 * rng.next_f64());
+            for ch in 0..n_ch {
+                let w = gain * topo[ch];
+                for t in 0..n_samp {
+                    clean[(ch, t)] += w * sig[t];
+                }
+            }
+        }
+        // Small independent sensor noise (~1.5 uV RMS), high-passed at 1 Hz.
+        for ch in 0..n_ch {
+            let white: Vec<f64> = (0..n_samp).map(|_| 1.5 * next_normal(&mut rng)).collect();
+            let hp = fft_bandpass(&white, srate, 1.0, 0.5 * srate);
+            for t in 0..n_samp {
+                clean[(ch, t)] += hp[t];
+            }
+        }
+
+        // Brain bursts to preserve (added to BOTH clean and dirty), scaled so peak 0.5 s SD == target_peak_sd.
+        let topo = gaussian_topo(&coords, coords[spec.center_ch], 0.42);
+        let aff_chs: Vec<usize> = (0..n_ch).filter(|&ch| topo[ch] >= 0.5).collect();
+        let mut burst_ranges = Vec::with_capacity(spec.ranges_sec.len());
+        let win_sd_len = (0.5 * srate).round() as usize;
+        for &(s_sec, e_sec) in &spec.ranges_sec {
+            let s = (s_sec * srate).round() as usize;
+            let e = (e_sec * srate).round() as usize;
+            let len = e - s;
+            let raw: Vec<f64> = (0..len).map(|_| next_normal(&mut rng)).collect();
+            let mut band = fft_bandpass(&raw, srate, spec.f_lo, spec.f_hi);
+            let taper_len = ((0.25 * srate).round() as usize).min(len / 2);
+            for i in 0..len {
+                let env = if spec.hann_full {
+                    0.5 * (1.0 - (2.0 * PI * i as f64 / len as f64).cos())
+                } else if i < taper_len {
+                    0.5 * (1.0 - (PI * i as f64 / taper_len as f64).cos())
+                } else if i >= len - taper_len {
+                    let j = len - 1 - i;
+                    0.5 * (1.0 - (PI * j as f64 / taper_len as f64).cos())
+                } else {
+                    1.0
+                };
+                band[i] *= env;
+            }
+            let pk_sd = peak_window_sd(&band, win_sd_len).max(1e-12);
+            let scale = spec.target_peak_sd / pk_sd;
+            for i in 0..len {
+                let val = band[i] * scale;
+                for ch in 0..n_ch {
+                    clean[(ch, s + i)] += topo[ch] * val;
+                }
+            }
+            burst_ranges.push((s, e));
+        }
+
+        let mut dirty = clean.clone();
+
+        // Non-overlapping artifact windows shared across all 6 rhythm schedules:
+        let muscle_ranges = vec![
+            ((8.5 * srate) as usize, (10.0 * srate) as usize),
+            ((13.5 * srate) as usize, (15.0 * srate) as usize),
+        ];
+        let movement_ranges = vec![
+            ((26.5 * srate) as usize, (28.0 * srate) as usize),
+            ((29.5 * srate) as usize, (31.0 * srate) as usize),
+        ];
+        let blink_ranges: Vec<(usize, usize)> = (0..5)
+            .map(|i| {
+                let s = (57.0 + 2.0 * i as f64) * srate;
+                (s as usize, (s + 0.35 * srate) as usize)
+            })
+            .collect();
+
+        // Muscle bursts: 20-110 Hz EMG at T7 (ch 11).
+        let muscle_topo = gaussian_topo(&coords, coords[11], 0.28);
+        for &(ms, me) in &muscle_ranges {
+            let len = me - ms;
+            let raw: Vec<f64> = (0..len).map(|_| next_normal(&mut rng)).collect();
+            let emg = fft_bandpass(&raw, srate, 20.0, 110.0);
+            let erms = (emg.iter().map(|v| v * v).sum::<f64>() / len as f64)
+                .sqrt()
+                .max(1e-12);
+            for i in 0..len {
+                let env = 0.5 * (1.0 - (2.0 * PI * i as f64 / len as f64).cos());
+                let val = 38.0 * env * emg[i] / erms;
+                for ch in 0..n_ch {
+                    dirty[(ch, ms + i)] += muscle_topo[ch] * val;
+                }
+            }
+        }
+
+        // Movement bursts: 1-8 Hz mechanical shift near C4 (ch 14).
+        let mov_topo = gaussian_topo(&coords, coords[14], 0.45);
+        for &(ms, me) in &movement_ranges {
+            let len = me - ms;
+            let raw: Vec<f64> = (0..len).map(|_| next_normal(&mut rng)).collect();
+            let low = fft_bandpass(&raw, srate, 1.0, 8.0);
+            let mx = low.iter().map(|v| v.abs()).fold(0.0_f64, f64::max).max(1e-12);
+            for i in 0..len {
+                let env = 0.5 * (1.0 - (2.0 * PI * i as f64 / len as f64).cos());
+                let val = 140.0 * env * low[i] / mx;
+                for ch in 0..n_ch {
+                    dirty[(ch, ms + i)] += mov_topo[ch] * val;
+                }
+            }
+        }
+
+        // Eye blinks: 5 frontal deflections (~115 uV peak at Fp1/Fp2), high-passed at 1 Hz.
+        let blink_topo = gaussian_topo(&coords, [0.0, 0.99, 0.0], 0.42);
+        let mut blink_trace = vec![0.0_f64; n_samp];
+        for &(bs, be) in &blink_ranges {
+            let len = be - bs;
+            for i in 0..len {
+                let u = i as f64 / len as f64;
+                blink_trace[bs + i] += (PI * u).sin().powi(2) * (1.0 + 0.35 * (1.0 - u));
+            }
+            let pk = blink_trace[bs..be].iter().copied().fold(0.0_f64, f64::max).max(1e-12);
+            for i in 0..len {
+                blink_trace[bs + i] *= 115.0 / pk;
+            }
+        }
+        let blink_hp = fft_bandpass(&blink_trace, srate, 1.0, 0.5 * srate);
+        for t in 0..n_samp {
+            let v = blink_hp[t];
+            for ch in 0..n_ch {
+                dirty[(ch, t)] += blink_topo[ch] * v;
+            }
+        }
+
+        (clean, dirty, burst_ranges, aff_chs, muscle_ranges, movement_ranges, blink_ranges)
+    }
+
+    #[test]
+    fn rhythm_dip_protects_brain_bursts_without_hurting_artifacts() {
+        let srate = 250.0;
+        let seeds = [101u32, 202, 303, 404, 505];
+        let all_chs: Vec<usize> = (0..28).collect();
+        let muscle_chs = vec![2, 7, 11, 16, 20];
+        let movement_chs = vec![5, 10, 14, 15, 19];
+        let frontal_chs = vec![0, 1, 2, 6];
+
+        let specs = vec![
+            RhythmSpec {
+                name: "alpha_9_11_3s_20s",
+                center_ch: 26, // Oz
+                f_lo: 9.0,
+                f_hi: 11.0,
+                target_peak_sd: 45.0,
+                ranges_sec: vec![(3.0, 6.0), (23.0, 26.0), (43.0, 46.0)],
+                hann_full: false,
+            },
+            RhythmSpec {
+                name: "alpha_9_11_8s_16s",
+                center_ch: 26, // Oz
+                f_lo: 9.0,
+                f_hi: 11.0,
+                target_peak_sd: 45.0,
+                ranges_sec: vec![(0.0, 8.0), (16.0, 24.0), (32.0, 40.0), (48.0, 56.0)],
+                hann_full: false,
+            },
+            RhythmSpec {
+                name: "slow_alpha_7p5_9",
+                center_ch: 26, // Oz
+                f_lo: 7.5,
+                f_hi: 9.0,
+                target_peak_sd: 45.0,
+                ranges_sec: vec![(3.0, 6.0), (23.0, 26.0), (43.0, 46.0)],
+                hann_full: false,
+            },
+            RhythmSpec {
+                name: "fast_alpha_11_13",
+                center_ch: 26, // Oz
+                f_lo: 11.0,
+                f_hi: 13.0,
+                target_peak_sd: 45.0,
+                ranges_sec: vec![(3.0, 6.0), (23.0, 26.0), (43.0, 46.0)],
+                hann_full: false,
+            },
+            RhythmSpec {
+                name: "theta_4_7_fz",
+                center_ch: 4, // Fz
+                f_lo: 4.0,
+                f_hi: 7.0,
+                target_peak_sd: 30.0,
+                ranges_sec: vec![(3.0, 6.0), (23.0, 26.0), (43.0, 46.0)],
+                hann_full: false,
+            },
+            RhythmSpec {
+                name: "spindles_12_15_cz",
+                center_ch: 13, // Cz
+                f_lo: 12.0,
+                f_hi: 15.0,
+                target_peak_sd: 30.0,
+                ranges_sec: vec![
+                    (2.0, 3.0),
+                    (12.0, 13.0),
+                    (22.0, 23.0),
+                    (32.0, 33.0),
+                    (42.0, 43.0),
+                    (52.0, 53.0),
+                ],
+                hann_full: true,
+            },
+        ];
+
+        println!("\n=== RHYTHM PROTECTION BENCHMARK (28ch, 5 seeds, cutoff=10.0, RMSE vs clean in uV) ===");
+        let mut printed_gains = false;
+        let mut failures: Vec<String> = Vec::new();
+        let n_s = seeds.len() as f64;
+
+        for spec in &specs {
+            // [burst_all, burst_aff, muscle_aff, mov_aff, blink_aff]
+            let mut before = [0.0_f64; 5];
+            let mut off = [0.0_f64; 5];
+            let mut on = [0.0_f64; 5];
+            let mut all_off = [0.0_f64; 3]; // muscle, mov, blink all-ch
+            let mut all_on = [0.0_f64; 3];
+
+            for &seed in &seeds {
+                let (clean, dirty, burst_r, aff_chs, muscle_r, mov_r, blink_r) =
+                    synth_28ch_rhythm_case(seed, spec);
+
+                before[2] += rmse_subset(&dirty, &clean, &muscle_chs, &muscle_r);
+                before[3] += rmse_subset(&dirty, &clean, &movement_chs, &mov_r);
+                before[4] += rmse_subset(&dirty, &clean, &frontal_chs, &blink_r);
+
+                let mut cfg_off = BurstRepairConfig::new(srate);
+                cfg_off.rhythm_gain = 1.0;
+                let (out_off, model_off) = match apply_burst_repair(&dirty, &cfg_off).unwrap() {
+                    BurstRepairOutput::Corrected { data, model } => (data, model),
+                    _ => panic!("expected Corrected"),
+                };
+
+                let cfg_on = BurstRepairConfig::new(srate);
+                let (out_on, model_on) = match apply_burst_repair(&dirty, &cfg_on).unwrap() {
+                    BurstRepairOutput::Corrected { data, model } => (data, model),
+                    _ => panic!("expected Corrected"),
+                };
+
+                if !printed_gains {
+                    let fs = [2.0, 4.0, 6.0, 10.0, 15.0, 17.0, 25.0, 40.0, 80.0];
+                    let g_off: Vec<String> = fs
+                        .iter()
+                        .map(|&f| format!("{:.0}={:.3}", f, kernel_gain_at(&model_off.spec_kernel, f, srate)))
+                        .collect();
+                    let g_on: Vec<String> = fs
+                        .iter()
+                        .map(|&f| format!("{:.0}={:.3}", f, kernel_gain_at(&model_on.spec_kernel, f, srate)))
+                        .collect();
+                    println!("[gain OFF] {}", g_off.join(" "));
+                    println!("[gain ON ] {}", g_on.join(" "));
+                    printed_gains = true;
+                }
+
+                off[0] += rmse_subset(&out_off, &clean, &all_chs, &burst_r);
+                off[1] += rmse_subset(&out_off, &clean, &aff_chs, &burst_r);
+                off[2] += rmse_subset(&out_off, &clean, &muscle_chs, &muscle_r);
+                off[3] += rmse_subset(&out_off, &clean, &movement_chs, &mov_r);
+                off[4] += rmse_subset(&out_off, &clean, &frontal_chs, &blink_r);
+                all_off[0] += rmse_subset(&out_off, &clean, &all_chs, &muscle_r);
+                all_off[1] += rmse_subset(&out_off, &clean, &all_chs, &mov_r);
+                all_off[2] += rmse_subset(&out_off, &clean, &all_chs, &blink_r);
+
+                on[0] += rmse_subset(&out_on, &clean, &all_chs, &burst_r);
+                on[1] += rmse_subset(&out_on, &clean, &aff_chs, &burst_r);
+                on[2] += rmse_subset(&out_on, &clean, &muscle_chs, &muscle_r);
+                on[3] += rmse_subset(&out_on, &clean, &movement_chs, &mov_r);
+                on[4] += rmse_subset(&out_on, &clean, &frontal_chs, &blink_r);
+                all_on[0] += rmse_subset(&out_on, &clean, &all_chs, &muscle_r);
+                all_on[1] += rmse_subset(&out_on, &clean, &all_chs, &mov_r);
+                all_on[2] += rmse_subset(&out_on, &clean, &all_chs, &blink_r);
+            }
+
+            for i in 0..5 {
+                before[i] /= n_s;
+                off[i] /= n_s;
+                on[i] /= n_s;
+            }
+            for i in 0..3 {
+                all_off[i] /= n_s;
+                all_on[i] /= n_s;
+            }
+
+            println!(
+                "{:<18} | burst_all {:6.3} -> {:6.3} | burst_aff {:6.3} -> {:6.3} | muscle {:6.3} -> {:6.3} (in {:6.3}) | mov {:6.3} -> {:6.3} (in {:6.3}) | blink {:6.3} -> {:6.3} (in {:6.3})",
+                spec.name,
+                off[0], on[0],
+                off[1], on[1],
+                off[2], on[2], before[2],
+                off[3], on[3], before[3],
+                off[4], on[4], before[4]
+            );
+            println!(
+                "{:<18} | [all-ch art] muscle {:6.3} -> {:6.3} | mov {:6.3} -> {:6.3} | blink {:6.3} -> {:6.3}",
+                "", all_off[0], all_on[0], all_off[1], all_on[1], all_off[2], all_on[2]
+            );
+
+            if off[1] > 0.05 {
+                if on[1] >= 0.5 * off[1] {
+                    failures.push(format!("{}: burst_aff did not fall clearly (off={:.3}, on={:.3})", spec.name, off[1], on[1]));
+                }
+            } else if on[1] > 0.05 {
+                failures.push(format!("{}: burst_aff rose above near-zero floor (off={:.3}, on={:.3})", spec.name, off[1], on[1]));
+            }
+            if on[2] > off[2] + 1e-3 {
+                failures.push(format!("{}: muscle rose (off={:.3}, on={:.3})", spec.name, off[2], on[2]));
+            }
+            if on[4] > off[4] + 1e-3 {
+                failures.push(format!("{}: blink rose (off={:.3}, on={:.3})", spec.name, off[4], on[4]));
+            }
+        }
+
+        assert!(failures.is_empty(), "rhythm benchmark checks failed:\n{}", failures.join("\n"));
     }
 }
