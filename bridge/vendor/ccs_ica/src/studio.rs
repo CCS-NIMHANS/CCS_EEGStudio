@@ -411,19 +411,16 @@ pub fn clean_ica(target: &[Vec<f64>], hp: &[Vec<f64>], locs: &[ChanLoc], srate: 
     if o.blink_stage {
         let eye = pick_eye_channel(locs, &o.eye_chan);
         rep.eye_chan = locs[eye].label.clone();
-        let mut events = Vec::new();
-        let boundary = o.epoch_samples.unwrap_or(target[eye].len());
+        let boundary = o.epoch_samples.filter(|&n| n > 0).unwrap_or(target[eye].len().max(1));
         eprintln!("PROGRESS 47 ICA: blink detection within {} saved trial(s)", target[eye].len().div_ceil(boundary));
-        let trial_filter = if o.epoch_samples.is_some() {
-            rep.notes.push("Blink detection filters saved trials independently with within-trial reflection for short windows; event times and boundaries are retained".into());
-            Some(crate::blink::eegfilt_coefficients(srate, 1.5, 15.0)?)
-        } else { None };
-        for (trial, samples) in target[eye].chunks(boundary).enumerate() {
-            let groups = if let Some(ref b) = trial_filter {
-                crate::blink::eyeblink_detection_epoch(samples, srate, b)?
-            } else { eyeblink_detection(samples, srate)? };
-            events.extend(groups.iter().flatten().map(|&e| e + trial * boundary));
-        }
+        let groups = if let Some(ep) = o.epoch_samples.filter(|&n| n > 0) {
+            rep.notes.push("Blink detection filters saved trials independently with a shared threshold across trials; event times and boundaries are retained".into());
+            let trials: Vec<&[f64]> = target[eye].chunks(ep).collect();
+            crate::blink::eyeblink_detection_trials(&trials, srate)?
+        } else {
+            eyeblink_detection(&target[eye], srate)?
+        };
+        let events: Vec<usize> = groups.into_iter().flatten().collect();
         rep.blink_events = events.len();
         let (epochs, pnts, trials) = blink_epochs(&hpm, &events, srate, o.nepochs, o.epoch_samples, &mut rng);
         rep.blink_epochs_used = trials;

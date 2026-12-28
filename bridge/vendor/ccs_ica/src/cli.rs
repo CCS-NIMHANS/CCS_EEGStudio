@@ -343,26 +343,6 @@ pub fn cmd_select(indir: &Path, outdir: &Path) -> Result<(), String> {
     std::fs::write(outdir.join("info.json"), info.to_string()).map_err(|e| e.to_string())
 }
 
-/// `blink`: `meta.json {pnts, srate}` + `data.f64` (one row).  Writes `events.json` (1-based, grouped),
-/// `filtered.f64` (eegfilt 1.5-15 Hz) and `firls.f64` (taps).
-pub fn cmd_blink(indir: &Path, outdir: &Path) -> Result<(), String> {
-    use crate::blink::*;
-    let meta = read_json(&indir.join("meta.json"))?;
-    let pnts = ji(&meta, "pnts").ok_or("meta.pnts missing")? as usize;
-    let srate = jf(&meta, "srate").ok_or("meta.srate missing")?;
-    let data = read_mat(&indir.join("data.f64"), 1, pnts)?;
-    let x: Vec<f64> = data.row(0).iter().cloned().collect();
-    let ev = eyeblink_detection(&x, srate)?;
-    let filt = eegfilt(&x, srate, 1.5, 15.0)?;
-    std::fs::create_dir_all(outdir).map_err(|e| e.to_string())?;
-    write_f64(&outdir.join("filtered.f64"), &filt)?;
-    let nyq = srate / 2.0;
-    let order = 3 * (srate / 1.5).trunc() as usize;
-    let w = firls(order, &[0.0, 0.85 * 1.5 / nyq, 1.5 / nyq, 15.0 / nyq, 1.15 * 15.0 / nyq, 1.0], &[0.0, 0.0, 1.0, 1.0, 0.0, 0.0])?;
-    write_f64(&outdir.join("firls.f64"), &w)?;
-    std::fs::write(outdir.join("events.json"), json!({ "events": ev }).to_string()).map_err(|e| e.to_string())
-}
-
 /// `studio`: end-to-end `studio::clean_ica` on one case: `meta.json {nchan,pnts,srate,method,fit_repair,seed,chanlocs:[{label,theta,radius}]}`
 /// + `data.f64` (target) [+ `hp.f64`].  Writes `clean.f64` and `report.json`.
 pub fn cmd_studio(indir: &Path, outdir: &Path) -> Result<(), String> {
