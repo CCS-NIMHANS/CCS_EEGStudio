@@ -4,7 +4,17 @@ All notable CCS EEG Studio changes are documented here. Version headings are
 also the source for GitHub Release notes, so a tagged release is rejected when
 its matching section is missing.
 
-## [Unreleased]
+## [1.4.0]
+
+### What changes in your results
+
+- **Source results** differ and should be calculated again: electrodes were misplaced on the head model.
+- **Microstates**: the class letters need the MetaMaps file, downloaded once. With 6 states, "F" of older versions is "G". Letters can differ because all classes are assigned together.
+- **ASR** is a new implementation with a new cutoff scale: 10 is about the same as 20 before. Old settings are converted.
+- **ICA** results can differ slightly, about as much as between two runs of version 1.3.4.
+- **DFA**, blink and heartbeat detection are new implementations. Values can differ slightly.
+- **Removed**: GEDAI, wICA, iCanClean, fE/I and the ASR variants, because their licences or patents do not fit an MIT program. Old settings and results still open.
+- Example recordings were withdrawn from the repository.
 
 ### Microstate class template naming (MetaMaps, user-downloaded)
 

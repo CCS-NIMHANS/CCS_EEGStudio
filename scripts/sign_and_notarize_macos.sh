@@ -102,6 +102,12 @@ while IFS= read -r -d '' bin; do
 done < <(find "$APP_PATH/Contents/MacOS" "$APP_PATH/Contents/Frameworks" -type f \( -name "*.dylib" -o -perm +111 \) -print0 2>/dev/null)
 echo "    ✓ All Mach-O binaries in bundle contain both x86_64 and arm64 slices."
 
+# Bundle MIT licence, third-party notices, and full licence texts.
+install -m 0644 "$ROOT/LICENSE" "$APP_PATH/Contents/Resources/LICENSE"
+install -m 0644 "$ROOT/THIRD_PARTY_NOTICES.md" "$APP_PATH/Contents/Resources/THIRD_PARTY_NOTICES.md"
+rm -rf "$APP_PATH/Contents/Resources/licenses"
+cp -R "$ROOT/docs/licenses" "$APP_PATH/Contents/Resources/licenses"
+
 mkdir -p "$OUT_DIR"
 
 TEMP_KEYCHAIN=""

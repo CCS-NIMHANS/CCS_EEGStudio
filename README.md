@@ -16,13 +16,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Latest release v1.3.4" src="https://img.shields.io/badge/Release-v1.3.4-2563eb"></a>
+  <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Latest release v1.4.0" src="https://img.shields.io/badge/Release-v1.4.0-2563eb"></a>
   <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/actions/workflows/build.yml"><img alt="Build desktop apps" src="https://github.com/CCS-NIMHANS/CCS_EEGStudio/actions/workflows/build.yml/badge.svg"></a>
   <a href="https://github.com/CCS-NIMHANS/CCS_EEGStudio/releases/latest"><img alt="Download for macOS, Windows, and Linux" src="https://img.shields.io/badge/Downloads-macOS%20%7C%20Windows%20%7C%20Linux-16a34a"></a>
 </p>
 
 <p align="center">
-  <b>Current version: 1.3.4</b> ·
+  <b>Current version: 1.4.0</b> ·
   <a href="docs/wiki/Home.md"><b>Visual Wiki</b></a> ·
   <a href="CHANGELOG.md"><b>Release Notes</b></a> ·
   <a href="docs/methods_and_validation.md"><b>Methods &amp; Validation</b></a> ·
@@ -74,11 +74,21 @@ Non-admin users can install/update per-user without `sudo` (see [Server Controls
 
 ---
 
-## What's new in v1.3.4
+## What's new in v1.4.0
+
+- **MIT Licence Clean-Up & Clean-Room Replacements.** Replaced ASR, blink detection, heartbeat detection, DFA, and polyphase resampling with clean-room or permissively licensed implementations. Removed GEDAI, wICA, iCanClean, fE/I, and older ASR variants; old settings and results still open with a clear note (old ASR cutoffs convert automatically to the new scale).
+- **Corrected `fsaverage` 3-Shell BEM Head Model.** Replaced the previous head model where electrodes were misplaced. **Source results from version 1.3.4 and earlier should be calculated again.**
+- **User-Downloaded Microstate Templates (`MetaMaps_2023_06.set`).** Microstate class letters (`A–G`) are assigned using a template `.set` file downloaded once by the user on opt-in (or a chosen local file); without one, states are labelled `S1, S2, …`. All classes are assigned together so clear matches come first (largest sum of `r^4`), and 6-state analyses now show `G` where older versions wrote `F`.
+- **Example recordings withdrawn** from the repository, and third-party licence texts are bundled inside every installer and visible under **File → Licences**.
+
+<details>
+<summary><b>Previously in v1.3.4</b></summary>
 
 - **Filter-Safe IRASA & FOOOF/specparam Fit Ranges (`auto` / `manual` / `legacy`).** Fit ranges now adapt to the filters applied to the recording (low-pass, high-pass, and IRASA's `1.9×` resampling span) with a sharper automatic FIR high-pass (`0.5 Hz` transition floor, restoring Delta: IRASA `1–21 Hz`, FOOOF `1–40 Hz` on default `0.5–40 Hz` FIR), updated IIR margins (low-pass `0.6×` / `0.75×`; high-pass `3×` order 2 / `2×` order ≥ 4), roll-off safety-net detection, settings dialog controls (including manual min/max Hz and acquisition filter inputs), and `<output>.spectral_ranges.json` + `.ccsanalysis` provenance export.
 - **Fixed Oscillatory AUC & Spectral Edge (`auc_FOOOF`, `auc_Irasa`, `oscspectraledge_*`).** Removed double aperiodic subtraction so AUC reports positive oscillatory area above the aperiodic fit, and fixed `oscspectraledge_*` to the interpolated true frequency below which half of the oscillatory power lies (`NaN` when no oscillatory power is present; IRASA gates at 5% of the aperiodic area). Values differ from earlier outputs.
 - **Updated FOOOF Defaults.** Changed default FOOOF maximum peaks from `20` to `5`.
+
+</details>
 
 <details>
 <summary><b>Previously in v1.3.3</b></summary>
