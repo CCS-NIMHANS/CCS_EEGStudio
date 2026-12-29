@@ -419,9 +419,9 @@ void main() {
   test('a new study never takes the folder of an existing one', () {
     final dir = Directory.systemTemp.createTempSync('free');
     addTearDown(() => dir.deleteSync(recursive: true));
-    expect(GroupStudy.freeFolder('${dir.path}/data'), '${dir.path}/ERP_GroupComparison');
-    File('${dir.path}/ERP_GroupComparison/${GroupStudy.fileName}').createSync(recursive: true);
-    expect(GroupStudy.freeFolder('${dir.path}/data'), '${dir.path}/ERP_GroupComparison 2');
+    expect(GroupStudy.freeFolder('${dir.path}${Platform.pathSeparator}data'), '${dir.path}${Platform.pathSeparator}ERP_GroupComparison');
+    File('${dir.path}${Platform.pathSeparator}ERP_GroupComparison${Platform.pathSeparator}${GroupStudy.fileName}').createSync(recursive: true);
+    expect(GroupStudy.freeFolder('${dir.path}${Platform.pathSeparator}data'), '${dir.path}${Platform.pathSeparator}ERP_GroupComparison 2');
   });
 
   test('a template brings its response analyses along under the session it was matched to', () {
@@ -693,7 +693,7 @@ void main() {
     expect(three.groups, ['HC', 'MSA', 'PD']);
     three.groups.remove('PD');
     await three.save();
-    expect((await GroupStudy.open('${dir.path}/${GroupStudy.fileName}')).groups, ['HC', 'MSA']);
+    expect((await GroupStudy.open('${dir.path}${Platform.pathSeparator}${GroupStudy.fileName}')).groups, ['HC', 'MSA']);
     final one = GroupStudy()..recordings.add(StudyRecording(path: '/a', subject: 'a'));
     one.nameOnlyGroup();
     expect(one.groups, ['Everyone']);

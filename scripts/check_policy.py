@@ -26,7 +26,7 @@ ORIGIN = re.compile(r"\b(port(ed)? (of|from)|adapted from|translated from|vendor
 SOURCE = re.compile(r"Source:\s*([^\n(]+?)\s*\(([^)\n]+)\)")
 CODE = (".rs", ".dart", ".py", ".swift", ".cc", ".cpp", ".h", ".sh", ".ps1")
 # Large files must be named here, with their licence in THIRD_PARTY_NOTICES.md.
-LARGE_OK = {"bridge/resources/fsaverage_1005_roi.json.gz", "bridge/vendor/ccs_algorithm/src/resources/fsaverage_1005_roi.json.gz",
+LARGE_OK = {"bridge/vendor/ccs_algorithm/src/resources/fsaverage_1005_roi.json.gz",
             "bridge/vendor/ccs_ica/data/netICL.bin"}
 CRATE_OK = {"MIT", "MIT-0", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "0BSD", "Unlicense", "Unicode-3.0", "CC0-1.0", "BSL-1.0"}
 DART_OK = {"MIT", "BSD", "BSD-2-Clause", "BSD-3-Clause", "BSD-3-Clause (Flutter/Dart SDK)", "Apache-2.0", "ISC", "Zlib", "MPL-2.0"}

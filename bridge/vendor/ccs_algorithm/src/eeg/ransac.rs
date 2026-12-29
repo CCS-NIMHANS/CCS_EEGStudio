@@ -1,3 +1,4 @@
+// Source: MNE-Python (BSD-3-Clause), https://github.com/mne-tools/mne-python
 use nalgebra::DMatrix;
 
 fn calc_g_order(x: f64, stiffness:i32) -> f64 {

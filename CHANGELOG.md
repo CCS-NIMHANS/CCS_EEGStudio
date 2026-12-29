@@ -6,6 +6,10 @@ its matching section is missing.
 
 ## [Unreleased]
 
+### Source-space head model correction
+
+- **Source results differ from version 1.3.4 and earlier.** The previous bundled forward model combined the MNE sample subject anatomy with the `fsaverage` electrode alignment, which misplaced electrodes on the head (for example, frontal pole regions peaked near `Fz` instead of `Fp1`/`Fp2`, and superior temporal regions shifted away from `T7`/`T8`). It has been replaced with a true `fsaverage, 3-shell BEM` (`oct6`, 8,196 sources, 68 Desikan–Killiany ROIs, FreeSurfer licence). **Source results produced with version 1.3.4 and earlier should be calculated again.**
+
 ### Guided group ERP comparison
 
 - **Batch Workspace → ERP** now opens on a guided five-step flow: recordings, conditions, participant review, window and channels, results. The previous screen is unchanged under **Older workbench**. Every step has its own help.

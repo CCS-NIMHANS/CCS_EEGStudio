@@ -127,7 +127,7 @@ Implements modified $k$-means and Topographic Atomize and Agglomerate Hierarchic
 - **Nonlinear complexity:** Permutation entropy, Sample entropy, SVD entropy, Petrosian and Higuchi fractal dimensions, Lempel-Ziv complexity, Autocorrelation Window (ACW), and Detrended Fluctuation Analysis (DFA) [@hardstone2012].
 
 ### 5. Source localization & connectivity
-- **Inverse modeling:** Minimum Norm Estimates (MNE), dynamic Statistical Parametric Mapping (dSPM), standardized low-resolution brain electromagnetic tomography (sLORETA), and Linearly Constrained Minimum Variance (LCMV) beamforming mapped to Desikan-Killiany cortical parcellations [@fischl2012] using the MNE sample subject, 3-shell BEM leadfield (MNE sample data, OpenNeuro ds000248, CC0).
+- **Inverse modeling:** Minimum Norm Estimates (MNE), dynamic Statistical Parametric Mapping (dSPM), standardized low-resolution brain electromagnetic tomography (sLORETA), and Linearly Constrained Minimum Variance (LCMV) beamforming mapped to Desikan-Killiany cortical parcellations [@fischl2012] using the `fsaverage, 3-shell BEM` (`oct6`, FreeSurfer licence) leadfield.
 - **Functional connectivity:** Gaussian-copula Mutual Information (GCMI) [@ince2017], Phase-Locking Value (PLV), Phase Lag Index (PLI), weighted Phase Lag Index (wPLI), spectral coherence, and directed within-epoch Transfer Entropy.
 
 ### 6. Group statistics with eTFCE

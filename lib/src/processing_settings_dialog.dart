@@ -566,7 +566,7 @@ Future<bool> showProcessingSettings(
                   ),
                   field(
                     sourceModel,
-                    'Custom forward + atlas JSON path (empty = bundled MNE sample subject, 3-shell BEM)',
+                    'Custom forward + atlas JSON path (empty = bundled fsaverage, 3-shell BEM)',
                     help:
                         'Fixed-orientation channels × sources leadfield and ROI source indices; HCPex requires a matching source grid. Identity noise covariance.',
                   ),
@@ -584,12 +584,12 @@ Future<bool> showProcessingSettings(
                       final fwdLabel = sourceMethod == 'xpikan'
                           ? 'XPIKAN 3-shell PINN (concentric spherical)'
                           : customModel.isEmpty
-                              ? 'MNE sample subject, 3-shell BEM (OpenNeuro ds000248, CC0)'
+                              ? 'fsaverage, 3-shell BEM (FreeSurfer licence)'
                               : 'Custom JSON (${customModel.split(RegExp(r"[\\/]")).last})';
                       final condLabel = sourceMethod == 'xpikan'
                           ? 'Brain 0.33 S/m · Skull 0.0042 S/m · Scalp 0.33 S/m (radii 0.87 / 0.92 / 1.00)'
                           : customModel.isEmpty
-                              ? 'MNE sample subject BEM: Brain 0.30 S/m · Skull 0.006 S/m · Scalp 0.30 S/m'
+                              ? 'fsaverage, 3-shell BEM: Brain 0.30 S/m · Skull 0.006 S/m · Scalp 0.30 S/m'
                               : 'Defined by custom leadfield JSON';
                       final atlasLabel = customModel.isEmpty
                           ? 'Desikan-Killiany 68 cortical ROIs (DK68)'
