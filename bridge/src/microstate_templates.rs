@@ -11,7 +11,10 @@
 //! * The class letters come from the file.
 //! * Electrodes that the template also has are taken as they are. Others are interpolated with the
 //!   spherical splines of the app (Perrin et al. 1989).
-//! * All classes are assigned together so that the summed |r| is largest. Polarity is ignored.
+//! * All classes are assigned together so that the sum of r^4 is largest. The fourth power makes one
+//!   strong match (r = 0.95) outweigh several weak ones, so a map that clearly belongs to a class
+//!   keeps its letter. Chosen on simulated maps with noise, extra maps and absent classes. Polarity
+//!   is ignored.
 
 use crate::mat_v5::{self, MatValue};
 use ccs_algorithm::eeg::{montage::lookup_electrode_pos, ransac::make_interpolation_matrix};
@@ -167,6 +170,11 @@ impl Templates {
     }
 }
 
+/// Weight of a pair in the assignment.
+fn weight(r: f64) -> f64 {
+    r.powi(4)
+}
+
 /// Try every assignment of classes (rows of `r`) to maps, leaving out branches that cannot win.
 fn search(r: &[Vec<f64>], used: &mut [bool], now: &mut Vec<Option<usize>>, sum: f64, best: &mut (f64, Vec<Option<usize>>)) {
     let class = now.len();
@@ -176,7 +184,7 @@ fn search(r: &[Vec<f64>], used: &mut [bool], now: &mut Vec<Option<usize>>, sum: 
         }
         return;
     }
-    let possible: f64 = r[class..].iter().map(|row| row.iter().fold(0.0, |m: f64, v| m.max(v.abs()))).sum();
+    let possible: f64 = r[class..].iter().map(|row| row.iter().fold(0.0, |m: f64, v| m.max(weight(*v)))).sum();
     if sum + possible <= best.0 {
         return;
     }
@@ -185,7 +193,7 @@ fn search(r: &[Vec<f64>], used: &mut [bool], now: &mut Vec<Option<usize>>, sum: 
     for map in order {
         used[map] = true;
         now.push(Some(map));
-        search(r, used, now, sum + r[class][map].abs(), best);
+        search(r, used, now, sum + weight(r[class][map]), best);
         now.pop();
         used[map] = false;
     }
@@ -312,6 +320,22 @@ mod tests {
         assert!(t.name_maps(&maps(4), &l).unwrap().iter().all(|m| m.class != "P"));
         assert_eq!(t.name_maps(&maps(5), &l).unwrap().len(), 5);
         assert_eq!(t.name_maps(&maps(20), &l).unwrap().len(), 5);
+    }
+
+    /// Filling every class must not take a clear match away.
+    #[test]
+    fn a_clear_match_keeps_its_letter() {
+        let assign = |r: &[Vec<f64>]| {
+            let mut best = (-1.0, Vec::new());
+            search(r, &mut vec![false; r[0].len()], &mut Vec::new(), 0.0, &mut best);
+            best.1
+        };
+        // Map 0 is K (0.96) and map 1 is L (0.96). Shifting all by one would name three maps badly.
+        let shifted = vec![vec![0.96, 0.30, 0.61], vec![0.76, 0.96, 0.20], vec![0.10, 0.78, 0.30]];
+        assert_eq!(assign(&shifted), vec![Some(0), Some(1), None]);
+        // A small loss for K gives M a clear match, so both are named.
+        let shared = vec![vec![0.73, 0.66], vec![0.96, 0.10]];
+        assert_eq!(assign(&shared), vec![Some(1), Some(0)]);
     }
 
     #[test]

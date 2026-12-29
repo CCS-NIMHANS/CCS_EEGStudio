@@ -136,10 +136,11 @@ MICROSTATELAB) into the app support folder after verifying byte size (`77768` by
 SHA-256 (`ea2e94c09ab5ff7e213847a8120b110d2818d77bea812e2a5333d1e96029f5c2`), or uses a
 user-chosen local `.set` template file.
 
-- Class letters (`A`–`G`) come directly from the template file using global assignment
-  maximizing summed `|r|` (polarity ignored; missing electrodes interpolated with spherical
-  splines). Note that in a 6-state analysis `MetaMaps_2023_06.set` names its classes
-  `A, B, C, D, E, G` (whereas v1.3.4 numbered them sequentially as `A–F`).
+- Class letters (`A`–`G`) come directly from the template file, where all classes are
+  assigned together; clear matches come first (largest sum of `r^4`, polarity ignored;
+  missing electrodes interpolated with spherical splines). Note that in a 6-state analysis
+  `MetaMaps_2023_06.set` names its classes `A, B, C, D, E, G` (whereas v1.3.4 numbered
+  them sequentially as `A–F`).
 - `U` (`U1`, `U2`, …): unmatched states whose `|r|` did not exceed `0.5`, or extra states
   beyond the template.
 - `S` (`S1`, `S2`, …): states ordered by explained variance when no template file is used.

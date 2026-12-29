@@ -9,7 +9,7 @@ its matching section is missing.
 ### Microstate class template naming (MetaMaps, user-downloaded)
 
 - **Microstate class letters now come from a template `.set` file supplied by the user.** Calculated A–D descriptions are no longer used. On first run without a file, the app offers to download `MetaMaps_2023_06.set` (Koenig et al. 2024, 40 study map sets, doi:10.1007/s10548-023-00993-6; GPL, never bundled in the repository or installers), choose a local MICROSTATELAB `.set` file, or continue without class letters (`S1`, `S2`, …). Downloads are saved in the app support folder only after exact size (77,768 bytes) and SHA-256 verification.
-- **6-state analyses can now show `G` where version 1.3.4 showed `F`.** `MetaMaps_2023_06.set` itself names its 6-class solution `A, B, C, D, E, G`, whereas version 1.3.4 numbered the classes sequentially. Class assignment is also now solved globally (maximizing summed `|r|`). Old saved results still open unchanged.
+- **6-state analyses can now show `G` where version 1.3.4 showed `F`.** `MetaMaps_2023_06.set` itself names its 6-class solution `A, B, C, D, E, G`, whereas version 1.3.4 numbered the classes sequentially. All classes are assigned together; clear matches come first (largest sum of `r^4`). Old saved results still open unchanged.
 
 ### Source-space head model correction
 

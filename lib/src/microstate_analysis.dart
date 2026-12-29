@@ -383,7 +383,8 @@ class MicrostateService {
       ..writeln()
       ..writeln(
         '- **A–G:** Class letters assigned from the user-supplied template file '
-        '(global assignment maximizing summed |r|, polarity ignored).',
+        '(all classes are assigned together; clear matches come first '
+        '(largest sum of r^4), polarity ignored).',
       )
       ..writeln(
         '- **U (U1, U2, …):** Unmatched state whose |r| did not exceed 0.5 with '
