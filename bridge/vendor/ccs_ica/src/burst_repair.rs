@@ -164,8 +164,11 @@ const PINV_REL_TOL: f64 = 1e-6;
 /// Relative tolerance on variance threshold comparisons to suppress floating-point chatter.
 const THRESH_REL_TOL: f64 = 1e-12;
 
-/// Absolute variance floor factor multiplying `max(1.0, max_eig)` to ignore flat/nullspace noise.
-const VAR_FLOOR_SCALE: f64 = 1e-24;
+/// Variance floor relative to the largest eigenvalue of the calibration or the current window.
+/// Averaged-reference, interpolated or ICA-cleaned data have directions without signal. Their
+/// eigenvalues are rounding errors, which grow with the largest eigenvalue, and must not count.
+/// `1e-10` in variance is one part in 100,000 in amplitude.
+const VAR_FLOOR_SCALE: f64 = 1e-10;
 
 /// Maximum Weiszfeld iterations for the Frobenius geometric median of window covariances.
 const GEOMED_MAX_ITER: usize = 200;
@@ -648,7 +651,6 @@ pub fn repair_segment(
     let max_reject = ((cfg.max_dims * n_ch as f64).floor() as usize)
         .max(1)
         .min(n_ch);
-    let var_floor = VAR_FLOOR_SCALE * model.max_eig.max(1.0);
 
     let weighted = apply_zero_phase_fir(data, &model.spec_kernel);
     let grid = build_grid_points(n_samp, step_len);
@@ -658,6 +660,7 @@ pub fn repair_segment(
         let (s, e) = centered_window(center, win_len, n_samp);
         let sigma = window_second_moment(&weighted, s, e);
         let (vals, v_mat) = linalg::sym_eig_sorted_asc(&sigma);
+        let var_floor = VAR_FLOOR_SCALE * vals.iter().copied().fold(model.max_eig, f64::max);
 
         // Compute excess ratio for components exceeding their directional threshold.
         let mut bad: Vec<(usize, f64)> = Vec::new();
@@ -800,7 +803,6 @@ pub fn detect_burst_mask(
 
     let win_len = (cfg.window_sec * cfg.srate).round().max(1.0) as usize;
     let step_len = (cfg.step_sec * cfg.srate).round().max(1.0) as usize;
-    let var_floor = VAR_FLOOR_SCALE * model.max_eig.max(1.0);
 
     let weighted = apply_zero_phase_fir(data, &model.spec_kernel);
     let grid = build_grid_points(n_samp, step_len);
@@ -810,6 +812,7 @@ pub fn detect_burst_mask(
         let (s, e) = centered_window(center, win_len, n_samp);
         let sigma = window_second_moment(&weighted, s, e);
         let (vals, v_mat) = linalg::sym_eig_sorted_asc(&sigma);
+        let var_floor = VAR_FLOOR_SCALE * vals.iter().copied().fold(model.max_eig, f64::max);
 
         let mut is_bad = false;
         for k in 0..n_ch {
@@ -2886,5 +2889,43 @@ mod tests {
         }
 
         assert!(failures.is_empty(), "rhythm benchmark checks failed:\n{}", failures.join("\n"));
+    }
+
+    /// Average reference and ICA removal take away dimensions. This must not raise the share of
+    /// rejected samples.
+    #[test]
+    fn missing_dimensions_do_not_raise_rejection() {
+        let (n_ch, srate) = (20, 250.0);
+        let n = (120.0 * srate) as usize;
+        for seed in [3, 4, 5] {
+            let mut full = synth_clean_eeg(n_ch, n, srate, seed);
+            full *= 30.0;
+            for t in 10_000..10_500 {
+                for ch in 0..5 {
+                    full[(ch, t)] += 900.0 * (2.0 * PI * 3.0 * t as f64 / srate).sin();
+                }
+            }
+            // Average reference: one dimension less. Two oblique projections: three less.
+            let mut project = Mat::identity(n_ch, n_ch) - Mat::from_element(n_ch, n_ch, 1.0 / n_ch as f64);
+            let referenced = &project * &full;
+            for k in 0..2 {
+                let a = DVector::from_fn(n_ch, |i, _| ((i * (k + 2)) as f64 * 0.7).sin());
+                let b = DVector::from_fn(n_ch, |i, _| ((i + k) as f64 * 1.3).cos());
+                let scale = b.dot(&a);
+                project = (Mat::identity(n_ch, n_ch) - &a * b.transpose() / scale) * project;
+            }
+            let reduced = &project * &full;
+            for cutoff in [7.5, 10.0, 15.0] {
+                let mut cfg = BurstRepairConfig::new(srate);
+                cfg.cutoff = cutoff;
+                for data in [&full, &referenced, &reduced] {
+                    let model = fit_reference(data, &cfg).unwrap();
+                    let mask = detect_burst_mask(data, &model, &cfg).unwrap();
+                    let share = mask.iter().filter(|m| **m).count() as f64 / n as f64;
+                    assert!(share < 0.10, "seed {seed}, cutoff {cutoff}: {share:.3} rejected");
+                    assert!(mask[10_000..10_500].iter().any(|m| *m), "burst missed");
+                }
+            }
+        }
     }
 }
