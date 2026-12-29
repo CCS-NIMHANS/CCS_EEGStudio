@@ -22,8 +22,16 @@ void main() {
     final result = MicrostateResult.fromJson('/tmp/legacy', json);
     expect(result.selectedStates, 7);
     expect(result.stateLabels, ['A', 'B', 'C', 'D', 'E', 'F', 'G']);
+    expect(result.templateSource, isNull);
     expect(result.canonicalCorrelations.length, 7);
     expect(result.canonicalCorrelations[4], closeTo(0.74, 1e-9));
     expect(result.canonicalCorrelations[6], closeTo(0.65, 1e-9));
+
+    final withSource = Map<String, dynamic>.from(json)
+      ..['template_source'] = 'custom.set';
+    expect(
+      MicrostateResult.fromJson('/tmp/new', withSource).templateSource,
+      'custom.set',
+    );
   });
 }

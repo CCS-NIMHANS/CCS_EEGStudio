@@ -33,7 +33,6 @@ CCS EEG Studio's own source code is released under the [MIT License](LICENSE). T
 | :--- | :--- | :--- | :--- |
 | **Standard ASR** | `bridge/vendor/ccs_ica/src/burst_repair.rs` | Mullen et al. (2015), Blum et al. (2019), Miyakoshi (2023) | Clean-room Euclidean implementation; fixed 6–15 Hz sensitivity dip to protect brain rhythms. |
 | **Eye-Blink Detector** | `bridge/vendor/ccs_ica/src/blink.rs` | Kleifges et al. (2017), BLINKER, doi:10.3389/fnins.2017.00012 | Clean-room implementation from published algorithm. |
-| **Microstate Templates (A–D)** | `bridge/src/microstate_templates.rs`, `bridge/src/microstates.rs` | Michel & Koenig (2018), doi:10.1016/j.neuroimage.2017.11.062 | Calculated class A–D topographies on recording coordinates; no GPL template file. |
 | **ECG R-Peak Detection** | `bridge/vendor/ccs_algorithm/src/eeg/ecg.rs` | Pan & Tompkins (1985), IEEE Trans. Biomed. Eng. | Own implementation from published algorithm. |
 | **Multi-Band DFA** | `bridge/vendor/ccs_algorithm/src/eeg/dfa.rs` | Hardstone et al. (2012), doi:10.3389/fphys.2012.00450 | Clean-room implementation (no fE/I). |
 | **IRASA** | `bridge/vendor/ccs_algorithm/src/eeg/spectral.rs` | Wen & Liu (2016), doi:10.1007/s10548-015-0448-0 | Own implementation from published method. |
@@ -47,6 +46,10 @@ CCS EEG Studio's own source code is released under the [MIT License](LICENSE). T
 
 - **Rust Compute Engine:** Locked in `bridge/Cargo.lock`. Includes `nalgebra` (**BSD-3-Clause**), `rustfft` (MIT OR Apache-2.0), `rayon` (MIT OR Apache-2.0), `serde` / `serde_json` (MIT OR Apache-2.0), `statrs` (MIT), `matfile` (MIT), `flate2` (MIT OR Apache-2.0), `matrixmultiply` (MIT/Apache-2.0), `rand` (MIT OR Apache-2.0), `regex` (MIT OR Apache-2.0), and `approx` (Apache-2.0).
 - **Dart / Flutter Packages:** Every direct and transitive package (70 total) is listed with its licence in `docs/licenses/dart_packages.md` (note: transitive `dbus 0.7.14` is **MPL-2.0**, used unmodified; licence text in `docs/licenses/MPL-2.0.txt`).
+
+## Downloaded by the user, not distributed by us
+
+- **MetaMaps template maps (`MetaMaps_2023_06.set`):** Averaged microstate template maps of 40 study map sets from Koenig et al. (2024), *Brain Topography* 37:218–231, doi:10.1007/s10548-023-00993-6. Published by the authors as part of MICROSTATELAB under the **GPL**. This file is **never** included in the CCS EEG Studio repository, tests, installers, or release artifacts. When a user clicks **Download MetaMaps** in the app, it is downloaded from the authors' pinned commit directly into the user's application support folder after verifying exact byte size (`77768` bytes) and SHA-256 (`ea2e94c09ab5ff7e213847a8120b110d2818d77bea812e2a5333d1e96029f5c2`).
 
 ## Excluded from MIT
 

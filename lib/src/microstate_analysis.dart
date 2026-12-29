@@ -12,6 +12,7 @@ import 'filtered_file_picker.dart';
 import 'package:flutter/material.dart';
 
 import 'extraction_service.dart';
+import 'microstate_template_store.dart';
 import 'models.dart';
 import 'recording_loader.dart';
 
@@ -33,6 +34,7 @@ class MicrostateOptions {
     this.syntaxWordLength = 6,
     this.removeEpochDc = true,
     this.syntaxLegacyWindows = false,
+    this.templatePath,
   });
 
   final int minStates;
@@ -49,6 +51,7 @@ class MicrostateOptions {
   final int syntaxWordLength;
   final bool removeEpochDc;
   final bool syntaxLegacyWindows;
+  final String? templatePath;
 
   Map<String, Object> toJson() => {
     'min_states': minStates,
@@ -65,6 +68,8 @@ class MicrostateOptions {
     'syntax_word_length': syntaxWordLength,
     'remove_epoch_dc': removeEpochDc,
     'syntax_legacy_windows': syntaxLegacyWindows,
+    if (templatePath != null && templatePath!.trim().isNotEmpty)
+      'template_path': templatePath!.trim(),
   };
 }
 
@@ -74,6 +79,7 @@ class MicrostateResult {
     this.removeEpochDc = false,
     required this.selectedStates,
     required this.stateLabels,
+    this.templateSource,
     required this.channelLabels,
     required this.channelPositions,
     required this.prototypes,
@@ -86,6 +92,7 @@ class MicrostateResult {
   final bool removeEpochDc;
   final int selectedStates;
   final List<String> stateLabels;
+  final String? templateSource;
   final List<String> channelLabels;
   final List<MicrostateScalpPosition> channelPositions;
   final List<List<double>> prototypes;
@@ -106,6 +113,7 @@ class MicrostateResult {
             for (var i = 0; i < (json['selected_states'] as num).toInt(); i++)
               String.fromCharCode(65 + i),
           ],
+    templateSource: json['template_source'] as String?,
     channelLabels: [
       for (final x in json['channel_labels'] as List) x as String,
     ],
@@ -338,12 +346,80 @@ class MicrostateService {
       onProgress(.99, 'Reading microstate and syntax results…');
       final decoded = await decodeMicrostateJsonInWorker(stdout);
       final result = MicrostateResult.fromJson(outputDirectory, decoded);
+      await _writeMicrostateReport(result);
       onProgress(1, 'Microstate analysis and exports complete');
       return result;
     } finally {
       _process = null;
       await temp.delete(recursive: true);
     }
+  }
+
+  Future<void> _writeMicrostateReport(MicrostateResult result) async {
+    final sep = Platform.pathSeparator;
+    final src = result.templateSource;
+    final isMetaMaps = isMetaMapsFileName(src);
+    final buf = StringBuffer()
+      ..writeln('# Microstate Analysis Report')
+      ..writeln()
+      ..writeln('- **Selected states:** ${result.selectedStates}')
+      ..writeln('- **Recordings:** ${result.recordings.length}')
+      ..writeln(
+        '- **Template file:** ${src ?? 'None (no template file used)'}',
+      );
+    if (isMetaMaps) {
+      buf
+        ..writeln('- **Study map sets:** $kMetaMapsStudyMapSets')
+        ..writeln('- **Reference:** $kMetaMapsReference');
+    } else if (src != null) {
+      buf.writeln('- **Reference (for MetaMaps templates):** $kMetaMapsReference');
+    }
+    buf
+      ..writeln(
+        '- **Per-epoch DC removal:** ${result.removeEpochDc ? 'On' : 'Off'}',
+      )
+      ..writeln()
+      ..writeln('## State Label Convention')
+      ..writeln()
+      ..writeln(
+        '- **A–G:** Class letters assigned from the user-supplied template file '
+        '(global assignment maximizing summed |r|, polarity ignored).',
+      )
+      ..writeln(
+        '- **U (U1, U2, …):** Unmatched state whose |r| did not exceed 0.5 with '
+        'any remaining template class, or extra states beyond the template.',
+      )
+      ..writeln(
+        '- **S (S1, S2, …):** States ordered by explained variance when no '
+        'template file was supplied.',
+      )
+      ..writeln()
+      ..writeln('## States')
+      ..writeln()
+      ..writeln('| State | Template \\|r\\| |')
+      ..writeln('| :--- | :--- |');
+    for (var i = 0; i < result.stateLabels.length; i++) {
+      final r = i < result.canonicalCorrelations.length
+          ? result.canonicalCorrelations[i]
+          : null;
+      buf.writeln(
+        '| ${result.stateLabels[i]} | ${r == null ? '—' : r.toStringAsFixed(4)} |',
+      );
+    }
+    buf
+      ..writeln()
+      ..writeln('## Per-Recording Summary')
+      ..writeln()
+      ..writeln('| Recording | Sample Rate (Hz) | Total GEV (%) |')
+      ..writeln('| :--- | :--- | :--- |');
+    for (final rec in result.recordings) {
+      buf.writeln(
+        '| ${rec.filename} | ${rec.sampleRate.toStringAsFixed(1)} | '
+        '${(rec.gevTotal * 100).toStringAsFixed(2)} |',
+      );
+    }
+    await File('${result.outputDirectory}${sep}MicrostateReport.md')
+        .writeAsString(buf.toString());
   }
 }
 
@@ -381,6 +457,7 @@ class MicrostateAnalysisView extends StatefulWidget {
     this.stage1Builder,
     this.onRunPreprocessing,
     this.onCloseBatch,
+    this.templateStore,
   });
   final bool showSidePanel;
   final EegRecording? activeRecording;
@@ -388,6 +465,7 @@ class MicrostateAnalysisView extends StatefulWidget {
   final Widget Function({VoidCallback? onNext})? stage1Builder;
   final Future<List<String>> Function()? onRunPreprocessing;
   final VoidCallback? onCloseBatch;
+  final MicrostateTemplateStore? templateStore;
 
   @override
   State<MicrostateAnalysisView> createState() => _MicrostateAnalysisViewState();
@@ -396,6 +474,15 @@ class MicrostateAnalysisView extends StatefulWidget {
 class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
   final _service = MicrostateService();
   final _loader = RecordingLoader();
+  late final MicrostateTemplateStore _templateStore =
+      widget.templateStore ?? MicrostateTemplateStore();
+  MicrostateTemplateState _templateState = const MicrostateTemplateState(
+    activePath: null,
+    continueWithoutTemplates: false,
+    isManagedDownload: false,
+  );
+  bool _templateBusy = false;
+  String? _templateStatus;
   final _states = TextEditingController(text: '8');
   final _peaks = TextEditingController(text: '300');
   final _segment = TextEditingController(text: '30');
@@ -438,6 +525,168 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
 
   EegRecording? get _interactiveInput =>
       _interactiveRecording ?? widget.activeRecording;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshTemplateState();
+  }
+
+  Future<void> _refreshTemplateState() async {
+    final next = await _templateStore.loadState();
+    if (!mounted) return;
+    setState(() => _templateState = next);
+  }
+
+  Future<void> _downloadTemplateFromSettings() async {
+    setState(() {
+      _templateBusy = true;
+      _templateStatus = 'Downloading $kMetaMapsFileName (78 KB)…';
+    });
+    try {
+      await _templateStore.downloadMetaMaps(
+        onProgress: (received, total) {
+          if (!mounted) return;
+          final pct = total > 0 ? (received * 100 / total).round() : 0;
+          setState(() => _templateStatus = 'Downloading… $pct%');
+        },
+      );
+      await _refreshTemplateState();
+      if (mounted) {
+        setState(() => _templateStatus = 'Saved and verified $kMetaMapsFileName.');
+      }
+    } catch (e) {
+      if (mounted) setState(() => _templateStatus = 'Download failed: $e');
+    } finally {
+      if (mounted) setState(() => _templateBusy = false);
+    }
+  }
+
+  Future<void> _chooseTemplateFromSettings() async {
+    final picked = await pickFilteredFiles(
+      context,
+      allowMultiple: false,
+      type: FileType.custom,
+      allowedExtensions: const ['set'],
+      dialogTitle: 'Choose a MICROSTATELAB .set template file',
+    );
+    final path = picked == null || picked.files.isEmpty
+        ? null
+        : picked.files.first.path;
+    if (path == null) return;
+    setState(() {
+      _templateBusy = true;
+      _templateStatus = null;
+    });
+    try {
+      await _templateStore.chooseLocalFile(path);
+      await _refreshTemplateState();
+      if (mounted) {
+        setState(() => _templateStatus = 'Using ${_name(path)}.');
+      }
+    } catch (e) {
+      if (mounted) setState(() => _templateStatus = 'Error: $e');
+    } finally {
+      if (mounted) setState(() => _templateBusy = false);
+    }
+  }
+
+  Future<void> _removeTemplateFromSettings() async {
+    setState(() {
+      _templateBusy = true;
+      _templateStatus = null;
+    });
+    try {
+      await _templateStore.removeTemplate();
+      await _refreshTemplateState();
+      if (mounted) {
+        setState(() => _templateStatus = 'Template removed.');
+      }
+    } catch (e) {
+      if (mounted) setState(() => _templateStatus = 'Error: $e');
+    } finally {
+      if (mounted) setState(() => _templateBusy = false);
+    }
+  }
+
+  Widget _templateSettingsCard() {
+    final state = _templateState;
+    final muted = CcsTheme.resolve(const Color(0xFF475569));
+    final border = CcsTheme.resolve(const Color(0xFFCBD5E1), border: true);
+    final cardBg = CcsTheme.resolve(const Color(0xFFFFFFFF), background: true);
+    final label = state.hasFile
+        ? state.fileName!
+        : state.continueWithoutTemplates
+        ? 'None (states labelled S1, S2, …)'
+        : 'Not set';
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Class template file',
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: muted),
+          ),
+          const SizedBox(height: 3),
+          Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+          if (state.hasFile) ...[
+            const SizedBox(height: 2),
+            Text(
+              state.activePath!,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 10, color: muted),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              OutlinedButton(
+                onPressed: _running || _templateBusy
+                    ? null
+                    : _downloadTemplateFromSettings,
+                child: Text(
+                  state.hasFile ? 'Download again' : 'Download MetaMaps',
+                  style: const TextStyle(fontSize: 11),
+                ),
+              ),
+              OutlinedButton(
+                onPressed: _running || _templateBusy
+                    ? null
+                    : _chooseTemplateFromSettings,
+                child: Text(
+                  state.hasFile ? 'Choose another…' : 'Choose file…',
+                  style: const TextStyle(fontSize: 11),
+                ),
+              ),
+              if (state.hasFile)
+                TextButton(
+                  onPressed: _running || _templateBusy
+                      ? null
+                      : _removeTemplateFromSettings,
+                  child: const Text('Remove', style: TextStyle(fontSize: 11)),
+                ),
+            ],
+          ),
+          if (_templateStatus != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              _templateStatus!,
+              style: TextStyle(fontSize: 10.5, color: muted),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 
   @override
   void dispose() {
@@ -535,6 +784,22 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
     final paths = _batch ? List<String>.of(_batchPaths) : const <String>[];
     if (!_batch && _interactiveInput == null) return;
     if (_batch && paths.isEmpty) return;
+
+    var tplState = await _templateStore.loadState();
+    String? templatePath = tplState.activePath;
+    if (!tplState.hasFile && !tplState.continueWithoutTemplates) {
+      if (!mounted) return;
+      final choice = await showMicrostateTemplatePromptDialog(
+        context,
+        store: _templateStore,
+      );
+      if (choice == null) return;
+      await _refreshTemplateState();
+      templatePath = choice.templatePath;
+    } else if (mounted) {
+      setState(() => _templateState = tplState);
+    }
+
     var output = _outputDirectory;
     output ??= await _pickOutputDirectory(
       dialogTitle: 'Microstate analysis output directory',
@@ -574,6 +839,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
           syntaxLegacyWindows: _syntaxLegacyWindows,
           peaksPerRecording: int.tryParse(_peaks.text)?.clamp(20, 5000) ?? 300,
           minSegmentMs: double.tryParse(_segment.text)?.clamp(0, 1000) ?? 30,
+          templatePath: templatePath,
         ),
         onProgress: (p, m) {
           if (mounted)
@@ -1623,6 +1889,8 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
         _field(_peaks, 'GFP peaks / recording'),
         const SizedBox(height: 8),
         _field(_segment, 'Minimum segment (ms)'),
+        const SizedBox(height: 10),
+        _templateSettingsCard(),
       ],
     );
   }
@@ -1960,6 +2228,8 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
                   ),
                 ],
               ),
+              const SizedBox(height: 10),
+              _templateSettingsCard(),
               const SizedBox(height: 14),
               _sectionTitle('3', 'Run & export'),
               const SizedBox(height: 9),
@@ -2168,11 +2438,15 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
           [
             'Each head is one recurring scalp pattern, seen from above (nose up). Red and blue are opposite polarity relative to the average; the sign is arbitrary, so a map and its colour-reversed version are the same state. Colours are scaled per map (± its own maximum), so compare shapes, not amplitudes. The line under each head gives that state\'s share of the recording, its mean duration, and how often it starts.',
             if (result.canonicalCorrelations.any((r) => r != null))
-              'The r next to a label is its absolute spatial correlation with the class A–D topography calculated from published descriptions (Michel & Koenig 2018). States A–D receive a letter; all others are labelled U1, U2, …'
+              result.templateSource != null
+                  ? 'A–G labels come from the template file ${result.templateSource}'
+                        '${isMetaMapsFileName(result.templateSource) ? ' ($kMetaMapsStudyMapSets study map sets, $kMetaMapsReference)' : ' ($kMetaMapsReference)'}. '
+                        'The r next to a label is its absolute spatial correlation (polarity ignored).'
+                  : 'A–G labels come from template correlation (legacy result; template file not recorded). The r next to a label is its absolute spatial correlation (polarity ignored).'
             else
-              'States are labelled in order (A, B, …) without canonical template matching.',
-            if (result.stateLabels.any((label) => label.startsWith('U')))
-              'U = unmatched: this state did not reach |r| > 0.5 with the remaining class A–D maps.',
+              'No template file was used: states are labelled S1, S2, … in descending order of explained variance.',
+            'U (U1, U2, …) = unmatched: did not reach |r| > 0.5 with any remaining template class, or extra state beyond the template. '
+                'S (S1, S2, …) = unlabelled state when no template file is used.',
           ].join(' '),
           textAlign: TextAlign.center,
           style:  TextStyle(color: CcsTheme.resolve(Color(0xFF475569)), fontSize: 11),
@@ -2244,7 +2518,7 @@ class _MicrostateAnalysisViewState extends State<MicrostateAnalysisView> {
         _transitionSection(result, recording),
         const SizedBox(height: 12),
         Text(
-          'Exports: MicrostateGroupStates.csv, MicrostateGroupSyntax.csv, MicrostateGroupTransitions.csv, GroupTables_README.txt, MicrostateDictionaryDiscovery.csv, MicrostateSyntax.csv, per-recording samples.csv (labels/GFP/fit), microstates.json, MicrostateAnalysisResults.csv, MicrostateSequenceMetrics.csv, MicrostateTransitions.csv, template topographies SVG, and per-recording sequence SVG in ${result.outputDirectory}',
+          'Exports: MicrostateReport.md, MicrostateGroupStates.csv, MicrostateGroupSyntax.csv, MicrostateGroupTransitions.csv, GroupTables_README.txt, MicrostateDictionaryDiscovery.csv, MicrostateSyntax.csv, per-recording samples.csv (labels/GFP/fit), microstates.json, MicrostateAnalysisResults.csv, MicrostateSequenceMetrics.csv, MicrostateTransitions.csv, template topographies SVG, and per-recording sequence SVG in ${result.outputDirectory}',
           style:  TextStyle(color: CcsTheme.resolve(Color(0xFF475569)), fontSize: 11),
         ),
       ],

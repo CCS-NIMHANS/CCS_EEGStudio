@@ -126,3 +126,20 @@ Auto mode (default) sets the ranges from the filters applied:
 - Modes: auto, manual (set min/max in advanced parameters), legacy (fixed 1-40 Hz, previous behaviour).
 - Default FOOOF maximum peaks is now 5 (recommended 3-5). Knee fitting is not implemented (fixed mode only).
 - IRASA and FOOOF are different estimators and need not agree; on strongly curved spectra they differ even without artefacts.
+
+## Microstate template naming
+
+No microstate template maps are bundled with CCS EEG Studio. When the user opts in,
+the app downloads `MetaMaps_2023_06.set` (averaged template maps from 40 study map sets,
+Koenig et al. 2024, `doi:10.1007/s10548-023-00993-6`, published under the GPL as part of
+MICROSTATELAB) into the app support folder after verifying byte size (`77768` bytes) and
+SHA-256 (`ea2e94c09ab5ff7e213847a8120b110d2818d77bea812e2a5333d1e96029f5c2`), or uses a
+user-chosen local `.set` template file.
+
+- Class letters (`A`–`G`) come directly from the template file using global assignment
+  maximizing summed `|r|` (polarity ignored; missing electrodes interpolated with spherical
+  splines). Note that in a 6-state analysis `MetaMaps_2023_06.set` names its classes
+  `A, B, C, D, E, G` (whereas v1.3.4 numbered them sequentially as `A–F`).
+- `U` (`U1`, `U2`, …): unmatched states whose `|r|` did not exceed `0.5`, or extra states
+  beyond the template.
+- `S` (`S1`, `S2`, …): states ordered by explained variance when no template file is used.

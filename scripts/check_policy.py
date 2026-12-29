@@ -5,7 +5,7 @@ Runs in CI, in scripts/preflight_release.sh and as a pre-commit hook. Exit code 
 Local only: `git config ccs.privateTerms <file outside the repository>` also checks a private list of names.
 The list itself must never be committed, and matches are reported by file name only.
 """
-import json, os, re, subprocess, sys
+import json, os, re, struct, subprocess, sys, zlib
 
 ROOT = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True).stdout.strip()
 os.chdir(ROOT)
@@ -13,6 +13,7 @@ problems = []
 def bad(what, where): problems.append(f"{what}: {where}")
 
 RECORDING = re.compile(r"\.(fif|npy|npz|edf|bdf|gdf|set|fdt|vhdr|vmrk|eeg|cnt|xdf|orb|mat|edat2|erpavg|erptrl|erpclean|ccserp|ccsanalysis)$|\.ccseeg\.json$", re.I)
+METAMAPS = re.compile(r"metamaps", re.I)
 BUILD = re.compile(r"(^|/)(target|build|\.dart_tool|__pycache__)/|\.(rlib|rmeta|o|dylib|dll|so|exe|dmg|deb|rpm|msix|p12|p8|pem|key)$", re.I)
 HOME = re.compile(r"/Users/(?!username\b|runner\b|Shared\b)[A-Za-z0-9._-]+|/home/(?!user\b|runner\b|username\b|\*|\$)[a-z][A-Za-z0-9._-]+/|C:\\\\?Users\\\\?(?!username\b|runner)[A-Za-z0-9]+")
 COPYLEFT = re.compile(r"SPDX-License-Identifier:\s*(A?GPL|LGPL|CC-BY-NC|PolyForm)|GNU (AFFERO |LESSER )?GENERAL PUBLIC LICENSE|PolyForm Noncommercial", re.I)
@@ -31,7 +32,44 @@ LARGE_OK = {"bridge/vendor/ccs_algorithm/src/resources/fsaverage_1005_roi.json.g
 CRATE_OK = {"MIT", "MIT-0", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "0BSD", "Unlicense", "Unicode-3.0", "CC0-1.0", "BSL-1.0"}
 DART_OK = {"MIT", "BSD", "BSD-2-Clause", "BSD-3-Clause", "BSD-3-Clause (Flutter/Dart SDK)", "Apache-2.0", "ISC", "Zlib", "MPL-2.0"}
 
+def has_msinfo(data):
+    """Detect EEGLAB/MICROSTATELAB microstate maps (`msinfo`) in raw or zlib-compressed MAT v5 `.set` bytes."""
+    if b"msinfo" in data:
+        return True
+    # MATLAB v5 header is 128 bytes; compressed elements have tag type MI_COMPRESSED (15).
+    if len(data) < 136:
+        return False
+    offset = 128
+    while offset + 8 <= len(data):
+        raw_type, length = struct.unpack_from("<II", data, offset)
+        small_len = raw_type >> 16
+        if small_len:
+            tag_type, payload_start, payload_len = raw_type & 0xFFFF, offset + 4, small_len
+            next_offset = offset + 8
+        else:
+            tag_type, payload_start, payload_len = raw_type, offset + 8, length
+            pad = (8 - (payload_len % 8)) % 8
+            next_offset = payload_start + payload_len + pad
+        if payload_len == 0 or payload_start + payload_len > len(data) or next_offset <= offset:
+            break
+        if tag_type == 15:
+            try:
+                if b"msinfo" in zlib.decompress(data[payload_start:payload_start + payload_len]):
+                    return True
+            except zlib.error:
+                pass
+        offset = next_offset
+    return False
+
 staged = "--staged" in sys.argv
+extra_dirs = []
+i = 1
+while i < len(sys.argv):
+    if sys.argv[i] == "--check-dir" and i + 1 < len(sys.argv):
+        extra_dirs.append(sys.argv[i + 1])
+        i += 2
+    else:
+        i += 1
 names = subprocess.run(["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"] if staged else ["git", "ls-files", "-z"],
                        capture_output=True, check=True).stdout.decode().split("\0")
 files = [f for f in names if f]
@@ -52,9 +90,11 @@ pictures = open("screenshots/SOURCES.md", encoding="utf-8").read() if os.path.ex
 
 for f in files:
     if RECORDING.search(f): bad("recording or saved result", f)
+    if METAMAPS.search(os.path.basename(f)): bad("MetaMaps template file is forbidden in repo", f)
     if BUILD.search(f): bad("build output or key", f)
     if any(t.search(f) for t in terms): bad("private term in a file name", f)
     data = contents[f]
+    if f.lower().endswith(".set") and has_msinfo(data): bad("EEGLAB .set file with microstate maps (msinfo) is forbidden in repo", f)
     if len(data) > 1_000_000 and f not in LARGE_OK and not (f.startswith("screenshots/") and f in pictures):
         bad("over 1 MB and not on the list", f)
     if b"\0" in data[:8192]: continue
@@ -74,6 +114,26 @@ for f in files:
                 if name.lower() not in notices.lower(): bad(f"source '{name}' is missing in THIRD_PARTY_NOTICES.md", f)
 
 if not staged:
+    # Check installer/staging folders and any --check-dir paths on disk for MetaMaps or msinfo .set files.
+    scan_dirs = [
+        d for d in ("dist", "installers", "release", "packaging", "build/macos/Build/Products",
+                    "build/linux", "build/windows", "macos", "windows", "linux", "assets", "bridge/resources")
+        if os.path.isdir(d)
+    ] + extra_dirs
+    for d in scan_dirs:
+        if not os.path.isdir(d):
+            continue
+        for dirpath, _, filenames in os.walk(d):
+            for fn in filenames:
+                fp = os.path.join(dirpath, fn)
+                if METAMAPS.search(fn):
+                    bad("MetaMaps template file in folder/installer", fp)
+                elif fn.lower().endswith(".set"):
+                    try:
+                        if has_msinfo(open(fp, "rb").read()):
+                            bad("EEGLAB .set file with microstate maps (msinfo) in folder/installer", fp)
+                    except OSError:
+                        pass
     tracked = set(files)
     # every path in backticks in a table row must exist
     for row in (l for l in notices.splitlines() if l.startswith("|")):

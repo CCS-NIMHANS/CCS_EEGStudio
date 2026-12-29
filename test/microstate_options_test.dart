@@ -11,9 +11,12 @@ void main() {
       syntaxWordLength: 3,
       syntaxLegacyWindows: true,
       removeEpochDc: false,
+      templatePath: 'custom_templates.set',
     ).toJson();
+    expect(defaults.containsKey('template_path'), false);
     expect(custom['syntax_word_length'], 3);
     expect(custom['syntax_legacy_windows'], true);
     expect(custom['remove_epoch_dc'], false);
+    expect(custom['template_path'], 'custom_templates.set');
   });
 }
