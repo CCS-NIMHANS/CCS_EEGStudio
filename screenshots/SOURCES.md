@@ -5,6 +5,7 @@ Every image stored under `screenshots/`, `paper/figures/`, and `docs/` is listed
 | Path | Data source | Licence |
 |---|---|---|
 | `screenshots/main.png` | ERP CORE P300 recording `6_P3_clean.edf` (Kappenman et al. 2021, https://erpinfo.org/erp-core) | CC BY-SA 4.0 |
+| `paper/figures/main_window.png` | ERP CORE P300 recording `6_P3_clean.edf` (Kappenman et al. 2021, https://erpinfo.org/erp-core) | CC BY-SA 4.0 |
 | `screenshots/channel_selection.png` | ERP CORE P300 recording `6_P3_clean.edf` (Kappenman et al. 2021, https://erpinfo.org/erp-core) | CC BY-SA 4.0 |
 | `screenshots/erpimage.png` | ERP CORE P300 recording `8_P3_clean-reviewed-epo.edf` (Kappenman et al. 2021, https://erpinfo.org/erp-core) | CC BY-SA 4.0 |
 | `screenshots/erp_butterflyplot.png` | ERP CORE P300 recording `8_P3_clean-reviewed-epo.edf` (Kappenman et al. 2021, https://erpinfo.org/erp-core) | CC BY-SA 4.0 |
